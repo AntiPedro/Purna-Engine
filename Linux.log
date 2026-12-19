@@ -1,195 +1,195 @@
-    Checking wesl-core v0.1.0
-    Checking renderdoc-sys v1.1.0
-    Checking glob v0.3.4
-    Checking icu_normalizer v2.4.0
-   Compiling wgpu-core v30.0.2
-   Compiling icu_locale_fallback_data v2.4.0
+    Updating crates.io index
+ Downloading crates ...
+  Downloaded enumn v0.1.14
+   Compiling serde_core v1.0.230
+   Compiling serde v1.0.230
+   Compiling enumn v0.1.14
+   Compiling ahash v0.8.17
+    Checking bitflags v2.13.2
+    Checking indexmap v2.15.0
+    Checking hashbrown v0.16.1
+    Checking rustix v1.1.6
+    Checking smallvec v1.16.7
+    Checking uuid v1.29.3
+    Checking bevy_platform v0.20.1
+    Checking naga-types v30.0.2
+    Checking smol_str v0.2.2
+    Checking glam v0.33.12
+    Checking bevy_utils v0.20.1
+    Checking wgpu-types v30.0.2
+    Checking petgraph v0.8.3
+    Checking erased-serde v0.4.12
+    Checking bevy_tasks v0.20.1
+    Checking nix v0.32.0
+    Checking polling v3.12.0
+    Checking half v2.7.1
+    Checking ctrlc v3.5.4
+    Checking ron v0.12.3
+    Checking async-io v2.7.0
+    Checking png v0.18.1
+    Checking ktx2 v0.5.0
+    Checking tracing-subscriber v0.3.24
+    Checking image v0.25.10
+    Checking parking_lot_core v0.9.12
+    Checking font-types v0.12.7
+    Checking parking_lot v0.12.5
+    Checking wayland-backend v0.3.17
+    Checking spirv v0.4.0+sdk-1.4.341.0
+    Checking read-fonts v0.41.0
+    Checking wayland-client v0.31.15
+    Checking naga v30.0.2
+    Checking bevy_reflect v0.20.1
+    Checking hexasphere v19.0.0
+    Checking wgsl-types v0.6.0
+    Checking toml_datetime v1.1.3+spec-1.1.0
+    Checking serde_spanned v1.1.3
+    Checking toml v1.2.3+spec-1.1.0
+    Checking wgsl-parse v0.6.0
+    Checking bevy_ecs v0.20.1
+    Checking bevy_math v0.20.1
+    Checking bevy_curve v0.20.1
+    Checking bevy_shape v0.20.1
+    Checking bevy_color v0.20.1
+    Checking wgpu-naga-bridge v30.0.2
     Checking gpu-allocator v0.28.0
-   Compiling litrs v1.1.0
-    Checking skrifa v0.44.0
-   Compiling document-features v0.2.12
     Checking wesl v0.6.0
-    Checking harfrust v0.12.0
+    Checking wgpu-hal v30.0.2
+    Checking icu_normalizer v2.4.0
+    Checking skrifa v0.44.0
     Checking wgpu-core-deps-windows-linux-android v30.0.2
+    Checking harfrust v0.12.0
     Checking wayland-protocols v0.32.13
-   Compiling bevy_extract_macros v0.20.1
-   Compiling bevy_material_macros v0.20.1
-   Compiling wgpu v30.0.2
-   Compiling icu_segmenter_data v2.4.0
-   Compiling bevy_gizmos_macros v0.20.1
-    Checking percent-encoding v2.3.2
-    Checking icu_locale_fallback v2.4.0
+    Checking wgpu-core v30.0.2
+    Checking bevy_app v0.20.1
+    Checking read-fonts v0.47.0
+    Checking bevy_time v0.20.1
+    Checking bevy_transform v0.20.1
+    Checking bevy_diagnostic v0.20.1
+    Checking bevy_input v0.20.1
+    Checking bevy_asset v0.20.1
+    Checking bevy_log v0.20.1
+    Checking wgpu v30.0.2
+    Checking weak-table v0.4.0
+    Checking fontique v0.11.1
+    Checking accesskit v0.24.1
+    Checking icu_segmenter v2.4.0
+    Checking parley v0.11.1
+    Checking bevy_clipboard v0.20.1
+    Checking wayland-protocols-wlr v0.3.12
+    Checking wayland-cursor v0.31.14
+    Checking wayland-csd-frame v0.3.0
+    Checking bevy_image v0.20.1
+    Checking bevy_mesh v0.20.1
+    Checking bevy_shader v0.20.1
+    Checking rustix v0.38.44
+    Checking bevy_window v0.20.1
+    Checking bevy_material v0.20.1
+    Checking bevy_camera v0.20.1
+    Checking gethostname v1.1.0
+    Checking x11rb v0.13.2
+    Checking calloop v0.13.0
+    Checking calloop-wayland-source v0.3.0
+    Checking smithay-client-toolkit v0.19.2
+    Checking bevy_a11y v0.20.1
     Checking bevy_gizmos v0.20.1
-   Compiling bevy_render_macros v0.20.1
     Checking bevy_extract v0.20.1
     Checking bevy_picking v0.20.1
-    Checking bevy_shader v0.20.1
-    Checking bevy_material v0.20.1
-    Checking read-fonts v0.47.0
-    Checking offset-allocator v0.2.0
-    Checking weak-table v0.4.0
-   Compiling rustix v0.38.44
-   Compiling thiserror v1.0.69
-    Checking parlance v0.1.2
-    Checking fontique v0.11.1
-    Checking bevy_light v0.20.1
-    Checking icu_segmenter v2.4.0
-    Checking parley_data v0.11.1
-   Compiling thiserror-impl v1.0.69
     Checking bevy_render v0.20.1
-    Checking accesskit v0.24.1
-   Compiling ahash v0.8.17
-    Checking linux-raw-sys v0.4.15
-    Checking zeno v0.3.3
-    Checking xcursor v0.3.12
-    Checking xkeysym v0.2.1
-    Checking cursor-icon v1.2.0
-    Checking yazi v0.2.2
-    Checking wayland-csd-frame v0.3.0
-    Checking wayland-cursor v0.31.14
-    Checking parley v0.11.1
-    Checking wayland-protocols-wlr v0.3.12
-    Checking bevy_clipboard v0.20.1
-   Compiling zmij v1.0.23
-    Checking sys-locale v0.3.2
-    Checking byteorder v1.5.1
-    Checking calloop v0.13.0
-   Compiling smithay-client-toolkit v0.19.2
     Checking skrifa v0.50.0
-   Compiling radium v0.7.0
-   Compiling serde_json v1.0.157
-    Checking radsort v0.1.1
-    Checking ttf-parser v0.25.1
-    Checking arrayref v0.3.9
-    Checking strict-num v0.1.1
-    Checking tiny-skia-path v0.11.4
-    Checking bevy_core_pipeline v0.20.1
-    Checking calloop-wayland-source v0.3.0
-   Compiling alsa-sys v0.4.0
-   Compiling x11-dl v2.21.0
-    Checking gethostname v1.1.0
-    Checking polycool v0.4.0
-    Checking owned_ttf_parser v0.25.3
-    Checking x11rb-protocol v0.13.2
-   Compiling inotify-sys v0.1.8
+    Checking bevy_light v0.20.1
     Checking swash v0.2.11
-   Compiling inflections v1.1.1
-    Checking tap v1.0.1
-    Checking as-raw-xcb-connection v1.0.1
-    Checking itoa v1.0.19
-    Checking ab_glyph_rasterizer v0.1.10
-    Checking ab_glyph v0.2.33
-    Checking wyz v0.5.1
-   Compiling gltf-derive v1.4.1
-    Checking kurbo v0.13.2
-    Checking bevy_text v0.20.1
-    Checking tiny-skia v0.11.4
-    Checking bevy_a11y v0.20.1
     Checking bevy_input_focus v0.20.1
-   Compiling libudev-sys v0.1.4
-    Checking color v0.3.3
-   Compiling nix v0.31.4
-    Checking bevy_sprite v0.20.1
-   Compiling winit v0.30.13
-    Checking funty v2.0.0
+    Checking kurbo v0.13.2
+    Checking serde_json v1.0.157
     Checking peniko v0.6.1
     Checking sctk-adwaita v0.10.1
-    Checking bitvec v1.1.1
-    Checking gltf-json v1.4.1
-    Checking xkbcommon-dl v0.4.2
     Checking wayland-protocols-plasma v0.3.12
+    Checking gltf-json v1.4.1
+    Checking bevy_text v0.20.1
     Checking taffy v0.14.0
-   Compiling bevy_animation_macros v0.20.1
-    Checking num-integer v0.1.47
-   Compiling cpal v0.17.3
-    Checking fearless_simd v0.4.1
-    Checking dpi v0.1.2
-    Checking x11rb v0.13.2
-   Compiling unicode-general-category v1.1.0
-    Checking num-bigint v0.4.8
-    Checking bevy_animation v0.20.1
-    Checking bevy_ui v0.20.1
+    Checking xkbcommon-dl v0.4.2
+    Checking winit v0.30.13
+    Checking bevy_sprite v0.20.1
     Checking gltf v1.4.1
-    Checking inotify v0.11.5
-    Checking alsa v0.11.0
+    Checking bevy_ui v0.20.1
+    Checking bevy_core_pipeline v0.20.1
     Checking vello_common v0.1.0
-    Checking bevy_sprite_render v0.20.1
-    Checking ogg v0.8.0
     Checking bevy_world_serialization v0.20.1
+    Checking bevy_animation v0.20.1
     Checking emath v0.36.2
-    Checking vec_map v0.8.2
-   Compiling gilrs v0.11.2
-    Checking dasp_sample v0.11.0
-    Checking tinyvec v1.13.3
-    Checking base64 v0.23.1
-    Checking lewton v0.10.2
+    Checking alsa v0.11.0
+    Checking bevy_sprite_render v0.20.1
+    Checking inotify v0.11.5
+    Checking nix v0.31.4
+    Checking cpal v0.17.3
+    Checking gilrs-core v0.6.8
     Checking bevy_gltf v0.20.1
     Checking ecolor v0.36.2
-    Checking gilrs-core v0.6.8
-    Checking vello_cpu v0.1.0
     Checking accesskit_winit v0.33.2
-    Checking num-rational v0.4.2
+    Checking vello_cpu v0.1.0
     Checking idna_adapter v1.2.2
     Checking calloop v0.14.5
-   Compiling proc-macro2-diagnostics v0.10.1
-    Checking self_cell v1.3.0
-    Checking epaint_default_fonts v0.36.2
-   Compiling smithay-client-toolkit v0.20.0
-    Checking nohash-hasher v0.2.0
+    Checking bevy_pbr v0.20.1
     Checking calloop-wayland-source v0.4.2
     Checking epaint v0.36.2
     Checking idna v1.1.0
-    Checking bevy_ui_render v0.20.1
-    Checking bevy_pbr v0.20.1
-    Checking rodio v0.22.2
     Checking bevy_winit v0.20.1
-    Checking form_urlencoded v1.2.3
+    Checking bevy_ui_render v0.20.1
+    Checking gilrs v0.11.2
+    Checking rodio v0.22.2
     Checking wayland-protocols-misc v0.3.12
     Checking wayland-protocols-experimental v20250721.0.1
-   Compiling bevy_scene_macros v0.20.1
-   Compiling bevy_state_macros v0.20.1
-   Compiling paste v1.0.15
-    Checking bevy_state v0.20.1
-    Checking url v2.5.9
     Checking egui v0.36.2
-    Checking bevy_scene v0.20.1
+    Checking smithay-client-toolkit v0.20.0
     Checking bevy_audio v0.20.1
     Checking bevy_gilrs v0.20.1
+    Checking url v2.5.9
     Checking bevy_ui_widgets v0.20.1
     Checking bevy_post_process v0.20.1
     Checking bevy_anti_alias v0.20.1
     Checking bevy_camera_controller v0.20.1
-   Compiling heck v0.5.0
+    Checking bevy_scene v0.20.1
+    Checking bevy_state v0.20.1
     Checking webbrowser v1.2.8
     Checking smithay-clipboard v0.7.3
     Checking arboard v3.7.0
+    Checking egui_dock v0.21.1
     Checking bevy_egui v0.43.2
-   Compiling duplicate v2.0.1
     Checking purna_core v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_core)
     Checking bevy_gizmos_render v0.20.1
-    Checking egui_dock v0.21.1
     Checking bevy_internal v0.20.1
     Checking bevy v0.20.1
     Checking purna_editor v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_editor)
-    Finished `dev` profile [optimized + debuginfo] target(s) in 2m 22s
+    Finished `dev` profile [optimized + debuginfo] target(s) in 1m 07s
 clippy exit=0
+   Compiling unicode-ident v1.0.27
+   Compiling serde_core v1.0.230
+   Compiling typeid v1.0.3
    Compiling proc-macro2 v1.0.107
    Compiling quote v1.0.47
    Compiling syn v3.0.10
+   Compiling bitflags v2.13.2
+   Compiling serde_derive v1.0.230
    Compiling thiserror-impl v2.0.21
    Compiling thiserror v2.0.21
+   Compiling serde v1.0.230
+   Compiling ron v0.12.3
    Compiling purna_core v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_core)
-    Finished `test` profile [optimized + debuginfo] target(s) in 6.18s
-     Running unittests src/lib.rs (target/debug/build/purna_core/a97a0876c46be82e/out/purna_core-a97a0876c46be82e)
+    Finished `test` profile [optimized + debuginfo] target(s) in 15.12s
+     Running unittests src/lib.rs (target/debug/build/purna_core/82ad8013d34c133c/out/purna_core-82ad8013d34c133c)
 
-running 5 tests
+running 9 tests
 test tests::default_workspace_content ... ok
+test tests::invalid_parents_leave_tree_intact ... ok
 test tests::destroy_removes_descendants_and_protects_services ... ok
 test tests::properties_are_validated_against_schema ... ok
 test tests::services_exist_in_order ... ok
 test tests::reparent_rejects_cycles ... ok
+test tests::session_copy_is_independent ... ok
+test tests::tags_are_unique_and_removed_with_descendants ... ok
+test project::tests::roundtrip_preserves_edits_and_deleted_defaults ... ok
 
-test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
    Doc-tests purna_core
 
