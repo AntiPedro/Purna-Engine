@@ -3,21 +3,21 @@ fmt exit=0
     Updating crates.io index
     Checking purna_core v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_core)
     Checking purna_editor v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_editor)
-    Finished `dev` profile [optimized + debuginfo] target(s) in 10.75s
+    Finished `dev` profile [optimized + debuginfo] target(s) in 3.84s
 clippy exit=0
    Compiling purna_core v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_core)
-    Finished `test` profile [optimized + debuginfo] target(s) in 7.10s
+    Finished `test` profile [optimized + debuginfo] target(s) in 3.20s
      Running unittests src/lib.rs (target/debug/build/purna_core/82ad8013d34c133c/out/purna_core-82ad8013d34c133c)
 
 running 9 tests
 test tests::default_workspace_content ... ok
 test tests::destroy_removes_descendants_and_protects_services ... ok
-test tests::properties_are_validated_against_schema ... ok
 test tests::invalid_parents_leave_tree_intact ... ok
+test tests::properties_are_validated_against_schema ... ok
 test tests::reparent_rejects_cycles ... ok
-test tests::services_exist_in_order ... ok
 test tests::session_copy_is_independent ... ok
 test tests::tags_are_unique_and_removed_with_descendants ... ok
+test tests::services_exist_in_order ... ok
 test project::tests::roundtrip_preserves_edits_and_deleted_defaults ... ok
 
 test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
