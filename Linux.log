@@ -1,112 +1,30 @@
 rustc 1.100.1 (20ddd0171 2026-11-25)
 fmt exit=0
     Updating crates.io index
-    Checking glam v0.33.12
     Checking purna_core v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_core)
-    Checking bevy_reflect v0.20.1
-    Checking hexasphere v19.0.0
-    Checking nalgebra v0.35.0
-    Checking bevy_ecs v0.20.1
-    Checking bevy_math v0.20.1
-    Checking glamx v0.3.1
-    Checking parry3d v0.31.1
-    Checking bevy_shape v0.20.1
-    Checking bevy_curve v0.20.1
-    Checking bevy_color v0.20.1
-    Checking rapier3d v0.36.1
+    Checking purna_render v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_render)
     Checking purna_physics v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_physics)
     Checking purna_script v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_script)
-    Checking bevy_app v0.20.1
-    Checking bevy_time v0.20.1
-    Checking bevy_transform v0.20.1
-    Checking bevy_input v0.20.1
-    Checking bevy_log v0.20.1
-    Checking bevy_clipboard v0.20.1
-    Checking bevy_a11y v0.20.1
-    Checking bevy_state v0.20.1
-    Checking bevy_diagnostic v0.20.1
-    Checking bevy_asset v0.20.1
-    Checking bevy_gilrs v0.20.1
-    Checking bevy_mesh v0.20.1
-    Checking bevy_image v0.20.1
-    Checking bevy_shader v0.20.1
-    Checking bevy_scene v0.20.1
-    Checking bevy_audio v0.20.1
-    Checking bevy_window v0.20.1
-    Checking bevy_text v0.20.1
-    Checking bevy_material v0.20.1
-    Checking bevy_animation v0.20.1
-    Checking purna_render v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_render)
-    Checking bevy_camera v0.20.1
-    Checking bevy_picking v0.20.1
-    Checking bevy_extract v0.20.1
-    Checking bevy_gizmos v0.20.1
-    Checking bevy_world_serialization v0.20.1
-    Checking bevy_render v0.20.1
-    Checking bevy_light v0.20.1
-    Checking bevy_sprite v0.20.1
-    Checking bevy_input_focus v0.20.1
-    Checking bevy_gltf v0.20.1
-    Checking bevy_winit v0.20.1
-    Checking bevy_ui v0.20.1
-    Checking bevy_ui_widgets v0.20.1
-    Checking bevy_core_pipeline v0.20.1
-    Checking bevy_camera_controller v0.20.1
-    Checking bevy_sprite_render v0.20.1
-    Checking bevy_pbr v0.20.1
-    Checking bevy_anti_alias v0.20.1
-    Checking bevy_post_process v0.20.1
-    Checking bevy_ui_render v0.20.1
-    Checking bevy_egui v0.43.2
-    Checking bevy_gizmos_render v0.20.1
-    Checking bevy_internal v0.20.1
-    Checking bevy v0.20.1
     Checking purna_editor v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_editor)
-error[E0308]: mismatched types
-   --> crates/purna_editor/src/code.rs:174:70
-    |
-174 |                         if let Some((at, suffix)) = completion(&src, cursor.index) {
-    |                                                     ----------       ^^^^^^^^^^^^ expected `usize`, found `CharIndex`
-    |                                                     |
-    |                                                     arguments to this function are incorrect
-    |
-note: function defined here
-   --> crates/purna_editor/src/code.rs:63:4
-    |
- 63 | fn completion(src: &str, index: usize) -> Option<(usize, &'static str)> {
-    |    ^^^^^^^^^^            ------------
-help: call `Into::into` on this expression to convert `bevy_egui::egui::text::CharIndex` into `usize`
-    |
-174 |                         if let Some((at, suffix)) = completion(&src, cursor.index.into()) {
-    |                                                                                  +++++++
-
-For more information about this error, try `rustc --explain E0308`.
-error: could not compile `purna_editor` (bin "purna_editor") due to 1 previous error
-warning: build failed, waiting for other jobs to finish...
-error: could not compile `purna_editor` (bin "purna_editor" test) due to 1 previous error
-clippy exit=101
-   Compiling glam v0.33.12
+    Finished `dev` profile [optimized + debuginfo] target(s) in 3.20s
+clippy exit=0
    Compiling purna_core v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_core)
-   Compiling nalgebra v0.35.0
-   Compiling glamx v0.3.1
-   Compiling parry3d v0.31.1
-   Compiling rapier3d v0.36.1
    Compiling purna_physics v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_physics)
    Compiling purna_script v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_script)
-    Finished `test` profile [optimized + debuginfo] target(s) in 39.19s
+    Finished `test` profile [optimized + debuginfo] target(s) in 7.86s
      Running unittests src/lib.rs (target/debug/build/purna_core/82ad8013d34c133c/out/purna_core-82ad8013d34c133c)
 
 running 11 tests
 test tests::default_workspace_content ... ok
-test tests::destroy_removes_descendants_and_protects_services ... ok
 test patch_roundtrip ... ok
+test tests::destroy_removes_descendants_and_protects_services ... ok
 test tests::invalid_parents_leave_tree_intact ... ok
 test tests::properties_are_validated_against_schema ... ok
 test tests::reparent_rejects_cycles ... ok
 test tests::services_exist_in_order ... ok
-test tests::tags_are_unique_and_removed_with_descendants ... ok
-test tests::session_copy_is_independent ... ok
 test mesh_roundtrip ... ok
+test tests::session_copy_is_independent ... ok
+test tests::tags_are_unique_and_removed_with_descendants ... ok
 test project::tests::roundtrip_preserves_edits_and_deleted_defaults ... ok
 
 test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
@@ -122,30 +40,30 @@ test tests::elastic_collision_exchanges_momentum ... ok
 test tests::floor_friction ... ok
 test tests::lands_and_jumps ... ok
 test tests::ray_and_region ... ok
-test tests::falling_stack ... ok
-test tests::rotation_and_replay ... ok
-test tests::sensor_edges ... ok
 test tests::ramp_supports_character ... ok
+test tests::falling_stack ... ok
+test tests::sensor_edges ... ok
+test tests::rotation_and_replay ... ok
 test tests::suspension_and_drive ... ok
-test tests::rests_then_wakes_on_velocity_write ... ok
 test tests::weld_and_release ... ok
+test tests::rests_then_wakes_on_velocity_write ... ok
 
 test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
 
      Running unittests src/lib.rs (target/debug/build/purna_script/6bee05b55894f4be/out/purna_script-6bee05b55894f4be)
 
 running 12 tests
-test creates_and_respects_locks ... ok
-test cframe::transforms_round_trip ... ok
 test contact_connections ... ok
+test cframe::transforms_round_trip ... ok
+test creates_and_respects_locks ... ok
 test players_follow_the_session_character ... ok
 test module_cache_and_cycles ... ok
 test syntax_check ... ok
-test humanoid_death_and_respawn ... ok
 test services_advance_on_simulation_time ... ok
+test humanoid_death_and_respawn ... ok
+test examples_respond_to_player ... ok
 test tests::typed_luau_and_update ... ok
 test workspace_queries_observe_script_writes ... ok
-test examples_respond_to_player ... ok
 test tests::interrupts_loop ... ok
 
 test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
