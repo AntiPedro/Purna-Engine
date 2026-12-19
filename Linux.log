@@ -1,26 +1,153 @@
 rustc 1.100.1 (20ddd0171 2026-11-25)
 fmt exit=0
     Updating crates.io index
+ Downloading crates ...
+  Downloaded base64 v0.22.1
+  Downloaded bstr v1.14.0
+  Downloaded data-url v0.3.2
+  Downloaded egui_extras v0.36.2
+  Downloaded enum-map-derive v0.17.0
+  Downloaded enum-map v2.7.3
+  Downloaded float-cmp v0.9.0
+  Downloaded imagesize v0.13.0
+  Downloaded kurbo v0.11.3
+  Downloaded lua-src v550.0.0
+  Downloaded luau0-src v0.18.3+luau709
+  Downloaded mlua-sys v0.10.0
+  Downloaded luajit-src v210.6.6+707c12b
+  Downloaded mlua v0.11.6
+  Downloaded pico-args v0.5.0
+  Downloaded png v0.17.16
+  Downloaded rgb v0.8.53
+  Downloaded resvg v0.45.1
+  Downloaded roxmltree v0.20.0
+  Downloaded simplecss v0.2.2
+  Downloaded siphasher v1.0.5
+  Downloaded svgtypes v0.15.3
+  Downloaded usvg v0.45.1
+  Downloaded which v8.0.7
+  Downloaded xmlwriter v0.1.0
+   Compiling libc v0.2.191
+    Checking lock_api v0.4.14
+    Checking float-cmp v0.9.0
+    Checking bitflags v1.3.2
+    Checking png v0.17.16
+    Checking strict-num v0.1.1
+    Checking tiny-skia-path v0.11.4
+    Checking parking_lot v0.12.5
+    Checking wgpu-hal v30.0.2
+   Compiling cfg-if v1.0.5
+    Checking tiny-skia v0.11.4
+    Checking epaint v0.36.2
     Checking purna_core v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_core)
+    Checking wgpu-core-deps-windows-linux-android v30.0.2
+    Checking wgpu-core v30.0.2
+    Checking kurbo v0.11.3
+    Checking siphasher v1.0.5
+    Checking svgtypes v0.15.3
+    Checking egui v0.36.2
+    Checking bstr v1.14.0
+    Checking simplecss v0.2.2
+    Checking rustc-hash v2.1.5
+    Checking data-url v0.3.2
+   Compiling jobserver v0.1.36
+   Compiling which v8.0.7
+   Compiling cc v1.15.0
+    Checking base64 v0.22.1
+    Checking pico-args v0.5.0
+    Checking roxmltree v0.20.0
+    Checking imagesize v0.13.0
+    Checking xmlwriter v0.1.0
+   Compiling luau0-src v0.18.3+luau709
+   Compiling lua-src v550.0.0
+   Compiling luajit-src v210.6.6+707c12b
+    Checking wgpu v30.0.2
+    Checking usvg v0.45.1
+    Checking rgb v0.8.53
+   Compiling enum-map-derive v0.17.0
+    Checking arboard v3.7.0
+    Checking resvg v0.45.1
+    Checking egui_dock v0.21.1
+    Checking purna_physics v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_physics)
+    Checking enum-map v2.7.3
+    Checking egui_extras v0.36.2
+   Compiling blake3 v1.8.9
+   Compiling wayland-backend v0.3.17
+   Compiling mlua-sys v0.10.0
+    Checking wayland-client v0.31.15
+    Checking wayland-csd-frame v0.3.0
+    Checking wayland-protocols v0.32.13
+    Checking bevy_asset v0.20.1
+    Checking wayland-protocols-wlr v0.3.12
+    Checking bevy_mesh v0.20.1
+    Checking bevy_image v0.20.1
+    Checking bevy_window v0.20.1
+    Checking bevy_shader v0.20.1
+    Checking wayland-cursor v0.31.14
+    Checking bevy_text v0.20.1
+    Checking bevy_material v0.20.1
+    Checking calloop-wayland-source v0.3.0
+    Checking smithay-client-toolkit v0.19.2
+    Checking bevy_camera v0.20.1
+    Checking sctk-adwaita v0.10.1
+    Checking wayland-protocols-plasma v0.3.12
+    Checking bevy_animation v0.20.1
+    Checking bevy_picking v0.20.1
+    Checking bevy_gizmos v0.20.1
+    Checking bevy_extract v0.20.1
+    Checking bevy_render v0.20.1
+    Checking bevy_light v0.20.1
+    Checking bevy_sprite v0.20.1
+    Checking bevy_input_focus v0.20.1
+    Checking winit v0.30.13
+    Checking bevy_ui v0.20.1
+    Checking bevy_world_serialization v0.20.1
+    Checking bevy_gltf v0.20.1
+    Checking accesskit_winit v0.33.2
+    Checking bevy_winit v0.20.1
+    Checking wayland-protocols-misc v0.3.12
+    Checking bevy_core_pipeline v0.20.1
+    Checking wayland-protocols-experimental v20250721.0.1
+    Checking calloop-wayland-source v0.4.2
+    Checking bevy_camera_controller v0.20.1
+    Checking smithay-client-toolkit v0.20.0
+    Checking bevy_ui_widgets v0.20.1
+    Checking bevy_audio v0.20.1
+    Checking bevy_scene v0.20.1
+    Checking bevy_sprite_render v0.20.1
+    Checking bevy_pbr v0.20.1
+    Checking bevy_post_process v0.20.1
+    Checking bevy_anti_alias v0.20.1
+    Checking bevy_ui_render v0.20.1
+    Checking smithay-clipboard v0.7.3
+    Checking purna_render v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_render)
+    Checking bevy_egui v0.43.2
+    Checking bevy_gizmos_render v0.20.1
+    Checking bevy_internal v0.20.1
+    Checking bevy v0.20.1
+    Checking mlua v0.11.6
+    Checking purna_script v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_script)
     Checking purna_editor v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_editor)
-    Finished `dev` profile [optimized + debuginfo] target(s) in 3.84s
+    Finished `dev` profile [optimized + debuginfo] target(s) in 55.38s
 clippy exit=0
    Compiling purna_core v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_core)
-    Finished `test` profile [optimized + debuginfo] target(s) in 3.20s
+    Finished `test` profile [optimized + debuginfo] target(s) in 3.81s
      Running unittests src/lib.rs (target/debug/build/purna_core/82ad8013d34c133c/out/purna_core-82ad8013d34c133c)
 
-running 9 tests
+running 11 tests
 test tests::default_workspace_content ... ok
+test patch_roundtrip ... ok
 test tests::destroy_removes_descendants_and_protects_services ... ok
 test tests::invalid_parents_leave_tree_intact ... ok
 test tests::properties_are_validated_against_schema ... ok
+test mesh_roundtrip ... ok
 test tests::reparent_rejects_cycles ... ok
-test tests::session_copy_is_independent ... ok
-test tests::tags_are_unique_and_removed_with_descendants ... ok
 test tests::services_exist_in_order ... ok
+test tests::tags_are_unique_and_removed_with_descendants ... ok
+test tests::session_copy_is_independent ... ok
 test project::tests::roundtrip_preserves_edits_and_deleted_defaults ... ok
 
-test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
    Doc-tests purna_core
 
