@@ -3,6 +3,7 @@
 use bevy::prelude::*;
 use bevy_egui::egui;
 use egui_dock::{DockState, NodeIndex};
+use purna_core::{DataModel, InstanceId};
 
 /// Dockable editor panels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -97,6 +98,10 @@ impl Default for Dock {
     }
 }
 
+/// The editable scene data model.
+#[derive(Resource, Default)]
+pub struct Scene(pub DataModel);
+
 /// Non-layout UI state.
 #[derive(Resource)]
 pub struct UiState {
@@ -112,6 +117,7 @@ pub struct UiState {
     /// Viewport rectangle in egui points, written by the Viewport tab.
     pub viewport_rect: egui::Rect,
     pub theme_applied: bool,
+    pub selection: Option<InstanceId>,
 }
 
 impl Default for UiState {
@@ -128,6 +134,7 @@ impl Default for UiState {
             output: vec![(LogLevel::Info, "Purna Studio started".to_owned())],
             viewport_rect: egui::Rect::NOTHING,
             theme_applied: false,
+            selection: None,
         }
     }
 }

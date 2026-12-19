@@ -26,6 +26,7 @@ fn main() {
         .insert_resource(ClearColor(theme::BG_BEVY))
         .init_resource::<state::Dock>()
         .init_resource::<state::UiState>()
+        .init_resource::<state::Scene>()
         .add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
                 title: "Purna Engine Studio".into(),

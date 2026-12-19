@@ -9,9 +9,10 @@ use bevy::{
 use bevy_egui::{egui, EguiContext, EguiContexts};
 use egui::{Align2, Color32, FontId, LayerId, RichText, Ui, UiBuilder, WidgetText};
 use egui_dock::{DockArea, Style, TabViewer};
+use purna_core::{ClassName, DataModel, InstanceId, PropKind, Value};
 
 use crate::{
-    state::{Dock, LogLevel, RibbonTab, Tab, Tool, UiState},
+    state::{Dock, LogLevel, RibbonTab, Scene, Tab, Tool, UiState},
     theme,
 };
 
@@ -20,6 +21,7 @@ pub fn editor_ui(
     mut contexts: EguiContexts,
     mut dock: ResMut<Dock>,
     mut state: ResMut<UiState>,
+    mut scene: ResMut<Scene>,
     diagnostics: Res<DiagnosticsStore>,
     mut camera: Single<&mut Camera, Without<EguiContext>>,
     window: Single<&Window, With<PrimaryWindow>>,
@@ -54,7 +56,11 @@ pub fn editor_ui(
         ui.horizontal(|ui| {
             ui.label(RichText::new(format!("{} tool", state.tool.label())).color(theme::ACCENT));
             ui.separator();
-            ui.label("0 selected");
+            ui.label(if state.selection.is_some() {
+                "1 selected"
+            } else {
+                "0 selected"
+            });
             ui.separator();
             ui.label(if state.local_space { "Local" } else { "Global" });
         });
@@ -66,6 +72,7 @@ pub fn editor_ui(
         .show(&mut root, |ui| {
             let mut viewer = Viewer {
                 state: &mut state,
+                model: &mut scene.0,
                 fps,
                 frame_ms,
             };
@@ -193,6 +200,7 @@ fn ribbon(ui: &mut Ui, state: &mut UiState) {
 
 struct Viewer<'a> {
     state: &'a mut UiState,
+    model: &'a mut DataModel,
     fps: Option<f64>,
     frame_ms: Option<f64>,
 }
@@ -258,26 +266,36 @@ impl Viewer<'_> {
                 .desired_width(f32::INFINITY),
         );
         ui.add_space(4.0);
+        let mut actions = Vec::new();
+        let filter = self.state.explorer_filter.to_lowercase();
+        let root = self.model.root();
         egui::ScrollArea::vertical().show(ui, |ui| {
-            // Static preview; Stage 3 binds this to the real Instance tree.
-            for service in purna_core::SERVICES {
-                let filter = self.state.explorer_filter.to_lowercase();
-                if !filter.is_empty() && !service.to_lowercase().contains(&filter) {
-                    continue;
-                }
-                if *service == "Workspace" {
-                    egui::CollapsingHeader::new(*service)
-                        .default_open(true)
-                        .show(ui, |ui| {
-                            for child in ["Camera", "Terrain", "Baseplate"] {
-                                ui.label(child);
-                            }
-                        });
-                } else {
-                    ui.label(*service);
-                }
+            for child in self.model.children(root).to_vec() {
+                tree_node(
+                    ui,
+                    self.model,
+                    self.state.selection,
+                    &filter,
+                    child,
+                    &mut actions,
+                );
             }
         });
+        for action in actions {
+            match action {
+                ExplorerAction::Select(id) => self.state.selection = Some(id),
+                ExplorerAction::Insert(parent, class) => {
+                    if let Ok(id) = self.model.create(class, parent) {
+                        self.state.selection = Some(id);
+                    }
+                }
+                ExplorerAction::Delete(id) => {
+                    if self.model.destroy(id).is_ok() && self.state.selection == Some(id) {
+                        self.state.selection = None;
+                    }
+                }
+            }
+        }
     }
 
     fn properties(&mut self, ui: &mut Ui) {
@@ -287,7 +305,51 @@ impl Viewer<'_> {
                 .desired_width(f32::INFINITY),
         );
         ui.add_space(8.0);
-        ui.label(RichText::new("Nothing selected").color(theme::TEXT_DIM));
+        let Some(id) = self.state.selection else {
+            ui.label(RichText::new("Nothing selected").color(theme::TEXT_DIM));
+            return;
+        };
+        let Some(class) = self.model.class(id) else {
+            self.state.selection = None;
+            return;
+        };
+        ui.label(RichText::new(class.name()).color(theme::TEXT_DIM));
+        let mut name = self.model.name(id).unwrap_or_default().to_owned();
+        if ui.text_edit_singleline(&mut name).changed() {
+            let _ = self.model.set_name(id, &name);
+        }
+        let filter = self.state.property_filter.to_lowercase();
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            let mut categories: Vec<&str> = Vec::new();
+            for def in class.schema() {
+                if !categories.contains(&def.category) {
+                    categories.push(def.category);
+                }
+            }
+            for category in categories {
+                egui::CollapsingHeader::new(category)
+                    .default_open(true)
+                    .show(ui, |ui| {
+                        for def in class.schema().iter().filter(|d| d.category == category) {
+                            if !filter.is_empty() && !def.name.to_lowercase().contains(&filter) {
+                                continue;
+                            }
+                            let Some(mut value) = self.model.property(id, def.name).cloned() else {
+                                continue;
+                            };
+                            let changed = ui
+                                .horizontal(|ui| {
+                                    ui.label(def.name);
+                                    edit_value(ui, &def.kind, &mut value)
+                                })
+                                .inner;
+                            if changed {
+                                let _ = self.model.set_property(id, def.name, value);
+                            }
+                        }
+                    });
+            }
+        });
     }
 
     fn output(&mut self, ui: &mut Ui) {
@@ -312,5 +374,100 @@ impl Viewer<'_> {
                     ui.label(RichText::new(line).color(color).monospace());
                 }
             });
+    }
+}
+
+enum ExplorerAction {
+    Select(InstanceId),
+    Insert(InstanceId, ClassName),
+    Delete(InstanceId),
+}
+
+fn matches_filter(model: &DataModel, id: InstanceId, filter: &str) -> bool {
+    filter.is_empty()
+        || model
+            .name(id)
+            .is_some_and(|n| n.to_lowercase().contains(filter))
+        || model
+            .children(id)
+            .iter()
+            .any(|c| matches_filter(model, *c, filter))
+}
+
+fn tree_node(
+    ui: &mut Ui,
+    model: &DataModel,
+    selection: Option<InstanceId>,
+    filter: &str,
+    id: InstanceId,
+    actions: &mut Vec<ExplorerAction>,
+) {
+    if !matches_filter(model, id, filter) {
+        return;
+    }
+    let name = model.name(id).unwrap_or("?").to_owned();
+    let class = model.class(id);
+    let selected = selection == Some(id);
+    let children = model.children(id).to_vec();
+    let response = if children.is_empty() {
+        ui.selectable_label(selected, &name)
+    } else {
+        egui::CollapsingHeader::new(&name)
+            .id_salt(id)
+            .default_open(class == Some(ClassName::Workspace) || !filter.is_empty())
+            .show(ui, |ui| {
+                for child in children {
+                    tree_node(ui, model, selection, filter, child, actions);
+                }
+            })
+            .header_response
+    };
+    if response.clicked() {
+        actions.push(ExplorerAction::Select(id));
+    }
+    response.context_menu(|ui| {
+        ui.menu_button("Insert Object", |ui| {
+            for class in ClassName::INSERTABLE {
+                if ui.button(class.name()).clicked() {
+                    actions.push(ExplorerAction::Insert(id, *class));
+                    ui.close();
+                }
+            }
+        });
+        if class.is_some_and(|c| !c.is_service()) && ui.button("Delete").clicked() {
+            actions.push(ExplorerAction::Delete(id));
+            ui.close();
+        }
+    });
+}
+
+/// Draws an editor for one property value; returns true when it changed.
+fn edit_value(ui: &mut Ui, kind: &PropKind, value: &mut Value) -> bool {
+    match (kind, value) {
+        (PropKind::Bool(_), Value::Bool(b)) => ui.checkbox(b, "").changed(),
+        (PropKind::Number(_), Value::Number(n)) => {
+            ui.add(egui::DragValue::new(n).speed(0.1)).changed()
+        }
+        (PropKind::Text(_), Value::Text(s)) => ui.text_edit_singleline(s).changed(),
+        (PropKind::Vector3(_), Value::Vector3(v)) => {
+            let mut changed = false;
+            for axis in v.iter_mut() {
+                changed |= ui.add(egui::DragValue::new(axis).speed(0.1)).changed();
+            }
+            changed
+        }
+        (PropKind::Color3(_), Value::Color3(c)) => ui.color_edit_button_rgb(c).changed(),
+        (PropKind::Enum(options, _), Value::Enum(i)) => {
+            let mut changed = false;
+            egui::ComboBox::from_id_salt(options.as_ptr())
+                .selected_text(options.get(*i).copied().unwrap_or("?"))
+                .show_ui(ui, |ui| {
+                    for (idx, opt) in options.iter().enumerate() {
+                        changed |= ui.selectable_value(i, idx, *opt).changed();
+                    }
+                });
+            changed
+        }
+        _ => false,
     }
 }
