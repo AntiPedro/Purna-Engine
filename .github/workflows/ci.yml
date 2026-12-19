@@ -2,6 +2,9 @@ name: CI
 on: [push, pull_request]
 permissions:
   contents: write
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   check:
     strategy:
@@ -29,10 +32,23 @@ jobs:
       - name: Publish log to ci-logs branch
         if: always() && github.event_name == 'push'
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          OSNAME: ${{ runner.os }}
+          SHA: ${{ github.sha }}
         run: |
-          mkdir -p /tmp/l && tail -n 150 ci.log > /tmp/l/${{ runner.os }}.log
+          # Work in a separate empty repo so build output (target/) is never committed.
+          mkdir -p /tmp/logrepo && cd /tmp/logrepo
+          git init -q
+          git config core.autocrlf false
           git config user.name ci && git config user.email ci@example.com
-          git fetch origin ci-logs 2>/dev/null && git checkout -B ci-logs origin/ci-logs || git checkout --orphan ci-logs
-          git rm -rf . -q 2>/dev/null || true
-          cp /tmp/l/${{ runner.os }}.log . && git add . && git commit -qm "log ${{ runner.os }} ${{ github.sha }}" || true
-          git push origin ci-logs --force || true
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git"
+          git fetch -q origin ci-logs && git checkout -q -b ci-logs FETCH_HEAD || git checkout -q --orphan ci-logs
+          tail -n 200 "$GITHUB_WORKSPACE/ci.log" > "$OSNAME.log"
+          git add "$OSNAME.log"
+          git commit -qm "log $OSNAME $SHA" || true
+          for i in 1 2 3; do
+            git push -q origin ci-logs && break
+            git pull -q --rebase origin ci-logs || true
+          done
