@@ -1,0 +1,15 @@
+[workspace]
+resolver = "2"
+members = ["crates/purna_core", "crates/purna_editor"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/AntiPedro/Purna-Engine"
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3

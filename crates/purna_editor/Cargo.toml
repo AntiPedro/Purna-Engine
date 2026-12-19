@@ -1,0 +1,9 @@
+[package]
+name = "purna_editor"
+description = "Purna Engine editor (Bevy + egui). Window/UI not implemented yet, see PROGRESS.md."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+purna_core = { path = "../purna_core" }
