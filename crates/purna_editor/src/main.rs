@@ -1,11 +1,19 @@
-//! Purna Editor entry point: window, baseplate scene, fly camera and grid.
+//! Purna Editor entry point: window, dockable editor UI, baseplate scene, fly camera and grid.
+
+mod state;
+mod theme;
+mod ui;
 
 use std::f32::consts::FRAC_PI_2;
 
 use bevy::{
+    camera::{visibility::RenderLayers, CameraOutputMode},
     camera_controller::free_camera::{FreeCamera, FreeCameraPlugin},
+    diagnostic::FrameTimeDiagnosticsPlugin,
     prelude::*,
+    render::render_resource::BlendState,
 };
+use bevy_egui::{EguiGlobalSettings, EguiPlugin, EguiPrimaryContextPass, PrimaryEguiContext};
 
 /// Distance between grid lines, in studs.
 const GRID_SPACING: f32 = 4.0;
@@ -15,6 +23,9 @@ const GRID_CELLS: u32 = 128;
 fn main() {
     info!("Purna services: {}", purna_core::SERVICES.join(", "));
     App::new()
+        .insert_resource(ClearColor(theme::BG_BEVY))
+        .init_resource::<state::Dock>()
+        .init_resource::<state::UiState>()
         .add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
                 title: "Purna Engine Studio".into(),
@@ -22,24 +33,46 @@ fn main() {
             }),
             ..default()
         }))
+        .add_plugins(EguiPlugin::default())
+        .add_plugins(FrameTimeDiagnosticsPlugin::default())
         .add_plugins(FreeCameraPlugin)
         .add_systems(Startup, setup_scene)
         .add_systems(Update, draw_grid)
+        .add_systems(EguiPrimaryContextPass, ui::editor_ui)
         .run();
 }
 
-/// Spawns the fly camera, the sun and a default baseplate.
+/// Spawns the cameras, the sun and a default baseplate.
 fn setup_scene(
     mut commands: Commands,
+    mut egui_settings: ResMut<EguiGlobalSettings>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
+    // The egui context lives on its own camera so the 3D camera can use a viewport.
+    egui_settings.auto_create_primary_context = false;
+
     commands.spawn((
         Camera3d::default(),
         Transform::from_xyz(-56.0, 46.0, 38.0).looking_at(Vec3::ZERO, Vec3::Y),
         FreeCamera {
             walk_speed: 24.0,
             run_speed: 72.0,
+            ..default()
+        },
+    ));
+
+    commands.spawn((
+        PrimaryEguiContext,
+        Camera2d,
+        RenderLayers::none(),
+        Camera {
+            order: 1,
+            output_mode: CameraOutputMode::Write {
+                blend_state: Some(BlendState::ALPHA_BLENDING),
+                clear_color: ClearColorConfig::None,
+            },
+            clear_color: ClearColorConfig::Custom(Color::NONE),
             ..default()
         },
     ));

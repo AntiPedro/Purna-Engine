@@ -8,3 +8,5 @@ license.workspace = true
 [dependencies]
 purna_core = { path = "../purna_core" }
 bevy = { version = "=0.20.1", features = ["free_camera"] }
+bevy_egui = "=0.43.2"
+egui_dock = "=0.21.1"
