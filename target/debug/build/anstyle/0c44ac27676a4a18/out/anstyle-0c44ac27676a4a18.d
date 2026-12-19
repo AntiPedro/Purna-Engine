@@ -1,0 +1,10 @@
+D:\a\Purna-Engine\Purna-Engine\target\debug\build\anstyle/0c44ac27676a4a18\out\anstyle-0c44ac27676a4a18.d: C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\anstyle-1.0.15\src\lib.rs C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\anstyle-1.0.15\src\macros.rs C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\anstyle-1.0.15\src\color.rs C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\anstyle-1.0.15\src\effect.rs C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\anstyle-1.0.15\src\reset.rs C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\anstyle-1.0.15\src\style.rs
+
+D:\a\Purna-Engine\Purna-Engine\target\debug\build\anstyle/0c44ac27676a4a18\out\libanstyle-0c44ac27676a4a18.rmeta: C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\anstyle-1.0.15\src\lib.rs C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\anstyle-1.0.15\src\macros.rs C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\anstyle-1.0.15\src\color.rs C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\anstyle-1.0.15\src\effect.rs C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\anstyle-1.0.15\src\reset.rs C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\anstyle-1.0.15\src\style.rs
+
+C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\anstyle-1.0.15\src\lib.rs:
+C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\anstyle-1.0.15\src\macros.rs:
+C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\anstyle-1.0.15\src\color.rs:
+C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\anstyle-1.0.15\src\effect.rs:
+C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\anstyle-1.0.15\src\reset.rs:
+C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\anstyle-1.0.15\src\style.rs:

@@ -1,0 +1,1 @@
+{"$message_type":"unused_extern","lint_level":"force-warn","unused_extern_names":["bevy_color","bevy_derive","bevy_image","bevy_picking","bevy_platform","bevy_render"]}
