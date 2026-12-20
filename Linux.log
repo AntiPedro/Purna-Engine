@@ -1,4 +1,3 @@
-   --> crates/purna_editor/src/main.rs:308:39
     |
 308 |                     egui::Stroke::new(1.2, theme::TEXT),
     |                                       ^^^ help: explicitly specify the type as `f32`: `1.2_f32`
@@ -6,8 +5,9 @@
     = warning: this was previously accepted by the compiler but is being phased out; it will become a hard error in a future release!
     = note: for more information, see issue #154024 <https://github.com/rust-lang/rust/issues/154024>
 
+   Compiling purna v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna)
 warning: `purna_editor` (bin "purna_editor" test) generated 8 warnings (run `cargo fix --bin "purna_editor" -p purna_editor --tests` to apply 8 suggestions)
-    Finished `test` profile [optimized + debuginfo] target(s) in 18.77s
+    Finished `test` profile [optimized + debuginfo] target(s) in 19.22s
      Running unittests src/main.rs (target/debug/build/purna/fea33e904593da86/out/purna-fea33e904593da86)
 
 running 1 test
@@ -18,46 +18,46 @@ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
      Running unittests src/lib.rs (target/debug/build/purna_core/158c793ffe44fd1d/out/purna_core-158c793ffe44fd1d)
 
 running 16 tests
-test clipboard_survives_source_deletion ... ok
 test journal_is_sparse_and_reversible ... ok
+test clipboard_survives_source_deletion ... ok
 test patch_roundtrip ... ok
 test mesh_roundtrip ... ok
 test project::tests::roundtrip_preserves_edits_and_deleted_defaults ... ok
 test tests::default_workspace_content ... ok
 test tests::destroy_removes_descendants_and_protects_services ... ok
 test tests::invalid_parents_leave_tree_intact ... ok
-test tests::properties_are_validated_against_schema ... ok
 test project::legacy_starter_migration_is_idempotent ... ok
+test tests::properties_are_validated_against_schema ... ok
 test tests::reparent_rejects_cycles ... ok
 test tests::services_exist_in_order ... ok
-test tests::session_copy_is_independent ... ok
 test tests::tags_are_unique_and_removed_with_descendants ... ok
+test tests::session_copy_is_independent ... ok
 test templates::workspace_counts ... ok
 test schema::reflection ... ok
 
-test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
 
      Running unittests src/main.rs (target/debug/build/purna_editor/77f3ba678e4e28d6/out/purna_editor-77f3ba678e4e28d6)
 
 running 16 tests
 test code::nested_brackets_and_folding ... ok
-test interaction::history_restores_saved_revision ... ok
 test panels::tests::child_names_are_scoped ... ok
+test interaction::history_restores_saved_revision ... ok
 test panels::tests::opens_existing_avatar_once ... ok
 test panels::tests::warn_dedup_preserves_context ... ok
 test ribbon::tests::group_duplicate_and_lock_preserve_model ... ok
 test session::tests::dirty_scene_defers_open_and_exit ... ok
 test session::tests::persisted_layout_omits_transient_documents ... ok
-test session::tests::saved_layout_replaces_previous_file ... ok
+test panels::interactions::script_input_persists_without_output_spam ... ok
 test tests::initial_dock_has_all_panels ... ok
 test tests::inserted_parts_are_unique_and_selected ... ok
 test tests::nested_folders_survive_project_roundtrip ... ok
 test trace::idle_is_not_render_time ... ok
-test panels::interactions::script_input_persists_without_output_spam ... ok
 test panels::tests::insert_filters_and_orders ... ok
 test panels::interactions::insert_by_keyboard_then_rename ... ok
+test session::tests::saved_layout_replaces_previous_file ... ok
 
-test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
 
      Running unittests src/lib.rs (target/debug/build/purna_gfx/287d64fd2600660b/out/purna_gfx-287d64fd2600660b)
 
@@ -68,19 +68,19 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
      Running unittests src/lib.rs (target/debug/build/purna_physics/ccaad43d9a49a552/out/purna_physics-ccaad43d9a49a552)
 
 running 20 tests
-test bindings::birth_cell_limit ... ok
 test bindings::welded_massless_parts_require_a_massful_root ... ok
 test bindings::declarative_physics_tracks_edits_and_removal ... ok
 test tests::anchored_mesh_obeys_triangle_boundary ... ok
+test bindings::birth_cell_limit ... ok
 test policy::group_and_query_filter ... ok
-test tests::climbs_tagged_sensor ... ok
 test tests::crouch_keeps_feet_and_checks_headroom ... ok
 test tests::elastic_collision_exchanges_momentum ... ok
+test tests::climbs_tagged_sensor ... ok
 test tests::floor_friction ... ok
 test tests::falling_stack ... ok
 test tests::lands_and_jumps ... ok
-test tests::ray_and_region ... ok
 test tests::high_drop_then_remove ... ok
+test tests::ray_and_region ... ok
 test tests::rotation_and_replay ... ok
 test tests::sensor_edges ... ok
 test tests::ramp_supports_character ... ok
@@ -89,14 +89,14 @@ test tests::suspension_and_drive ... ok
 test tests::weld_and_release ... ok
 test bindings::admission_stops_at_six_thousand ... ok
 
-test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
 
      Running unittests src/lib.rs (target/debug/build/purna_render/fe8e95c2c3b1c071/out/purna_render-fe8e95c2c3b1c071)
 
 running 5 tests
-test import::quad ... ok
 test clips::skin_clip ... ok
 test import::binary_triangle ... ok
+test import::quad ... ok
 test import::gltf_scene_instances ... ok
 test mesh_counts ... ok
 
@@ -117,11 +117,11 @@ test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
      Running unittests src/lib.rs (target/debug/build/purna_runtime/0d2261b515dd2b23/out/purna_runtime-0d2261b515dd2b23)
 
 running 3 tests
-test luau_controls_motion_camera_and_jump ... ok
 test simulation_pause_and_restore ... ok
+test luau_controls_motion_camera_and_jump ... ok
 test six_templates_boot_with_real_character ... ok
 
-test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
 
      Running unittests src/lib.rs (target/debug/build/purna_script/d2770300d75ddee6/out/purna_script-d2770300d75ddee6)
 
@@ -136,24 +136,24 @@ test contact_connections ... ok
 test creates_and_respects_locks ... ok
 test client_and_server_only_count_live_entry_points ... ok
 test failed_build_rolls_back_partial_objects ... ok
-test humanoid_death_and_respawn ... ok
+test module_cache_and_cycles ... ok
 test number_format::tests::f32_noise_is_hidden ... ok
 test number_format::tests::matches_c_printf_g ... ok
-test module_cache_and_cycles ... ok
+test humanoid_death_and_respawn ... ok
 test players_follow_the_session_character ... ok
 test property_signals_are_deferred_and_once ... ok
 test reflected_base_and_invalid_member ... ok
-test examples_respond_to_player ... ok
 test services_advance_on_simulation_time ... ok
+test examples_respond_to_player ... ok
 test supported_constructors_and_material_ids ... ok
 test syntax_check ... ok
 test tests::typed_luau_and_update ... ok
-test luau_drives_rapier_and_animation ... ok
 test starter_round_trip_and_controls ... ok
 test workspace_queries_observe_script_writes ... ok
+test luau_drives_rapier_and_animation ... ok
 test tests::interrupts_loop ... ok
 
-test result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+test result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
 
    Doc-tests purna_core
 
