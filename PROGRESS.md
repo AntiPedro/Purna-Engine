@@ -1,0 +1,207 @@
+# Tur 2 — yerel sonuçlar (Windows doğrulaması bekleniyor)
+
+Hedef AntiPedro/Purna-Engine 178df1f; dış kaynak yuxbie/engine c117d0c9ee15e4317cc94b36e4fb0ff178e1439a. Kaynak sahibi izniyle, MIT hedef korunarak. Uzak depoya gönderim veya CI çalıştırması yapılmadı. A/B/C aşağıda sırasıyla ölçüm, uyarlama ve dil olarak gruplandı.
+
+## A — 1000 ms / gerçek ölçüm
+
+Eski viewport `1000 / max(fps, 1)` ile henüz örnek yokken ve bir saniyeden uzun aralıklarda tam 1000 ms gösteriyordu. Çizimler arasındaki bekleme de ölçüme giriyordu. Artık ilk örnek yoksa çizgi gösteriliyor. FPS sunumdan sunuma, aktif süre surface edinimi öncesinden present sonrasına. `idle_ms` iki kare arasındaki olay işleme ve bekleme aralığı; GPU süresi son tamamlanan asenkron ölçümdür, aynı satırdaki CPU sürelerine eklenmez. `encode_ms` arayüz çizim hazırlığı ve kalan küçük çizim işleri, `submit_ms` egui kuyruk gönderimi, `scene_ms` sahne gönderimi dahil. İz açıkken istenen sayıya kadar yeniden çizim zorlanır; bu, olağan boşta kullanım profili değildir.
+
+Linux x86_64 / Xvfb 1280×800 / Mesa yazılımsal Vulkan, başlangıç projesi, giriş yok. `docs/linux-first-run-20.json`: ilk denemede 1. kare 1297,62 ms; eski birleşik hazırlık + gönderim 825,70 ms. Takip eden GPU örneği 822,23 ms. Bu erken sürümde ayrı encode alanı yok. Gerçek bir ilk kare gecikmesi de mümkün, kesin sürücü/derleme nedeni kanıtlanmadı.
+
+`docs/linux-frame-trace.json`: son ikiliyle 600 kare, 28,37 s, 1000 ms ve üstü 0 kare. İlk kare 572,47 ms (UI 260,02; sahne 165,75; gönderim 110,26). 2–600: aktif medyan 44,90 ms, p95 52,58 ms, en yüksek 64,80 ms. Medyan submit 26,30 ms ve present 13,12 ms; boşluk 0,59 ms, asenkron GPU 27,38 ms. Windows veya fiziksel GPU sonucu değildir. Gerçek Windows takılmasının kök nedeni doğrulanmadı.
+
+Windows: yeni purna_editor.exe ile yazılabilir klasörde `purna_editor.exe --trace-frames 600` çalıştırın. Kayıt tamamlanınca çalışma dizinindeki `frame-trace.json` dosyasını gönderin.
+
+## B — uyarlama ve sınırlar
+
+- `data/schema/{classes,enums,defaults,default-overrides}.json`, `baseline.toml`, `data/config/properties.toml`, `data/theme/class_icons.toml`, `crates/sentez-reflection/src/{db,defaults,model,raw}.rs` → `purna_core/src/schema.rs`, `purna_editor/src/panels.rs`. 955 sınıf, 664 enum; 6 tam (yalnız Purna yerel sözleşmesi), 31 kısmi, 918 yer tutucu; Purna Vehicle ayrıca korunur. Insert Object yalnız desteklenen ve uygun ebeveynli sınıfları ekler. Aramada pasif yer tutucu örnekleri, tip ve varsayılan ipuçları, kategori, öncelik ve sayısal aralıklar. Şema salt okunur; yazma/doğrulama Purna tiplerinde. Tam API, tüm ikon çizimleri ve tüm alanlar uygulanmadı. JSON başında `_origin`, PNG içinde Origin metaverisi kullanıldı.
+- `crates/sentez-physics/src/{joints,groups,queries,massless}.rs`, `data/config/physics.toml` → `purna_physics/src/{lib,bindings,policy}.rs`. Altı mevcut bağlantıya Rod, 32 gruplu simetrik Rust matrisi, CanQuery, grup/hariç listeli raycast, deklaratif kaynak bileşeninde Massless, isteğe bağlı UseMaterialPhysics. Tüm eklemler, şekil sorguları ve Luau PhysicsService yok. Rapier enhanced-determinism varsayılan kapalı; purna_physics/deterministic ayrı, parallel ve simd isteğe bağlı. Başlangıç kodunda belirtilen iki kabul sınırı bulunamadı. 6000 gövde ve varsayım olarak 1 stud hücre başına 64 yeni dinamik gövde kabulü eklendi; mevcut gövdeler ve oyuncu öncelikli. 120 Hz ve 0,1 s dt sınırı değişmedi. Kabul sayıları test edildi, stres FPS'i ölçülmedi.
+- `crates/sentez-luau/src/{error_text,number_format,signals,scheduler}.rs` → `purna_script/src/{error_text,number_format,services,lib}.rs`. Hata sadeleştirme, vektör biçimi, IsA, izinli Instance.new, sayısal Enum.Material, görevlere hazır parti ve ertelenmiş GetPropertyChangedSignal. Bildirimler normal Luau özellik ve Name yazımları için; tüm DOM, fizik ve editör olayları değil. Eski Player kök parçası nil kontrolü korunur. İlk IsA yükü zaman aşımına yol açtığı için katalog betik süresi başlamadan hazırlanır.
+- `data/materials/{materials,sources}.toml`, `textures/*`, `tools/gen_textures.py` → `tools/pack_materials.py`, `data/materials/pbr.png`, `purna_renderer/src/{gpu.rs,scene.wgsl}`. 38 prosedürel set, 128² renk/pürüzlülük ve normal/metalik katmanlar, 3 düz malzeme, ~2,5 MiB. Eski ilk 9 indeks korundu. wgpu kalır. Basit dünya projeksiyonu; tam malzeme tablosu davranışı ve mip zinciri yok. CPU renderer ve Studio kaynak kodu taşınmadı.
+- `crates/sentez-import/src/{gltf_importer,model}.rs` → `purna_render/src/{import,clips}.rs`: eklemler, ters bağ matrisleri, TRS anahtarları ve interpolasyon; sentetik glTF testi. Oynatma ve skin deformasyonu yok.
+- `crates/sentez-project/src/templates.rs`, `data/templates/{baseplate,classic_baseplate,flat_terrain,empty}.toml` → `purna_core/src/templates.rs`, File → New. Dört Workspace varyantı `.purna` v1 ile gidiş dönüş testli. Purna servisleri ve başlangıç betikleri korunur; voxel arazi, post efektler ve birebir kamera eşliği yok.
+- Yalnız inceleme: `data/gameplay/*.luau` (players, humanoid, camera_module, control_module, movement dahil), `crates/sentez-anim`, `data/characters/default` ve `data/animations` içindeki 43 klip: **karakter turu için hazır**. Karakter kodu değiştirilmedi, bu içerikler eklenmedi.
+
+## C — dil ve test
+
+View → Language / Dil: İngilizce ve Türkçe; seçim dock ayarları yanında saklanır. Dosya menüsü, temel komutlar, sekme, filtre ve panel metinleri çevrildi. API adları sabit; tüm araç ipuçları, hata ve tanılar çevrilmedi.
+
+Linux Rust 1.93: fmt --check, clippy --workspace --all-targets --locked -- -D warnings, test --workspace --release --locked -- --test-threads=1 (93 geçti), build --workspace --release --locked geçti. 2 vCPU, 1,9 GiB; CARGO_BUILD_JOBS=2, CARGO_PROFILE_DEV_DEBUG=0, CARGO_PROFILE_RELEASE_LTO=off, CARGO_PROFILE_RELEASE_CODEGEN_UNITS=32, CARGO_PROFILE_RELEASE_OPT_LEVEL=0. Optimizasyonsuz release profili; varsayılan optimize build ve Windows denenmedi. Eşzamanlı yükte bir VM süre aşımı görüldü, süre sınırı gevşetilmedi. Kontroller ara ve son sürümlerde, her dosya değişikliğinde değil.
+
+<!-- round2-end -->
+
+SIRADAKİ: G — son testler ve belge
+
+A/B ek: BVH ile viewport picking, kalıcı dünya + dirty refit, indexed storage instancing, dört ayrı caster listesi (kamera dışı dahil), CastShadow, Ambient, ShadowSoftness, PCF ve geçiş eklendi. CPU fazları, RAM ve offscreen bekleme alanları eklendi. Kamera değişimi ve hareket hâlinde liste paketleme maliyeti sürüyor.
+
+F kısmi: Ctrl+H, bağlama özel öneriler, ilgili menüde imza ipuçları, ardışık Output tekrar sayacı. 400ms debounce ve dalgalı çizgi önceden vardı. Çoklu imleç, tam imza desteği ve hata bağlantıları TAMAMLANMADI. D geçiş testi iki klasör ve yeni model için güncellendi.
+
+E kısmi: 16384 değişikliklik revision geçmişi (taşmada tam sync), yalnız değişen bağlı cisimler, sabit ve uyuyanlar için yazma atlama, yüksekten düşme testi. Solver ve KCC mevcut; interpolasyon, tüm eklemler ve stres ölçümleri TAMAMLANMADI.
+
+D kısmi: yeni projelerde StarterCharacter, Luau ile clone ve ilk poz, Stop çoklu seçimi geri alır. Hareketli eklemler Luau pose tablosu; Motor6D runtime, hayalet önizleme, tüm hareket/kamera hedefleri ve Windows ilk kare doğrulaması TAMAMLANMADI.
+
+C kısmi: filtrelenebilir veri sınıfları, gruplar, ebeveyn kuralları, sağ tık (Explorer/viewport ve property etiketleri), F2, grup kısayolları. İlk core testinde Script altına Value izni yaprak kuralını ihlal etti, geri alındı. Tam çoklu işlem, sekme seçenekleri, sınıfların runtime kapsamı TAMAMLANMADI.
+
+B kısmi: WebGPU altı düzlemde bölmeden önce seçim çizgisi kırpma, köşeler, gizmo koruması, baseplate screenshot kipi ve test eklendi. CSM/PBR/post kalite hedefleri TAMAMLANMADI.
+
+A kısmi: her girdi olayında DataModel kopyalama ve diff, tüm Explorer satırlarının çizimi, her kare sayaç/işaret taraması, tüm buffer yüklemeleri ve anahtar için byte kopyalama saptandı. Sparse edit günlüğü, global/ağaç/slot revision, show_rows, sabit sahne paket önbelleği ve değişen instance aralıkları eklendi. 13 core testi geçti. Kamera veya dünya değişince yeniden çıkarım, lineer picking, gölge caster filtreleri, dinamik sync, storage/indexed ve tam profil TAMAMLANMADI. Push başarısız: GitHub kimlik bilgisi yok.
+
+Başlangıç 236b041. varsayım: benchmark başsız, 1440×810, 5 ısınma + 300 ölçüm; hareketli test fizik değil. A TAMAMLANMADI: CPU alt kalemleri ve RAM eksik. Ortam Linux x86_64, Rust 1.93, 2 vCPU, 1.9 GiB, CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=32 CARGO_PROFILE_RELEASE_OPT_LEVEL=1 CARGO_BUILD_JOBS=2. Uzak CI / Windows TEST EDİLMEDİ.
+
+SIRADAKİ: Aşama 7 — Windows doğrulaması ve açık maddeler
+
+## 7 — yerel çıkış, TAMAMLANMADI
+
+Başlangıç 8f27306. varsayım: son mesaj öncelikli; push denenmedi, uzak CI TEST EDİLMEDİ. GitHub Actions ve Windows exe TEST EDİLMEDİ. Tüm aşamalar kısmi; alttaki günlükler o aşama sonundaki durumu kaydeder. Bu son turda 3. aşamada eksik kalan **4 katmanlı texel hizalı gölgeler, PointLight ve SpotLight** eklendi; ikonların bir bölümü ayrıştırıldı. 6. aşamada RunContext alanı ve yönlendirme eklendi. Hâlâ TAMAMLANMADI: albedo/normal/ORM dokuları, bloom/post, indirect draw, kusursuz gölge geçişleri ve ekran dışı gölge üreticileri, kesin geometri picking, çoklu dönüşüm, izin modeli, eksiksiz IDE/şema ve tüm kaynakların satır satır denetimi. Bazı etkileşimler yalnız derlendi; elle TEST EDİLMEDİ.
+
+- Rust 1.93.0 Linux x86_64: fmt ve fmt --check, clippy --workspace --all-targets -- -D warnings, test --workspace **73 geçti**, release editor + purna geçti. CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_DEV_OPT_LEVEL=0 CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=32 CARGO_PROFILE_RELEASE_OPT_LEVEL=1 CARGO_BUILD_JOBS=2. cargo tree --workspace --locked içinde Bevy eşleşmesi 0.
+- `purna example 1`, `purna build`, paketlenmiş Linux Coin Rush `--check` ve Xvfb CPU Vulkan `--smoke` (3 kare) geçti. Editörden bağımsız oynatıcı, HUD pencere başlığında. Aynı platformda paketler. build-exe.yml editör ve CLI üretmek üzere güncellendi; çalıştırılmadı.
+- Son görüntüler: [Home](docs/screenshots/final-home.png), [Script](docs/screenshots/final-script.png), [Insert](docs/screenshots/final-insert.png), [Gizmo](docs/screenshots/final-gizmo.png), [Işık](docs/screenshots/final-lights.png), [MSAA](docs/screenshots/final-msaa.png), [Play](docs/screenshots/final-play.png), [Coin Rush](docs/screenshots/final-coin.png), [Benchmark](docs/screenshots/stage7.png). Referansla birebir değildir.
+
+### Profil: 10.000 Part
+
+`target/release/purna_editor --screenshot docs/screenshots/stage7.png bench`. Linux x86_64, 2 vCPU, 1.9 GiB, Mesa 22.3.6 llvmpipe LLVM 15 CPU Vulkan; 1440×810 editör hedefi, MSAA 1×. Baseplate dahil 10.000 Part ve ayrıca SpawnLocation. Statik kamera, frustum açık; 5 ısınma + 10 ölçüm aritmetik ortalaması. CPU sütunu egui dahil submit sonuna dek geçen duvar süresidir, GPU beklemesi içerebilir. Zaman damgaları asenkron son tamamlanan renderer geçişidir. Kare sonu cihaz beklemeli; CPU ve GPU toplanmaz.
+
+| Sahne | CPU gönderim ms | Gölge ms | Sahne ms | GPU toplam ms | Bekleme dahil kare ms | Draw | Üçgen |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 4 katman, sabit önbellek sıcak | 178.985 | 0.328 | 151.465 | 151.793 | 199.506 | 2 | 117613 |
+
+Darboğaz: dört gölge geçişi her karede aynı geometriyi çiziyordu (önce 6 draw / 588061 üçgen). Matrisler, vertex, batch ve instance verileri aynıysa derinlik dizisi tekrar kullanılır; ölçülen gölge süresi boş yükleme geçişidir. Gökyüzü opak nesnelerden sonra çizilir. Hareketli sahnede yeniden çizim, CPU dünya çıkarımı ve yazılımsal piksel maliyeti sürüyor. Tek cihaz sonuçları fiziksel GPU performansı veya FPS vaadi değildir. Gerçek Windows DX12/Vulkan, DPI, kayıt, hareket, altı oyun tam tur ve dinamik performans ayrıca denenmeli.
+
+## 6 — kısmi
+Mevcut Avatar, servis modülleri ve Animate bağlandı; hız/zıplama formu, RunContext seçimi, örnek listesi, HUD, dosya yolu ve dizin içi .purna seçimi, kardeş adı çakışması düzeltmesi. Mantık taraması (kısmi): pasif Play düğmeleri bağlandı; File sabit yol değiştirildi; StarterPlayer hız ayarları eklendi; Play sırasında kaydetme engellendi. fmt, strict clippy, 72 test ve release geçti. CPU Vulkan stage6.png. 6 örneğin rig ve HUD ile başlatılması, ok tuşu ile yer değiştirme, zıplama ve kamera testi geçti. TAMAMLANMADI: tüm kodun satır satır taranması, Permissions modeli, eksiksiz ikonlar, her API için ayrı test, her script konumunda RunContext, panel taşmaları, tüm oyunları bitirme QA. Windows ve uzak CI TEST EDİLMEDİ.
+
+## 5 — yerel Play
+purna_runtime: ayrı Server/Client VM, 120 Hz sabit adım, Luau girdisi, Rapier ve temaslar, Play/Pause/Stop, Test/Run/Play Here, kamera ve snapshot geri yükleme, Output bağlamları. Player VM sunucudan önce açılır; dünya ortaktır, VM başına require önbelleği. fmt, strict clippy, 70 test, release geçti. CPU Vulkan stage5.png: avatar, Server çıktısı ve 2 script. TAMAMLANMADI: tüm Play sırasında düzenleme kısıtları, hata biçimi standardizasyonu. Windows, uzak CI TEST EDİLMEDİ.
+
+## 4 — kısmi
+AABB picking, Ctrl/Shift ve kutu seçimi, seçim çizgileri, eksen sürükleme (Transform: Shift boyut, Ctrl dönüş), hareket için Local/World, snap, Ctrl+C/V (canlı kaynak), Delete, Ctrl+Z/Y patch geçmişi ve kayıt revizyonu. fmt, strict clippy, 69 test, release geçti. CPU Vulkan stage4.png: Part2 üstte ve seçili. TAMAMLANMADI: çoklu toplu dönüşüm, dünya rotasyon halkaları, kalıcı clipboard, tüm işlemlerde geçmiş kapsamı. Windows ve uzak CI TEST EDİLMEDİ.
+
+## 3 — kısmi
+GGX ve malzeme tabanlı metal/pürüzlülük, tek gölge haritasında texel hizalama, View üzerinden gölge ve MSAA, GPU instance batch, üçlü buffer, saydam mesafe sırası, gölge/sahne timestamp ve toplam gönderilen draw/üçgen. Önceki frustum testi korunuyor. fmt, strict clippy, 68 test, release geçti. CPU Vulkan stage3.png ve stage3-msaa.png üretildi. TAMAMLANMADI: doku PBR, 4 cascade, nokta/spot, bloom/post ve indirect. uzak CI TEST EDİLMEDİ.
+
+## 2.5 — kısmi, 8f27306 üzerine
+varsayım: son talimat gereği push yok; uzak CI TEST EDİLMEDİ. Windows TEST EDİLMEDİ. Linux x86_64 Rust 1.93, dev debug=0 opt=0, release LTO=off codegen-units=32 opt=1 jobs=2. fmt, clippy --workspace --all-targets -- -D warnings, test --workspace (68), release -p purna_editor geçti. cargo tree Bevy eşleşmesi yok.
+
+Eski X aralığı araması ve her değişimde Output çağrısı koddan doğrulandı; eski Windows davranışı yeniden çalıştırılmadı. Merkez ışını AABB, üst üste ekleme ve Duplicate, 4×1×2, F/çift tık, tek seferlik reveal, yakın kamera ve sis. Test: peş peşe iki Part ve egui ile hatalı Avatar yazıp kaydetme, Output hatası 0. 400 ms tanı, satır işareti, eşler, öneriler, katlı satırlarda düzenleme, girinti çizgisi, Ctrl+F değiştir, Ctrl+D ve Ctrl+/, başlık ipucu. docs/screenshots/stage25-{home,script,insert}.png CPU Vulkan llvmpipe 22.3.6: Foto 1’den daha yumuşak ufuk, Foto 2’den daha az servis görünür. TAMAMLANMADI: kesin üçgen yüzeyleri, çoklu girinti, katlı halde tam metin düzenleme, imza yardımı, belge bazlı nokta, Other sınıfları, RunContext. Elle giriş TEST EDİLMEDİ.
+
+# Purna Engine Studio — Aşama 2 / yerel çalışma kaydı
+
+**TAMAMLANMADI — SIRADAKİ: Aşama 2 doğrulaması.** Başlangıç `origin/main` = `1cef384`. Alt bölümler önceki teslimlerdir. Varsayım: son talimattaki “pushlamaya çalışma” öncelikli. Yerel commit'ler var, push veya workflow dispatch yapılmadı. İki uzak doğrulama yeşil olmadan Aşama 3'e geçilmedi. Aşama 3–7 bu oturumda uygulanmadı. Önceki Luau, Rapier ve şablon kodu Editör Play bağlantısı değildir.
+
+## Yapılanlar
+
+- `160414c`: purna_gfx cihaz başına tampon/doku yuvaları, WGSL ve pipeline önbelleği, desteklendiğinde timestamp özelliği. Windows DX12 → Vulkan sırası korundu.
+- `d7aee66`: purna_renderer; Workspace alt ağaçlarından SoA, renk/malzeme, konum/dönüş/boyut, görünürlük, frustum testi. Küp, küre, silindir, wedge ve köşe, gömülü MeshPart. OBJ, GLB ve glTF 2.0 statik üçgenler (base64 ve yerel .bin, sahne düğümü dönüşümleri). Animasyon, skin, doku ve PBR içe aktarımı değil.
+- Gerçek wgpu renk ve derinlik hedefi, yönlü ışık + ambient, tek 2048² gölge haritası, sabit pozlama, ACES yaklaşımı, sRGB, gradyan/bulut/güneş diski, dünya koordinatlı soluk grid. Görünür geometri CPU'da dönüştürülür. Ekran dışı gölge üreticileri elenebilir, saydamlık sıralaması ve instancing yok. Bunlar dört kademeli gölge veya performans teslimi değildir.
+- `d17bbba`: egui dokusu ve panel boyutuna göre yenileme, View → FPS / GPU (varsayılan kapalı; timestamp gölge ve sahneyi kapsar, egui/present hariç), durum çubuğu, SpawnLocation ve Camera işaretleri, Assets → Import MeshPart. Kamera: sağ tuş + WASD/QE, Shift hızlı, orta tuş veya Alt + sol tuş orbit, tekerlek zoom. Editör kamerası .purna içindeki Camera nesnesinden bağımsızdır. Varsayım: görünüm başlangıcında orijindeki Camera işareti SpawnLocation ile çakışmaması için seçilene kadar gizlenir.
+- `1f95845`: CI test komutu bütün workspace'i kapsar. build-exe.yml manuel veya v* etiketi gerektirir. Linux CI ve Windows exe bu commit'ler için TEST EDİLMEDİ.
+
+## Görüntüler ve farklar
+
+`a5efdbe`, Linux x86_64 Mesa 22.3.6 llvmpipe LLVM 15.0.6 **CPU Vulkan**, 1440×810, release, repo kökünden `target/release/purna_editor --screenshot docs/screenshots/stage2-home.png home`. Diğer kipler script, insert, stats. Windows pencere görüntüleri veya fiziksel GPU benchmarkı değildir.
+
+- [Home](docs/screenshots/stage2-home.png): Foto 7'deki egui zemini kaldırıldı. Foto 1'e göre gerçek platform ve gölge var, gökyüzü mavi ve zemin gri. Açılış açısı, ufuk kenarı, grid, işaret ve gölge yoğunluğu farklı. İlk çekimdeki çift gama düzeltildi. Son debug ve release Home karşılaştırmasında 0 farklı piksel; bu referansla eşitlik değildir.
+- [Script](docs/screenshots/stage2-script.png): Foto 2'deki gibi mevcut Avatar ve servis ağacı görünür; StarterCharacterScripts kapalı, font/renk/yoğunluk farklı, çoklu katlama ve tamamlama listesi eklenmedi.
+- [Insert](docs/screenshots/stage2-insert.png): Foto 3'ten farklı olarak Other yalnızca Folder içeriyor; uzun Properties başlığı kesiliyor. Mevcut sınıf şeması değiştirilmedi.
+- [Sayaç](docs/screenshots/stage2-stats.png): llvmpipe zaman damgası okundu. Fiziksel GPU, desteklenmeyen cihaz ve Windows etkileşimi TEST EDİLMEDİ.
+
+## Yerel doğrulama
+
+Rust 1.93.0, Linux x86_64, 2 vCPU / 1.9 GiB. `cargo fmt`, `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings` başarılı. `cargo tree --locked --workspace` başarılı, Bevy eşleşmesi yok. Optimizasyonsuz geliştirme profiliyle 68 test geçti. Varsayılan `cargo test --workspace` da geçti: 68 başarılı, 0 hata (core 12, editor 14, gfx 0, physics 15, render 4, renderer 4, script 19).
+
+İlk release derlemesi yeni bağımlılıktan önce başlamıştı ve base64 bulunamadı; güncel kilit dosyasıyla `CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=32 CARGO_PROFILE_RELEASE_OPT_LEVEL=1 CARGO_BUILD_JOBS=1 cargo build --release -p purna_editor --locked` geçti. Varsayılan release optimizasyonu TEST EDİLMEDİ.
+
+Açık: tam kaynak denetimi yapılmadı. Windows x86_64 açılış/DX12 ve Vulkan yedeği, DPI, dock sürükleme/resize, gerçek fare ve klavye, kayıt/iptal/kilitli dosya, .purna mesh içe aktarma ve yeniden açma, fiziksel GPU renk/süre doğrulaması gerekiyor. Windows exe üretilmedi.
+
+---
+
+# Purna Engine Studio — önceki yerel teslim / Aşama 1.5 (kısmi)
+
+Temel: `origin/main` 6a64526. Bu bölüm güncel; aşağıdaki eski notlar tarihçedir. Uzak depoya gönderilmedi. `docs/legacy-editor` bu sürümde arşiv dizinidir, ayrı bir dal değildir.
+
+## Aşama 1 — kayıt ve oturum
+
+- `c16b941`: Aynı dizinde geçici dosya, `sync_all` ve `persist` ile `.purna` ve RON yerleşimini değiştirme. Çıkışta dock kaydı, açılışta geri yükleme; okunamazsa varsayılan yerleşim. Windows yolu `%LOCALAPPDATA%/Purna Engine Studio/dock-v1.ron`. Geçici script kimlikleri saklanmaz. Normal kapanış içindir, güç kaybı garantisi yoktur.
+- Açmadan veya kapatmadan önce bekleyen değişiklikler için Save / Discard / Cancel. Başarısız okuma eski sahneyi korur. Ctrl+S çalışma dizinindeki `game.purna` dosyasına yazar; dosya seçici yoktur. Önceden var olan dosyayı otomatik açmaz, üzerine yazmadan önce yedek alın.
+- Linux: fmt, Clippy, 54 test, ayarlanmış release geçti. Windows kapanışı ve dosya kilitleri ayrıca denenmeli.
+
+## Aşama 1.5 — Foto 6'dan değişiklikler
+
+- `cb306a9`: Purna logosu, ikonlu araç şeridi, sekmeler, altı menü, Local/World, açılıp kapatılabilen sayısal snap seçenekleri, durum çubuğu, panel geçişleri. Tek seçimle Group/Ungroup/Duplicate/Delete, Lock ve Anchor; Part şekilleri çekirdekteki enum sırasına eşlenir. Assets, çalışma dizinindeki marka/ikon dosyalarının yollarını listeler ve kopyalar.
+- Explorer: sınıf ikonları, arama, satırdaki +, ebeveyne göre geçerli sınıfları filtreleyen Insert Object, kardeşler arasında benzersiz ekleme adları, ekleme sonrası ad düzenleme. Properties: şema alanları, arama, metin özniteliği ve etiket ekleme/silme. Permissions sadece kilit durumunu gösterir; tam yetki modeli yok. Elle ad değiştirmede benzersizlik garantisi yok.
+- Output: geçen süre, bağlam ve tür filtreleri, arama, sarma, temizleme, ardışık aynı uyarıyı bastırma. Enter/Run gerçek Luau komutunu düzenleme modelinde yeni VM ile çalıştırır; oturumlar arası VM durumu yok. Güvenilmeyen komut çalıştırmayın. Server/Client filtreleri var, Play bağlantısı olmadığı için editörde henüz bu kaynaklardan mesaj gelmez.
+- `e9ac58c`: dock içinde script belgeleri, kaynak düzenleme tanılarının gerçek satırlara hizalanması ve giriş testi. Arşivden uyarlanan renkler, satır numaraları, basit parantez eşleştirme, girinti, tek eşleşmeli Ctrl+Space ve tek blok katlama (katlıyken salt okunur). Ayrı tamamlama listesi yok. Avatar sekmesi var olan StarterPlayer kaynaklarına gider; bağımsız rig ayar formu yok. Starter kaynakları zaten 6a64526'da vardı.
+
+## Görsel karşılaştırma
+
+1440×810, Linux Mesa 22.3.6 llvmpipe **CPU Vulkan**; wgpu offscreen texture okuması. Gerçek Windows pencere görüntüsü veya fiziksel GPU testi değil. Çalışma dizini repo kökü olmalı. `--screenshot out.png` varsayılan olarak `home` kullanır. Diğer görünümler test için mevcut sahneden açılır.
+
+- [Home](docs/screenshots/home.png) — `purna_editor --screenshot docs/screenshots/home.png home`. Foto 1'e göre ikonlu ribbon ve panel sırası geri geldi. Grid ve ufuk sadece egui arka planıdır; görünen gri alan gerçek Baseplate değildir. SpawnLocation, 3D parçalar, ışık ve gölge yok. Kamera sayıları DataModel konumu. Foto 5'teki pozlama hatası çözülmüş sayılmıyor.
+- [Avatar](docs/screenshots/script.png) — `purna_editor --screenshot docs/screenshots/script.png script`. Foto 2 gibi belge sekmeleri tek satır; Avatar kaynağı gerçek modelden. Yazı tipi, renk ve yoğunluk birebir değil. İlk çekimlerdeki çift belge satırı, eksik ok karakterleri ve komut çubuğu hizası düzeltildi.
+- [Insert Object](docs/screenshots/insert.png) — `purna_editor --screenshot docs/screenshots/insert.png insert`. Foto 3'e göre liste kısa: ServerScriptService altında üç script ve Folder var. Çekirdekte bulunmayan sınıflar uydurulmadı. Uzun Properties başlıkları dar panelde kesilebilir.
+
+## Son doğrulama
+
+- Rust 1.93.0 Linux x86_64: `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo tree --locked` (Bevy eşleşmesi yok).
+- `cargo test --workspace --config 'profile.dev.package."*".opt-level=0' --config profile.dev.opt-level=0`: 63 başarılı, 0 hata. core 12, physics 15, script 19, editor 14, render 3, gfx 0. egui RawInput ile filtreleyerek ekleme, ad düzenleme ve script değişikliği, tek tanı ve .purna roundtrip test edildi. Bunlar gerçek fare/klavye ile Windows QA değildir.
+- `CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=32 CARGO_PROFILE_RELEASE_OPT_LEVEL=1 cargo build --release -j1 -p purna_editor` geçti. 1.9 GiB bellek nedeniyle varsayılan optimizasyon ayarları denenmedi. Performans ölçümü değildir.
+- Windows x86_64 DX12 / Vulkan açılışı, DPI, gerçek dock sürükleme, oturum sonrası pencere düzeni, tüm menü ve kısayollar, görsel eşitlik ve normal Windows release **doğrulanmadı**. Kullanıcı Windows'ta test edecek. Push yok, Actions ve build-exe.yml tetiklenmedi, Windows exe üretilmedi.
+
+## Devam noktası
+
+1.5 henüz kapanmadı. Windows'ta Save/Discard/Cancel, kilitli dosya, yerleşim, DPI ve giriş testi yapın. Menü/panel taşması, tüm sınıfların ayrı ikonları, rig ve Permissions kapsamı ile tam mantık taraması açık. Play/Pause/Stop ve FPS/GPU devre dışı. Transform araçları ve snap sadece düzenleyici seçim durumudur, sahnede manipülasyon yapmaz.
+
+2–7 uygulanmadı: bağımsız renderer, GPU önbellekleri, gerçek sahne, PBR, picking/gizmo, undo/redo, runtime, Play snapshot, Rapier ve istemci/sunucu Luau bağlantısı, oynanabilir karakter, tam API denetimi, ölçümler ve `purna build` eksik. Bu teslim bir oyun çalıştırıcısı değil.
+
+---
+
+## Önceki kayıt (6a64526; güncel durum değildir)
+
+# Purna Engine Studio — Bevy’siz geçiş / Aşama 1 (tamamlanmadı)
+
+Başlangıç: `f2ecf37`. Aşağıdaki eski checkpoint yalnızca önceki sürümü anlatır. Mevcut dalda `docs/legacy-editor` arşivdir; oradaki modüller derlenmez. Eski README ve Studio kılavuzunu bu dalın özellik listesi olarak kullanmayın.
+
+## Aktif kod
+
+- `purna_gfx`: winit 0.30, wgpu 24. Windows’ta önce DX12, başlatma başarısızsa Vulkan; yeniden boyutlandırma, kayıp yüzeyi yeniden yapılandırma ve sıfır boyutlu kareleri atlama.
+- `purna_editor`: egui-winit + egui-wgpu + egui_dock; Window menüsü ve yerleşim sıfırlama, Explorer arama/seçim, Properties isim düzenleme, Output filtreleme/temizleme, Workspace’e Part/Model/Folder ekleme. File menüsü çalışma dizinindeki `game.purna` dosyasını kullanır. Kaydetme mevcut dosyanın üzerine yazar; yedekle çalışın. Viewport şimdilik düz renktir.
+- `purna_render`: Bevy yerine glam ve yerel üçgen listesi, wedge/köşe normalleri. Mevcut OBJ ve GLB okuyucusu korunmuştur; tam glTF desteği veya çizim bağlantısı değildir.
+- `purna_core`, `purna_physics`, `purna_script` kaynak farkı yok. Bu durum fizik ve Luau’nun yeni editöre bağlandığı anlamına gelmez.
+
+## Açık sorunlar ve sınırlar
+
+- Eski `main.rs` Bevy App ve eklentileriyle çalışıyordu. Eski sync, oyun, kamera, komut, ribbon, script editörü ve export yolları etkin değil. Yeni editörde Play, geri al/yinele, sahne render, gizmo, seçim kutuları, komut satırı ve script başlatma henüz yok. Yeni kayıt/açma akışında değişiklik uyarısı ve hata durumunda atomik yazma yok. Dock yerleşimi oturumlar arasında saklanmıyor.
+- Foto 5 ile hedef farkları: yanmış beyaz zemin, gri gökyüzü ve parlama; Output sol kırpma ve yinelenen uyarı; Local/snap düzeni; Explorer ad tekrarı. Bunlar henüz görsel olarak doğrulanmadı. Tam mantık taraması yapılmadı.
+- GPU havuzları, shader/pipeline önbellekleri, zaman damgası sorguları, `purna_renderer`, `purna_runtime`, oyun akışı ve `purna build` bekliyor. Aşama 2–7 başlatılmadı. Benchmark yok.
+- Yerel Linux x86_64 Rust 1.93.0: `cargo fmt --check`, `cargo check -p purna_gfx -p purna_render`, `cargo clippy --workspace -- -D warnings` başarılı. `cargo tree | grep -i bevy` eşleşme yok.
+- `cargo clippy --workspace --all-targets -- -D warnings` başarılı. `cargo test --workspace` (test ve bağımlılık optimizasyonları kapalı): core 12, physics 15, script 19, render 3, editor 3, gfx 0. Toplam 52 başarılı, 0 hata. Testler GPU/pencere yolu çalıştırmaz.
+- `cargo build --release -p purna_editor` Linux x86_64 üzerinde 4m08s içinde başarılı (`CARGO_PROFILE_RELEASE_LTO=off`, `CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16`). Açılış denemesi winit tarafından DISPLAY/WAYLAND_DISPLAY/WAYLAND_SOCKET yokluğu nedeniyle exit 1 ile sonlandı. GPU başlatma noktasına ulaşılamadı.
+- Windows x86_64 DX12/Vulkan açılışı, etkileşim, ekran görüntüsü ve görsel karşılaştırma yapılmadı. Bu ortamda ekran sunucusu ve Windows yok. Yeni `--screenshot` henüz uygulanmadı. Push yok; GitHub Actions ve `build-exe.yml` bu değişiklikler için çalıştırılmadı.
+
+---
+
+# Native Studio checkpoint
+
+Based on `AntiPedro/Purna-Engine` at `83a6f1a`. See [Studio guide (TR)](docs/Studio.tr.md) for controls, Luau and player export. The roadmap lists aspirations, not guarantees.
+
+- `purna_core`: scene tree, RON persistence, embedded MeshPart data, reversible arena-slot patches, six editable games. History stores up to 100 patches; transactions still clone a temporary model. Clipboard and Play use snapshots.
+- `purna_editor`: Bevy/egui ribbon, embedded SVG icons, syntax-colored source workspace, command bar, Output, HUD, selection boxes and axis handles. Shift selection applies to transforms, not all editing commands. Scene mesh triangles count non-hidden geometry, not GPU draw calls. Opaque GPU output is shown only if supported. Entity names, transforms, tint, transparency and some material presets sync back. Creation and deletion remain model-owned.
+- `purna_script`: bundled Luau via mlua, per-session VM, resource limits, basic Instance API and update callbacks. Not a complete Roblox API or an isolation boundary.
+- `purna_physics`: persistent headless Rapier world, 120 Hz, kinematic player, contacts, queries and native joint/vehicle APIs.
+- `purna_render`: hard-edged wedges and static OBJ/GLB geometry. ClockTime and Brightness control the directional light in Studio. Same-host player bundles use the Studio executable with a separate entry mode.
+
+Remaining: exact draw-call telemetry, interactive GPU and desktop QA, complete command/lock coverage, terrain, animation, audio and textures, particles, richer GUI/input, networking, AI, inventory, vehicles, optimization and plugins. No screenshots or platform compatibility claims without native display testing.
+
+## 83a6f1a sonrası yerel değişiklikler
+
+- **Fizik:** `Attachment → Constraint` ile altı eklem türü, `Part/MeshPart → Vehicle` ile dört süspansiyon ışını sahnede saklanır. Tekil hedef adı gerekir. VehicleSeat, tekerlek görselleri ve otomatik sürücü yok. Sonlu olmayan değerler reddedilir; platformlar arası bit eşitliği garanti edilmez.
+- **Luau:** `ModuleScript` ve oturum önbellekli `require`, `task` alt kümesi, `RunService.Heartbeat`, doğrusal `TweenService`, yerel `Players`, vektör sabitleri, `Color3.fromRGB` ve temel `CFrame` işlemleri. Fizik sinyalleri ile kare sinyalleri aynı özellikleri sunmaz. Ctrl+Space tek eşleşen API adını tamamlar. Tam Roblox uyumluluğu, tür çıkarımı ve hot reload yok.
+- **Editör:** İçeriğe göre sekme genişliği, sahne yanında Script, Output satır sarma, açılabilir performans göstergesi, oyuncu canı, ok tuşlarıyla bakış ve seçili platformda Play Here. Sunucu/istemci ayrımı, takım ve çoklu test yok.
+- **Render:** Dünya atmosferi, güneş diski, dört kademeli gölge ve bloom bileşenleri. SSAO, tam PBR/doku iş akışı, terrain ve kesin draw-call sayacı yok.
+- **Örnekler:** Relay Run, Laser Dash ve Color Code; toplam altı oynanabilir şablon. Türkçe kılavuz güncellendi.
+- **Kalan kapsam:** Ses, animasyon, parçacık, ağ, AI/navmesh, silah, envanter, checkpoint, diyalog, kapsamlı dokunmatik/gamepad kontrolleri, bağımsız runtime, çapraz paketleme, plugin API, ekran görüntüleri ve eksiksiz API referansı.
+
+## Doğrulama
+
+Linux: `cargo test -p purna_core -p purna_physics -p purna_script` — 11 çekirdek, 15 fizik, 12 Luau testi geçti. Bu sonuç editör, GPU veya Windows testi değildir. Windows EXE ve etkileşimli masaüstü doğrulaması yapılmadı. Push yapılmadı.

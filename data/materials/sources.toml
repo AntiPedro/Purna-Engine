@@ -1,0 +1,51 @@
+# Adapted from yuxbie/engine (Sentez Engine), owner's permission
+# Procedural material texture sources.
+# Generated locally by tools/gen_textures.py (MIT OR Apache-2.0, original Sentez Engine assets).
+# Schema and rules for replacing or adding textures: see data/materials/README.md.
+
+[generator]
+script = "tools/gen_textures.py"
+license = "MIT OR Apache-2.0"
+size = 512
+albedo_mean_srgb = 0.78
+normal_convention = "OpenGL Y+"
+
+[materials]
+Asphalt = "procedural:asphalt"
+Basalt = "procedural:basalt"
+Brick = "procedural:brick_m"
+Cardboard = "procedural:cardboard"
+Carpet = "procedural:carpet"
+CeramicTiles = "procedural:ceramic"
+ClayRoofTiles = "procedural:clay"
+Cobblestone = "procedural:cobble"
+Concrete = "procedural:concrete"
+CorrodedMetal = "procedural:corroded"
+CrackedLava = "procedural:lava"
+DiamondPlate = "procedural:diamond"
+Fabric = "procedural:fabric"
+Foil = "procedural:foil"
+Glacier = "procedural:glacier"
+Granite = "procedural:granite"
+Grass = "procedural:grass"
+Ground = "procedural:ground"
+Ice = "procedural:ice"
+LeafyGrass = "procedural:leafy"
+Leather = "procedural:leather"
+Limestone = "procedural:limestone"
+Marble = "procedural:marble"
+Metal = "procedural:metal"
+Mud = "procedural:mud"
+Pavement = "procedural:pavement"
+Pebble = "procedural:pebble"
+Plaster = "procedural:plaster"
+Rock = "procedural:rock"
+RoofShingles = "procedural:shingles"
+Rubber = "procedural:rubber"
+Salt = "procedural:salt"
+Sand = "procedural:sand"
+Sandstone = "procedural:sandstone"
+Slate = "procedural:slate"
+Snow = "procedural:snow"
+Wood = "procedural:wood"
+WoodPlanks = "procedural:planks"

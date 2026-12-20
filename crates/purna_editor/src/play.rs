@@ -1,0 +1,110 @@
+use super::*;
+use purna_renderer::{Camera, Vec3};
+use purna_runtime::{Input, Mode, Play};
+use purna_script::Message;
+pub(super) struct Running {
+    sim: Play,
+    camera: Camera,
+    dirty: bool,
+    selection: Option<InstanceId>,
+    extra: Vec<InstanceId>,
+}
+impl Editor {
+    pub(super) fn control(&mut self, label: &str) -> Result<()> {
+        match label {
+            "Stop" => {
+                if let Some(state) = self.play.take() {
+                    state.sim.stop(&mut self.model);
+                    self.session.dirty = state.dirty;
+                    self.viewport.camera = state.camera;
+                    self.selection = state.selection;
+                    self.history.extra = state.extra;
+                    self.panes.info("Play stopped");
+                }
+            }
+            "Pause" => {
+                if let Some(state) = &mut self.play {
+                    state.sim.pause(!state.sim.paused())
+                }
+            }
+            _ => {
+                if let Some(state) = &mut self.play {
+                    state.sim.pause(false);
+                    return Ok(());
+                }
+                self.checkpoint();
+                let camera = self.viewport.camera;
+                let mode = match self.bar.mode {
+                    "Run" => Mode::Run,
+                    "Play Here" => {
+                        let t =
+                            purna_renderer::pick(&self.model, camera.eye, camera.forward(), None)
+                                .map_or(15., |(_, t)| t);
+                        Mode::Here((camera.eye + camera.forward() * t + Vec3::Y * 2.1).to_array())
+                    }
+                    _ => Mode::Test,
+                };
+                let sim = Play::start(&mut self.model, mode)?;
+                self.play = Some(Running {
+                    sim,
+                    camera,
+                    dirty: self.session.dirty,
+                    selection: self.selection,
+                    extra: std::mem::take(&mut self.history.extra),
+                });
+                self.selection = None;
+            }
+        }
+        Ok(())
+    }
+    pub(super) fn simulate(&mut self, ctx: &egui::Context) {
+        let Some(state) = self.play.as_mut() else {
+            return;
+        };
+        ctx.request_repaint();
+        let mut input = Input::default();
+        if !ctx.wants_keyboard_input() {
+            ctx.input(|i| {
+                use egui::Key::*;
+                for (key, name) in [
+                    (W, "W"),
+                    (A, "A"),
+                    (S, "S"),
+                    (D, "D"),
+                    (ArrowUp, "Up"),
+                    (ArrowDown, "Down"),
+                    (ArrowLeft, "Left"),
+                    (ArrowRight, "Right"),
+                    (Space, "Space"),
+                ] {
+                    if i.key_down(key) {
+                        input.keys.push(name)
+                    }
+                }
+                if i.modifiers.shift {
+                    input.keys.push("LeftShift")
+                }
+                if i.modifiers.ctrl {
+                    input.keys.push("LeftControl")
+                }
+                if i.pointer.secondary_down() {
+                    input.mouse = [i.pointer.delta().x, i.pointer.delta().y];
+                }
+            });
+        }
+        state
+            .sim
+            .advance(&mut self.model, ctx.input(|i| i.stable_dt) as f64, &input);
+        for (context, msg) in state.sim.output.drain(..) {
+            let (level, text) = match msg {
+                Message::Print(t) => (1, t),
+                Message::Warn(t) => (2, t),
+                Message::Error(t) => (3, t),
+            };
+            self.panes.push(context, level, text);
+        }
+        if state.sim.root(&self.model).is_some() {
+            self.viewport.camera.follow(&self.model);
+        }
+    }
+}

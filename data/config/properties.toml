@@ -1,0 +1,53 @@
+# Adapted from yuxbie/engine (Sentez Engine), owner's permission
+# Properties panel layout. Categories come from the API dump; this file only orders and tweaks them.
+category_order = ["Appearance", "Data", "Transform", "Pivot", "Behavior", "Collision", "Part", "Assembly", "Surface Inputs", "Surface"]
+collapsed = ["Surface", "Surface Inputs", "Assembly"]
+hidden = ["Parent", "Source"]
+priority = ["Name", "Archivable", "Anchored", "CanCollide", "CanQuery", "CanTouch"]
+name_column_fraction = 0.48
+
+[category_override]
+Position = "Transform"
+Orientation = "Transform"
+Size = "Transform"
+
+[[slider]]
+property = "Transparency"
+min = 0.0
+max = 1.0
+step = 0.01
+[[slider]]
+property = "Reflectance"
+min = 0.0
+max = 1.0
+step = 0.01
+[[slider]]
+property = "FieldOfView"
+min = 1.0
+max = 120.0
+step = 1.0
+[[slider]]
+property = "ClockTime"
+min = 0.0
+max = 24.0
+step = 0.1
+[[slider]]
+property = "GeographicLatitude"
+min = -90.0
+max = 90.0
+step = 0.1
+[[slider]]
+property = "Brightness"
+min = 0.0
+max = 10.0
+step = 0.1
+[[slider]]
+property = "Volume"
+min = 0.0
+max = 10.0
+step = 0.1
+[[slider]]
+property = "PlaybackSpeed"
+min = 0.0
+max = 20.0
+step = 0.05

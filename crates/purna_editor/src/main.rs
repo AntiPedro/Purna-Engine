@@ -1,0 +1,517 @@
+//! Purna Engine Studio native editor host.
+mod i18n;
+use i18n::tr;
+mod capture;
+mod code;
+mod icons;
+mod interaction;
+mod panels;
+mod play;
+mod ribbon;
+mod session;
+mod theme;
+mod trace;
+mod viewport;
+use egui::{Color32, Ui};
+use egui_dock::{DockArea, DockState, NodeIndex, TabViewer};
+use icons::icon;
+use purna_core::{ClassName as C, Value};
+use purna_core::{DataModel, InstanceId};
+use purna_gfx::{wgpu, winit::event::WindowEvent, Client, Graphics, Result};
+use session::{Pending, Session};
+const FILE: &str = "game.purna";
+#[derive(Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+enum Panel {
+    Scene,
+    Explorer,
+    Properties,
+    Output,
+    Assets,
+    #[serde(skip)]
+    Script(InstanceId),
+}
+impl Panel {
+    fn title(self) -> &'static str {
+        match self {
+            Self::Scene => "     game.purna",
+            Self::Script(_) => "Script",
+            Self::Explorer => "Explorer",
+            Self::Properties => "Properties",
+            Self::Output => "Output",
+            Self::Assets => "Assets",
+        }
+    }
+}
+fn layout() -> DockState<Panel> {
+    let mut dock = DockState::new(vec![Panel::Scene]);
+    let tree = dock.main_surface_mut();
+    let [left, right] = tree.split_right(NodeIndex::root(), 0.79, vec![Panel::Explorer]);
+    tree.split_below(left, 0.74, vec![Panel::Output]);
+    tree.split_below(right, 0.6, vec![Panel::Properties]);
+    dock
+}
+#[derive(Default)]
+struct Editor {
+    play: Option<play::Running>,
+    history: interaction::History,
+    viewport: viewport::Viewport,
+    session: Session,
+    model: DataModel,
+    selection: Option<InstanceId>,
+    query: String,
+    bar: ribbon::Bar,
+    panes: panels::Panes,
+    filter: String,
+}
+impl Editor {
+    fn insert(&mut self, class: C) -> Result<()> {
+        let parent = match class {
+            C::Script => self.model.service(C::ServerScriptService),
+            C::ModuleScript => self.model.service(C::ReplicatedStorage),
+            C::LocalScript => self.model.service(C::StarterPlayer),
+            C::ScreenGui => self.model.service(C::StarterGui),
+            C::Frame | C::TextButton | C::TextLabel | C::ImageLabel => {
+                if let Some(id) = self.selection.filter(|id| {
+                    self.model
+                        .class(*id)
+                        .is_some_and(|c| c.accepts_child(class))
+                }) {
+                    id
+                } else {
+                    let gui = self.model.service(C::StarterGui);
+                    if let Some(id) = self
+                        .model
+                        .children(gui)
+                        .iter()
+                        .copied()
+                        .find(|&id| self.model.class(id) == Some(C::ScreenGui))
+                    {
+                        id
+                    } else {
+                        self.add(gui, C::ScreenGui)?;
+                        self.selection.ok_or("GUI unavailable")?
+                    }
+                }
+            }
+            _ => self.model.service(C::Workspace),
+        };
+        self.add(parent, class)
+    }
+    fn add(&mut self, parent: InstanceId, class: C) -> Result<()> {
+        let names: std::collections::HashSet<_> = self
+            .model
+            .children(parent)
+            .iter()
+            .filter_map(|&id| self.model.name(id))
+            .collect();
+        let mut name = class.name().to_owned();
+        let mut index = 2;
+        while names.contains(name.as_str()) {
+            name = format!("{}{index}", class.name());
+            index += 1;
+        }
+        let id = self.model.create(class, parent)?;
+        self.model.set_name(id, &name)?;
+        self.viewport.camera.place(&mut self.model, id, None)?;
+        self.show_new(id, parent);
+        self.selection = Some(id);
+        self.session.dirty = true;
+        Ok(())
+    }
+    fn frame(&mut self, ctx: &egui::Context, dock: &mut DockState<Panel>) {
+        if self.play.is_none() {
+            if !ctx.wants_keyboard_input() {
+                self.shortcuts(ctx);
+            }
+            self.model.begin_edit();
+            if !ctx.wants_keyboard_input() {
+                if ctx.input(|i| i.key_pressed(egui::Key::F)) {
+                    if let Some(id) = self.selection {
+                        self.viewport.camera.frame(&self.model, id)
+                    }
+                }
+                for (mods, key, label) in [
+                    (egui::Modifiers::CTRL, egui::Key::D, "Duplicate"),
+                    (egui::Modifiers::NONE, egui::Key::Delete, "Delete"),
+                ] {
+                    if ctx.input_mut(|i| i.consume_key(mods, key)) {
+                        if let Err(err) = self.model_action(label) {
+                            self.panes.error(err.to_string())
+                        }
+                    }
+                }
+            }
+        }
+        self.viewport.size = None;
+        self.menu(ctx, dock);
+        self.simulate(ctx);
+        self.sync_tabs(dock);
+        let mut style = egui_dock::Style::from_egui(ctx.style().as_ref());
+        style.tab_bar.height = 22.;
+        style.tab_bar.show_scroll_bar_on_overflow = false;
+        style.tab_bar.bg_fill = Color32::from_rgb(31, 34, 38);
+        style.tab.tab_body.inner_margin = egui::Margin::same(2);
+        style.separator.width = 2.;
+        style.separator.color_idle = Color32::from_gray(48);
+        style.tab.active.bg_fill = theme::RAISED;
+        style.tab.focused.bg_fill = theme::RAISED;
+        DockArea::new(dock)
+            .style(style)
+            .show_add_buttons(true)
+            .show_leaf_close_all_buttons(false)
+            .show_leaf_collapse_buttons(false)
+            .show(ctx, self);
+        if self.panes.pending.is_some() {
+            ctx.request_repaint()
+        }
+        if std::mem::take(&mut self.panes.add) {
+            self.insert_at(
+                self.selection
+                    .unwrap_or_else(|| self.model.service(C::Workspace)),
+                ctx.pointer_latest_pos().unwrap_or_default(),
+            );
+        }
+        self.popup(ctx);
+        self.picker(ctx);
+        self.confirm(ctx);
+        if !ctx.input(|i| i.pointer.primary_down()) {
+            self.checkpoint();
+        }
+    }
+    fn sync_tabs(&mut self, dock: &mut DockState<Panel>) {
+        let obsolete: Vec<_> = dock
+            .iter_all_tabs()
+            .filter_map(|(_, tab)| match tab {
+                Panel::Script(id)
+                    if self.panes.reset
+                        || self.panes.keep.is_some_and(|keep| keep != *id)
+                        || self.model.property(*id, "Source").is_none() =>
+                {
+                    Some(*tab)
+                }
+                _ => None,
+            })
+            .collect();
+        for tab in obsolete {
+            if let Some(pos) = dock.find_tab(&tab) {
+                dock.remove_tab(pos);
+            }
+        }
+        self.panes.reset = false;
+        self.panes.keep = None;
+        if let Some(id) = self
+            .panes
+            .pending
+            .take()
+            .filter(|&id| self.model.property(id, "Source").is_some())
+        {
+            let tab = Panel::Script(id);
+            if dock.find_tab(&tab).is_none() {
+                if let Some((s, n, _)) = dock.find_tab(&Panel::Scene) {
+                    dock[s][n].append_tab(tab)
+                }
+            }
+            if let Some(pos) = dock.find_tab(&tab) {
+                dock.set_active_tab(pos);
+                self.selection = Some(id)
+            }
+        }
+    }
+    fn result(&mut self, r: Result<()>) {
+        if let Err(e) = r {
+            self.panes.error(e.to_string())
+        }
+    }
+}
+impl TabViewer for Editor {
+    type Tab = Panel;
+    fn title(&mut self, t: &mut Panel) -> egui::WidgetText {
+        if let Panel::Script(id) = t {
+            return format!("<> {}", self.model.name(*id).unwrap_or("Script")).into();
+        }
+        if *t == Panel::Properties {
+            if let Some((class, name)) = self
+                .selection
+                .and_then(|i| self.model.class(i).zip(self.model.name(i)))
+            {
+                let title = format!("{} - {} \"{}\"", tr("Properties"), class.name(), name);
+                return if title.chars().count() > 32 {
+                    format!("{}…", title.chars().take(31).collect::<String>()).into()
+                } else {
+                    title.into()
+                };
+            }
+        }
+        if *t == Panel::Scene {
+            format!(
+                "    {}{}",
+                std::path::Path::new(self.filename())
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy(),
+                if self.session.dirty { " *" } else { "" }
+            )
+            .into()
+        } else {
+            tr(t.title()).into()
+        }
+    }
+    fn id(&mut self, t: &mut Panel) -> egui::Id {
+        if let Panel::Script(id) = t {
+            return egui::Id::new(("tab", *id));
+        }
+        egui::Id::new(t.title())
+    }
+    fn context_menu(
+        &mut self,
+        ui: &mut Ui,
+        t: &mut Panel,
+        _surface: egui_dock::SurfaceIndex,
+        _node: NodeIndex,
+    ) {
+        if let Panel::Script(id) = *t {
+            if ui.button("Close Others").clicked() {
+                self.panes.keep = Some(id);
+                self.panes.pending = Some(id);
+                ui.close_menu();
+            }
+            if ui.button("Close All Scripts").clicked() {
+                self.panes.reset = true;
+                self.panes.pending = None;
+                ui.close_menu();
+            }
+        }
+    }
+    fn on_tab_button(&mut self, t: &mut Panel, response: &egui::Response) {
+        if *t == Panel::Properties {
+            if let Some((class, name)) = self
+                .selection
+                .and_then(|id| self.model.class(id).zip(self.model.name(id)))
+            {
+                response
+                    .clone()
+                    .on_hover_text(format!("Properties - {} {name}", class.name()));
+            }
+        }
+        if *t == Panel::Scene {
+            let c = response.rect.left_center() + egui::vec2(13., 0.);
+            let points = [(-5., 0.), (0., -5.), (5., 0.), (0., 5.)];
+            response
+                .ctx
+                .layer_painter(response.layer_id)
+                .with_clip_rect(response.rect)
+                .add(egui::Shape::closed_line(
+                    points
+                        .into_iter()
+                        .map(|(x, y)| c + egui::vec2(x, y))
+                        .collect(),
+                    egui::Stroke::new(1.2, theme::TEXT),
+                ));
+        }
+        if response.clicked() {
+            if let Panel::Script(id) = t {
+                self.selection = Some(*id)
+            }
+        }
+    }
+    fn on_add(&mut self, _: egui_dock::SurfaceIndex, _: NodeIndex) {
+        self.panes.add = true;
+    }
+    fn scroll_bars(&self, _: &Panel) -> [bool; 2] {
+        [false, false]
+    }
+    fn closeable(&mut self, t: &mut Panel) -> bool {
+        *t != Panel::Scene
+    }
+    fn ui(&mut self, ui: &mut Ui, t: &mut Panel) {
+        match t {
+            Panel::Scene => self.document(ui),
+            Panel::Script(id) => code::editor(ui, self, *id),
+            Panel::Explorer => self.explorer(ui),
+            Panel::Properties => self.properties(ui),
+            Panel::Output => self.output(ui),
+            Panel::Assets => self.assets(ui),
+        }
+    }
+}
+struct Studio {
+    trace: trace::Trace,
+    input: egui_winit::State,
+    renderer: egui_wgpu::Renderer,
+    editor: Editor,
+    dock: DockState<Panel>,
+}
+impl Client for Studio {
+    fn request_close(&mut self) -> bool {
+        if self.editor.session.dirty {
+            self.editor.session.pending = Some(Pending::Close);
+            false
+        } else {
+            true
+        }
+    }
+    fn finished(&self) -> bool {
+        self.editor.session.exit
+    }
+    fn init(g: &Graphics) -> Result<Self> {
+        let logo =
+            image::load_from_memory(include_bytes!("../../../assets/brand/logo.png"))?.into_rgba8();
+        let (w, h) = logo.dimensions();
+        g.window
+            .set_window_icon(Some(purna_gfx::winit::window::Icon::from_rgba(
+                logo.into_raw(),
+                w,
+                h,
+            )?));
+        i18n::restore();
+        let ctx = egui::Context::default();
+        theme::apply(&ctx, false);
+        let window = g.window.clone();
+        ctx.set_request_repaint_callback(move |_| window.request_redraw());
+        let mut renderer = egui_wgpu::Renderer::new(&g.device, g.format(), None, 1, false);
+        let viewport = viewport::Viewport::new(&g.device, &mut renderer);
+        Ok(Self {
+            trace: trace::Trace::from_args()?,
+            input: egui_winit::State::new(
+                ctx,
+                egui::ViewportId::ROOT,
+                g.window.as_ref(),
+                Some(g.window.scale_factor() as f32),
+                None,
+                None,
+            ),
+            renderer,
+            editor: Editor {
+                viewport,
+                model: DataModel::new(),
+                ..Default::default()
+            },
+            dock: session::restore(),
+        })
+    }
+    fn event(&mut self, g: &Graphics, e: &WindowEvent) {
+        if self.input.on_window_event(&g.window, e).repaint {
+            g.window.request_redraw()
+        }
+    }
+    fn presented(&mut self, g: &Graphics, times: [std::time::Instant; 4]) -> Result<()> {
+        let v = &mut self.editor.viewport;
+        let gpu = v.metrics().and_then(|scene| scene.gpu_ms);
+        v.timing = self.trace.record(times, gpu)?;
+        if self.trace.remaining > 0 {
+            g.window.request_redraw()
+        }
+        Ok(())
+    }
+    fn draw(&mut self, g: &Graphics, target: &wgpu::TextureView) -> Result<()> {
+        let start = std::time::Instant::now();
+        let raw = self.input.take_egui_input(&g.window);
+        let ctx = self.input.egui_ctx().clone();
+        let out = ctx.run(raw, |ctx| {
+            self.editor.frame(ctx, &mut self.dock);
+        });
+        self.trace.ui_ms = start.elapsed().as_secs_f64() * 1000.;
+        let scene = std::time::Instant::now();
+        self.editor
+            .render_scene(&g.device, &g.queue, &mut self.renderer)?;
+        self.trace.scene_ms = scene.elapsed().as_secs_f64() * 1000.;
+        self.input
+            .handle_platform_output(&g.window, out.platform_output);
+        let screen = egui_wgpu::ScreenDescriptor {
+            size_in_pixels: g.window.inner_size().into(),
+            pixels_per_point: out.pixels_per_point,
+        };
+        let jobs = ctx.tessellate(out.shapes, out.pixels_per_point);
+        for (id, data) in &out.textures_delta.set {
+            self.renderer.update_texture(&g.device, &g.queue, *id, data)
+        }
+        let mut encoder = g.device.create_command_encoder(&Default::default());
+        let cmds = self
+            .renderer
+            .update_buffers(&g.device, &g.queue, &mut encoder, &jobs, &screen);
+        {
+            let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: target,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                ..Default::default()
+            });
+            self.renderer
+                .render(&mut pass.forget_lifetime(), &jobs, &screen);
+        }
+        let commands = cmds.into_iter().chain([encoder.finish()]);
+        let submit = std::time::Instant::now();
+        g.queue.submit(commands);
+        self.trace.submit_ms = submit.elapsed().as_secs_f64() * 1000.;
+        for id in out.textures_delta.free {
+            self.renderer.free_texture(&id)
+        }
+        Ok(())
+    }
+}
+fn main() -> Result<()> {
+    let mut args = std::env::args().skip(1);
+    let cmd = args.next();
+    if cmd.as_deref() == Some("--bench") {
+        return capture::benchmark();
+    }
+    if cmd.as_deref() == Some("--screenshot") {
+        return capture::save(
+            &args.next().ok_or("Expected PNG path")?,
+            args.next().as_deref().unwrap_or("home"),
+        );
+    }
+    purna_gfx::run::<Studio>("Purna Engine Studio")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn inserted_parts_are_unique_and_selected() -> Result<()> {
+        let mut editor = Editor::default();
+        let workspace = editor.model.service(C::Workspace);
+        editor.insert(C::Part)?;
+        let first = editor.selection.ok_or("Nothing selected")?;
+        editor.insert(C::Part)?;
+        assert_eq!(editor.model.name(first), Some("Part"));
+        let (a, h) = purna_renderer::bounds(&editor.model, first).ok_or("bounds")?;
+        let (b, _) = purna_renderer::bounds(&editor.model, editor.selection.ok_or("selection")?)
+            .ok_or("bounds")?;
+        assert_eq!(h.to_array(), [2., 0.5, 1.]);
+        assert_eq!(b, a + purna_renderer::Vec3::Y);
+        assert_ne!(editor.selection, Some(first));
+        assert_eq!(editor.model.child(workspace, "Part2"), editor.selection);
+        Ok(())
+    }
+    #[test]
+    fn nested_folders_survive_project_roundtrip() -> Result<()> {
+        let mut editor = Editor::default();
+        editor.insert(C::Model)?;
+        let parent = editor.selection.ok_or("Model missing")?;
+        editor.model.create(C::Folder, parent)?;
+        let restored = DataModel::from_purna(&editor.model.to_purna()?)?;
+        let parent = restored
+            .child(restored.service(C::Workspace), "Model")
+            .ok_or("Model not restored")?;
+        assert!(restored.child(parent, "Folder").is_some());
+        Ok(())
+    }
+    #[test]
+    fn initial_dock_has_all_panels() {
+        let dock = layout();
+        for panel in [
+            Panel::Scene,
+            Panel::Explorer,
+            Panel::Properties,
+            Panel::Output,
+        ] {
+            assert!(dock.find_tab(&panel).is_some())
+        }
+    }
+}

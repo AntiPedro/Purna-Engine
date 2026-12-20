@@ -1,0 +1,26 @@
+[package]
+name = "purna_editor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+purna_runtime={path="../purna_runtime"}
+purna_renderer = {path="../purna_renderer"}
+purna_render = {path="../purna_render"}
+purna_physics = {path="../purna_physics"}
+purna_script = {path="../purna_script"}
+purna_core = { path = "../purna_core" }
+purna_gfx = {path="../purna_gfx"}
+egui="0.31"
+egui-winit="0.31"
+egui-wgpu="0.31"
+egui_dock={version="0.16",features=["serde"]}
+serde={version="1",features=["derive"]}
+ron="0.12"
+tempfile="3"
+image={version="0.25",default-features=false,features=["png"]}
+egui_extras={version="0.31",features=["svg","image"]}
+pollster="0.4"
+
+serde_json="1"

@@ -1,0 +1,9 @@
+[package]
+name="purna_runtime"
+version.workspace=true
+edition.workspace=true
+license.workspace=true
+[dependencies]
+purna_core={path="../purna_core"}
+purna_script={path="../purna_script"}
+purna_physics={path="../purna_physics"}
