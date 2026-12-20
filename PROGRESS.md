@@ -15,3 +15,16 @@ the crate sources before use; none are used yet.
 Versions in use: bevy 0.20.1, bevy_egui 0.43.2 (egui 0.36), egui_dock 0.21.1 (0.23 needs egui 0.38 and does not match).
 Next: finish Stage 2 leftovers (splash, light theme, layout save), then Stage 3. Run `cargo run -p purna_editor` locally to verify Stage 1.
 Note: full `cargo test --workspace` rebuilds Bevy at opt-level 3 and takes very long in the sandbox; test per crate.
+
+## Bevy-ECS yeniden tasarımı (branch: bevy-engine)
+
+Neden: 6 Part/Heartbeat testinde 1722 parçada 934 ms/kare (GPU 7 ms, CPU 3 ms) -> maliyet çizimde değil, parça sayısıyla büyüyen
+tam-ağaç kopyalama/diff, tüm Explorer satırlarını çizme ve sabit adım yetişme sarmalıydı.
+
+Yapıldı: `purna_core::world` — her Instance bir Bevy entity (Instance/Class/Part bileşenleri, ChildOf hiyerarşisi, bevy_reflect kaydı,
+servisler). Başsız ölçüm (`cargo run --release -p purna_core --example stress`): 30.006 Part, değişen-parça sync'i 0,006 -> 0,041 ms/kare.
+Bu YALNIZCA ECS tarafı: Luau, render, Explorer ve GPU dahil değil.
+
+Sıradaki: editör/render bu modele taşınacak (paylaşımlı mesh+malzeme ile otomatik batching, Explorer sanallaştırma, Heartbeat başına tek
+çalıştırma + süre bütçesi, sabit adım yetişme sınırı). Eski `DataModel` taşınma bitince silinecek. Editör crate'i şu an eski modelde,
+Bevy ile yeniden derlenmedi (disk temizliği sonrası).

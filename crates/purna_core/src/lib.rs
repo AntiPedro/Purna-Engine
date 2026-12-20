@@ -2,6 +2,8 @@
 //!
 //! This crate is engine-agnostic: it holds the data model only. Bevy ECS sync lives in the editor/runtime.
 
+pub mod world;
+
 use std::collections::BTreeMap;
 
 use thiserror::Error;
