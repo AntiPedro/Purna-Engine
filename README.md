@@ -82,8 +82,7 @@ Released under the [MIT License](LICENSE). Copyright (c) 2026 Ürün Studio.
 You may use, modify and redistribute the code, including commercially, as long as the copyright and license
 notice are kept.
 
-Parts of this project are adapted from, or use data and assets from, other projects (some MIT, some CC0).
-Their attributions are in [CREDITS.md](CREDITS.md) and in the file headers; please keep them when you redistribute.
+
 
 ## Disclaimer
 
