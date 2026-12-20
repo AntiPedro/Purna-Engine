@@ -1,102 +1,101 @@
-    Checking icu_locale_core v2.4.0
-    Checking num-rational v0.4.2
-    Checking ahash v0.8.17
-   Compiling nalgebra-macros v0.3.0
-   Compiling strum_macros v0.26.4
+  Downloaded simplecss v0.2.2
+  Downloaded siphasher v1.0.5
+  Downloaded siphasher v0.3.11
+  Downloaded svgtypes v0.13.0
+  Downloaded tempfile v3.27.0
+  Downloaded unicase v2.10.0
+  Downloaded usvg-tree v0.37.0
+  Downloaded usvg v0.37.0
+  Downloaded usvg-parser v0.37.0
+  Downloaded xmlwriter v0.1.0
+    Checking bitflags v2.13.2
     Checking serde v1.0.230
-    Checking zerotrie v0.2.5
-    Checking wayland-protocols-wlr v0.3.12
-    Checking potential_utf v0.1.6
-   Compiling naga v24.0.0
-    Checking memmap2 v0.9.12
-    Checking termcolor v1.4.1
-    Checking bit-vec v0.8.0
-    Checking unicode-width v0.1.14
-   Compiling khronos-egl v6.0.0
-    Checking hashbrown v0.15.5
-    Checking codespan-reporting v0.11.1
-    Checking simba v0.10.2
-    Checking bit-set v0.8.0
-    Checking heapless v0.8.0
-    Checking icu_collections v2.4.0
-    Checking icu_provider v2.4.0
-    Checking calloop v0.13.0
-   Compiling wgpu-hal v24.0.4
-   Compiling which v8.0.7
+    Checking indexmap v2.15.0
+    Checking float-cmp v0.9.0
+    Checking strict-num v0.1.1
+    Checking rustix v1.1.6
+    Checking tiny-skia-path v0.11.4
+    Checking ahash v0.8.17
+    Checking rustix v0.38.44
+    Checking emath v0.31.1
+    Checking tiny-skia v0.11.4
+    Checking spirv v0.3.0+sdk-1.3.268.0
     Checking gpu-alloc-types v0.3.1
     Checking gpu-descriptor-types v0.2.0
-    Checking spirv v0.3.0+sdk-1.3.268.0
-    Checking either v1.19.0
-    Checking hexf-parse v0.2.1
-    Checking rustc-hash v1.1.0
-    Checking unicode-xid v0.2.6
     Checking ron v0.12.3
-    Checking tiny-skia-path v0.11.4
+    Checking naga v24.0.0
     Checking gpu-descriptor v0.3.2
     Checking gpu-alloc v0.6.2
-   Compiling luajit-src v210.6.6+707c12b
-    Checking calloop-wayland-source v0.3.0
-    Checking rstar v0.13.1
-    Checking emath v0.31.1
-    Checking nalgebra v0.35.0
-   Compiling num-derive v0.5.1
-   Compiling wgpu-core v24.0.5
-    Checking gethostname v1.1.0
-   Compiling lua-src v550.0.0
-   Compiling luau0-src v0.18.3+luau709
-    Checking ordered-float v4.6.0
-    Checking wgpu-types v24.0.0
-    Checking glow v0.16.0
-    Checking downcast-rs v2.0.2
-    Checking x11rb v0.13.2
-   Compiling mlua-sys v0.10.0
     Checking ecolor v0.31.1
-    Checking icu_normalizer v2.4.0
-    Checking icu_properties v2.4.0
-    Checking strum v0.26.3
-    Checking smithay-client-toolkit v0.19.2
-    Checking tiny-skia v0.11.4
-   Compiling wgpu v24.0.5
-    Checking glamx v0.3.1
-   Compiling winit v0.30.13
-    Checking parry3d v0.31.1
-    Checking epaint_default_fonts v0.31.1
-    Checking serde_json v1.0.157
+    Checking wgpu-types v24.0.0
+    Checking kurbo v0.9.5
+    Checking wayland-backend v0.3.17
+    Checking polling v3.12.0
+    Checking calloop v0.13.0
+    Checking wayland-client v0.31.15
+    Checking wayland-csd-frame v0.3.0
+    Checking gethostname v1.1.0
+    Checking siphasher v0.3.11
+   Compiling siphasher v1.0.5
+   Compiling unicase v2.10.0
+   Compiling phf_shared v0.11.3
     Checking epaint v0.31.1
-   Compiling gltf-derive v1.4.1
-    Checking sctk-adwaita v0.10.1
-    Checking idna_adapter v1.2.2
-    Checking x11-dl v2.21.0
-    Checking rapier3d v0.36.1
-    Checking purna_core v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_core)
-    Checking calloop v0.14.5
-    Checking xkbcommon-dl v0.4.2
-    Checking wayland-protocols-plasma v0.3.12
-    Checking smol_str v0.2.2
-    Checking calloop-wayland-source v0.4.2
-    Checking png v0.18.1
-    Checking gltf-json v1.4.1
-    Checking idna v1.1.0
+    Checking x11rb v0.13.2
+    Checking wayland-protocols v0.32.13
+    Checking wayland-cursor v0.31.14
+    Checking calloop-wayland-source v0.3.0
+    Checking parry3d v0.31.1
+    Checking svgtypes v0.13.0
+    Checking wgpu-hal v24.0.4
+    Checking rctree v0.5.0
+    Checking serde_json v1.0.157
+    Checking usvg-tree v0.37.0
     Checking egui v0.31.1
-    Checking bstr v1.14.0
+    Checking wgpu-core v24.0.5
+    Checking rapier3d v0.36.1
+    Checking wayland-protocols-wlr v0.3.12
+    Checking smithay-client-toolkit v0.19.2
+    Checking sctk-adwaita v0.10.1
+    Checking wayland-protocols-plasma v0.3.12
+   Compiling phf v0.11.3
+    Checking calloop v0.14.5
+    Checking purna_core v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_core)
+    Checking xkbcommon-dl v0.4.2
+    Checking png v0.18.1
+    Checking simplecss v0.2.2
+    Checking imagesize v0.12.0
+    Checking roxmltree v0.19.0
+    Checking data-url v0.3.2
+    Checking image v0.25.10
+    Checking usvg-parser v0.37.0
+    Checking winit v0.30.13
+    Checking calloop-wayland-source v0.4.2
+    Checking wgpu v24.0.5
+   Compiling mime_guess2 v2.3.1
+    Checking mlua-sys v0.10.0
     Checking wayland-protocols-experimental v20250721.0.1
     Checking wayland-protocols-misc v0.3.12
-    Checking image v0.25.10
+    Checking gltf-json v1.4.1
+    Checking pico-args v0.5.0
+    Checking base64 v0.21.7
+    Checking xmlwriter v0.1.0
+    Checking mlua v0.11.6
+    Checking usvg v0.37.0
     Checking smithay-client-toolkit v0.20.0
-    Checking gltf v1.4.1
-    Checking url v2.5.9
-   Compiling proc-macro2-diagnostics v0.10.1
     Checking purna_physics v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_physics)
-    Checking web-time v1.1.0
-    Checking pollster v0.4.0
-    Checking webbrowser v1.2.8
-    Checking arboard v3.7.0
+    Checking rgb v0.8.53
+   Compiling enum-map-derive v0.17.0
+    Checking gltf v1.4.1
+    Checking mime v0.3.18
     Checking smithay-clipboard v0.7.3
-    Checking type-map v0.5.1
+    Checking resvg v0.37.0
+    Checking arboard v3.7.0
+    Checking fastrand v2.5.0
     Checking egui-winit v0.31.1
-   Compiling duplicate v2.0.1
+    Checking tempfile v3.27.0
     Checking egui-wgpu v0.31.1
-    Checking purna_gfx v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_gfx)
+    Checking purna_script v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_script)
+    Checking egui_dock v0.16.0
     Checking purna_render v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_render)
 error: using `chunks_exact` with a constant chunk size
   --> crates/purna_render/src/lib.rs:62:10
@@ -108,27 +107,28 @@ error: using `chunks_exact` with a constant chunk size
    = note: `-D clippy::chunks-exact-to-as-chunks` implied by `-D warnings`
    = help: to override `-D warnings` add `#[allow(clippy::chunks_exact_to_as_chunks)]`
 
+    Checking purna_gfx v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_gfx)
 error: could not compile `purna_render` (lib) due to 1 previous error
 warning: build failed, waiting for other jobs to finish...
 clippy exit=101
    Compiling purna_core v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_core)
    Compiling purna_physics v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_physics)
    Compiling purna_script v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_script)
-    Finished `test` profile [optimized + debuginfo] target(s) in 11.64s
+    Finished `test` profile [optimized + debuginfo] target(s) in 9.00s
      Running unittests src/lib.rs (target/debug/build/purna_core/82ad8013d34c133c/out/purna_core-82ad8013d34c133c)
 
 running 12 tests
 test patch_roundtrip ... ok
-test mesh_roundtrip ... ok
+test tests::default_workspace_content ... ok
 test tests::destroy_removes_descendants_and_protects_services ... ok
 test tests::invalid_parents_leave_tree_intact ... ok
+test mesh_roundtrip ... ok
 test tests::properties_are_validated_against_schema ... ok
 test tests::reparent_rejects_cycles ... ok
-test project::legacy_starter_migration_is_idempotent ... ok
 test tests::services_exist_in_order ... ok
-test tests::default_workspace_content ... ok
 test tests::session_copy_is_independent ... ok
 test tests::tags_are_unique_and_removed_with_descendants ... ok
+test project::legacy_starter_migration_is_idempotent ... ok
 test project::tests::roundtrip_preserves_edits_and_deleted_defaults ... ok
 
 test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
@@ -142,15 +142,15 @@ test tests::crouch_keeps_feet_and_checks_headroom ... ok
 test tests::climbs_tagged_sensor ... ok
 test tests::elastic_collision_exchanges_momentum ... ok
 test tests::floor_friction ... ok
-test tests::ray_and_region ... ok
 test tests::lands_and_jumps ... ok
+test tests::ray_and_region ... ok
 test tests::falling_stack ... ok
-test tests::rotation_and_replay ... ok
 test tests::sensor_edges ... ok
+test tests::rotation_and_replay ... ok
 test tests::ramp_supports_character ... ok
 test tests::suspension_and_drive ... ok
-test tests::rests_then_wakes_on_velocity_write ... ok
 test tests::weld_and_release ... ok
+test tests::rests_then_wakes_on_velocity_write ... ok
 
 test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
 
@@ -158,11 +158,11 @@ test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fin
 
 running 19 tests
 test cframe::transforms_round_trip ... ok
-test clone_parent_destroy_and_wait ... ok
-test broken_avatar_has_no_fallback ... ok
-test diagnostic_line ... ok
 test contact_connections ... ok
+test broken_avatar_has_no_fallback ... ok
+test clone_parent_destroy_and_wait ... ok
 test creates_and_respects_locks ... ok
+test diagnostic_line ... ok
 test client_and_server_only_count_live_entry_points ... ok
 test failed_build_rolls_back_partial_objects ... ok
 test humanoid_death_and_respawn ... ok
@@ -171,13 +171,13 @@ test players_follow_the_session_character ... ok
 test services_advance_on_simulation_time ... ok
 test examples_respond_to_player ... ok
 test syntax_check ... ok
+test starter_round_trip_and_controls ... ok
 test tests::typed_luau_and_update ... ok
 test workspace_queries_observe_script_writes ... ok
-test starter_round_trip_and_controls ... ok
 test luau_drives_rapier_and_animation ... ok
 test tests::interrupts_loop ... ok
 
-test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
 
    Doc-tests purna_core
 
