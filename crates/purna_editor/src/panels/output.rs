@@ -1,0 +1,110 @@
+// Adapted from yuxbie/engine (Sentez Engine), owner's permission
+use super::*;
+impl Editor {
+    pub(crate) fn output(&mut self, ui: &mut Ui) {
+        let s = &mut self.panes;
+        if s.start.is_none() {
+            s.info("Purna Engine Studio ready")
+        }
+        let contexts = ["All Contexts", "Studio", "Server", "Client"];
+        ui.horizontal(|ui| {
+            for (index, opts) in [
+                (&mut s.level, ["All Messages", "Info", "Warnings", "Errors"]),
+                (&mut s.context, contexts),
+            ] {
+                egui::ComboBox::from_id_salt(opts[0])
+                    .selected_text(opts[*index])
+                    .show_ui(ui, |ui| {
+                        for (i, label) in opts.into_iter().enumerate() {
+                            ui.selectable_value(index, i, label);
+                        }
+                    });
+            }
+            ui.checkbox(&mut s.wrap, "Wrap");
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.button("🗑").on_hover_text("Clear output").clicked() {
+                    s.log.clear()
+                }
+                ui.add(
+                    TextEdit::singleline(&mut self.filter)
+                        .hint_text("Filter…")
+                        .desired_width(175.),
+                );
+            });
+        });
+        let max = (ui.available_height() - if self.bar.command { 27. } else { 0. }).max(1.);
+        let q = self.filter.to_lowercase();
+        ui.allocate_ui(egui::vec2(ui.available_width(), max), |ui| {
+            ScrollArea::new([!s.wrap, true])
+                .stick_to_bottom(true)
+                .auto_shrink([false, false])
+                .max_height(max)
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 0.;
+                    for (time, ctx, level, msg, repeats) in &s.log {
+                        if (s.context != 0 && contexts[s.context] != *ctx)
+                            || (s.level != 0 && *level != s.level && !(s.level == 1 && *level == 4))
+                            || !msg.to_lowercase().contains(&q)
+                        {
+                            continue;
+                        }
+                        let color = match level {
+                            2 => Color32::GOLD,
+                            3 => Color32::LIGHT_RED,
+                            1 => Color32::LIGHT_BLUE,
+                            _ => theme::TEXT,
+                        };
+                        ui.horizontal_top(|ui| {
+                            if *repeats > 1 {
+                                ui.weak(format!("×{repeats}"));
+                            } else {
+                                ui.add_space(12.);
+                            }
+                            ui.label(RichText::new(format!("{time:>8.3}")).monospace().weak());
+                            ui.label(
+                                RichText::new(format!("{ctx:<6}"))
+                                    .monospace()
+                                    .color(Color32::LIGHT_BLUE),
+                            );
+                            let text =
+                                egui::Label::new(RichText::new(msg).monospace().color(color));
+                            ui.add(if s.wrap { text.wrap() } else { text.extend() });
+                        });
+                    }
+                });
+        });
+        if self.bar.command {
+            ui.horizontal(|ui| {
+                let r = ui.add(
+                    TextEdit::singleline(&mut s.cmd)
+                        .desired_width((ui.available_width() - 55.).max(10.))
+                        .hint_text("Luau Command Bar • Enter to execute"),
+                );
+                if (ui.button("Run").clicked()
+                    || r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)))
+                    && !s.cmd.trim().is_empty()
+                {
+                    let cmd = std::mem::take(&mut s.cmd);
+                    match purna_script::Runtime::new() {
+                        Ok(mut vm) => {
+                            let before = self.model.clone();
+                            for m in vm.run(&mut self.model, None, &cmd) {
+                                match m {
+                                    Message::Print(s1) => s.push("Studio", 4, s1),
+                                    Message::Warn(w) => s.push("Studio", 2, w),
+                                    Message::Error(e) => s.error(e),
+                                }
+                            }
+                            self.session.dirty |=
+                                !purna_core::Patch::between(before, &self.model).is_empty();
+                            self.selection =
+                                self.selection.filter(|&id| self.model.class(id).is_some());
+                        }
+                        Err(e) => s.error(e.to_string()),
+                    }
+                    r.request_focus()
+                }
+            });
+        }
+    }
+}

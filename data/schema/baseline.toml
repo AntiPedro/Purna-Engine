@@ -1,0 +1,9 @@
+# Adapted from yuxbie/engine (Sentez Engine), owner's permission
+# Counts of the legacy dump at conversion time; tests require the schema to stay >= these.
+classes = 955
+enums = 664
+properties = 3846
+functions = 3462
+events = 854
+callbacks = 21
+enum_items = 3795

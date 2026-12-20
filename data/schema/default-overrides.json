@@ -1,0 +1,11 @@
+{"_origin":"Adapted from yuxbie/engine (Sentez Engine), owner's permission",
+  "_comment": "Defaults the rbx-dom dump omits (it records zero values). class -> property -> value.",
+  "Humanoid": { "Health": 100, "MaxHealth": 100, "WalkSpeed": 16, "HipHeight": 2, "MaxSlopeAngle": 89, "JumpPower": 50, "JumpHeight": 7.2, "UseJumpPower": true, "AutoRotate": true },
+  "Sky": {"CelestialBodiesShown": true, "StarCount": 3000, "SunAngularSize": 21, "MoonAngularSize": 11, "SkyboxBk": "builtin://sky/clouds", "SkyboxDn": "builtin://sky/clouds", "SkyboxFt": "builtin://sky/clouds", "SkyboxLf": "builtin://sky/clouds", "SkyboxRt": "builtin://sky/clouds", "SkyboxUp": "builtin://sky/clouds", "SunTextureId": "builtin://sky/sun", "MoonTextureId": "builtin://sky/moon"},
+  "Camera": { "FieldOfView": 70 },
+  "UserInputService": { "MouseIconEnabled": true },
+  "Players": { "CharacterAutoLoads": true, "RespawnTime": 5 },
+  "SpawnLocation": { "Enabled": true, "Neutral": true, "Duration": 10 },
+  "WeldConstraint": { "Enabled": true },
+  "NoCollisionConstraint": { "Enabled": true }
+}

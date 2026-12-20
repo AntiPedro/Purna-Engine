@@ -1,0 +1,67 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  CARGO_NET_RETRY: 5
+permissions:
+  contents: write
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(github.event_name == 'push' && '["ubuntu-latest"]' || '["ubuntu-latest","windows-latest","macos-latest"]') }}
+    # Push = Linux only (fast). Windows/macOS run on pull requests and manual runs.
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with: { components: "rustfmt, clippy" }
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+          shared-key: purna-ci
+      - name: Linux system deps
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev
+      - name: Build, lint, test
+        shell: bash
+        run: |
+          set +e
+          rustc --version > ci.log 2>&1
+          { cargo fmt --all -- --check; echo "fmt exit=$?"; } >> ci.log 2>&1
+          { cargo clippy --workspace --all-targets -- -D warnings; echo "clippy exit=$?"; } >> ci.log 2>&1
+          { cargo test --workspace; echo "test exit=$?"; } >> ci.log 2>&1
+          grep -E "exit=[1-9]" ci.log && exit 1 || exit 0
+      - name: Publish log to ci-logs branch
+        if: always() && github.event_name == 'push'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          OSNAME: ${{ runner.os }}
+          SHA: ${{ github.sha }}
+        run: |
+          # Work in a separate empty repo so build output (target/) is never committed.
+          mkdir -p /tmp/logrepo && cd /tmp/logrepo
+          git init -q
+          git config core.autocrlf false
+          git config user.name ci && git config user.email ci@example.com
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git"
+          git fetch -q origin ci-logs && git checkout -q -b ci-logs FETCH_HEAD || git checkout -q --orphan ci-logs
+          tail -n 200 "$GITHUB_WORKSPACE/ci.log" > "$OSNAME.log"
+          git add "$OSNAME.log"
+          git commit -qm "log $OSNAME $SHA" || true
+          for i in 1 2 3; do
+            git push -q origin ci-logs && break
+            git pull -q --rebase origin ci-logs || true
+          done

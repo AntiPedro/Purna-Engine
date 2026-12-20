@@ -1,0 +1,204 @@
+# Adapted from yuxbie/engine (Sentez Engine), owner's permission
+# Material behaviour per Roblox Material enum item. Textures: textures/<Name>.color.png (+ .normal.png, .roughness.png), see README.md & CREDITS.md.
+# kind: standard | neon | glass | forcefield.  roughness is used without a texture, roughness_scale multiplies the texture's roughness.
+# tint: multiply (default, albedo = tex * Part.Color) | none (tex only) | mix (blend toward tex * Part.Color by tint_strength).
+# texture_size: target packed resolution (512 default; 256 for fine isotropic noise to keep the embedded pack compact).
+# tile_studs: studs covered by one texture repeat.  reflectance maps to dielectric F0 = 0.16 * r^2.  emissive scales the glow.
+# Items not listed fall back to the entry named by [alias] (or the default entry).
+
+[default]
+kind = "standard"
+tint = "multiply"
+tint_strength = 0.5
+texture_size = 512
+roughness = 0.6
+metalness = 0.0
+tile_studs = 8.0
+normal_strength = 1.0
+reflectance = 0.5
+emissive = 0.0
+roughness_scale = 1.0
+casts_shadow = true
+
+[material.Plastic]
+roughness = 0.5
+tile_studs = 0.0
+reflectance = 0.5
+
+[material.SmoothPlastic]
+roughness = 0.22
+tile_studs = 0.0
+reflectance = 0.6
+
+[material.Neon]
+kind = "neon"
+roughness = 0.4
+tile_studs = 0.0
+emissive = 2.6
+
+[material.Glass]
+kind = "glass"
+roughness = 0.04
+tile_studs = 0.0
+reflectance = 0.9
+casts_shadow = false
+
+[material.ForceField]
+kind = "forcefield"
+roughness = 0.3
+tile_studs = 0.0
+emissive = 1.4
+casts_shadow = false
+
+[material.Wood]
+roughness_scale = 1.0
+tile_studs = 6.0
+
+[material.WoodPlanks]
+tile_studs = 8.0
+
+[material.Marble]
+roughness_scale = 0.8
+tile_studs = 10.0
+reflectance = 0.7
+
+[material.Basalt]
+tile_studs = 8.0
+
+[material.Slate]
+tile_studs = 8.0
+
+[material.CrackedLava]
+tint = "mix"
+tint_strength = 0.6
+emissive = 0.9
+tile_studs = 10.0
+
+[material.Concrete]
+texture_size = 256
+tile_studs = 8.0
+
+[material.Limestone]
+tile_studs = 8.0
+
+[material.Granite]
+roughness_scale = 0.8
+tile_studs = 8.0
+
+[material.Pavement]
+tile_studs = 8.0
+
+[material.Brick]
+tile_studs = 6.0
+
+[material.Pebble]
+tile_studs = 8.0
+
+[material.Cobblestone]
+tile_studs = 8.0
+
+[material.Rock]
+tile_studs = 12.0
+
+[material.Sandstone]
+tile_studs = 10.0
+
+[material.CorrodedMetal]
+metalness = 0.7
+tile_studs = 8.0
+
+[material.DiamondPlate]
+metalness = 1.0
+roughness_scale = 0.9
+tile_studs = 6.0
+
+[material.Foil]
+texture_size = 256
+metalness = 1.0
+roughness_scale = 0.45
+tile_studs = 8.0
+reflectance = 1.0
+
+[material.Metal]
+texture_size = 256
+metalness = 1.0
+roughness_scale = 0.8
+tile_studs = 8.0
+
+[material.Grass]
+texture_size = 256
+tile_studs = 10.0
+
+[material.LeafyGrass]
+texture_size = 256
+tile_studs = 10.0
+
+[material.Sand]
+texture_size = 256
+tile_studs = 10.0
+
+[material.Fabric]
+tile_studs = 3.0
+
+[material.Snow]
+texture_size = 256
+roughness_scale = 0.9
+tile_studs = 10.0
+
+[material.Mud]
+tile_studs = 10.0
+
+[material.Ground]
+texture_size = 256
+tile_studs = 10.0
+
+[material.Asphalt]
+texture_size = 256
+tile_studs = 8.0
+
+[material.Salt]
+tile_studs = 8.0
+
+[material.Ice]
+roughness_scale = 0.35
+tile_studs = 10.0
+reflectance = 0.8
+
+[material.Glacier]
+roughness_scale = 0.45
+tile_studs = 10.0
+reflectance = 0.7
+
+[material.Cardboard]
+tile_studs = 4.0
+
+[material.Carpet]
+texture_size = 256
+tile_studs = 4.0
+
+[material.CeramicTiles]
+roughness_scale = 0.5
+tile_studs = 6.0
+reflectance = 0.6
+
+[material.ClayRoofTiles]
+tile_studs = 8.0
+
+[material.RoofShingles]
+tile_studs = 8.0
+
+[material.Leather]
+tile_studs = 3.0
+
+[material.Plaster]
+texture_size = 256
+tile_studs = 8.0
+
+[material.Rubber]
+texture_size = 256
+roughness_scale = 1.0
+tile_studs = 4.0
+
+[alias]
+Air = "Plastic"
+Water = "Plastic"
