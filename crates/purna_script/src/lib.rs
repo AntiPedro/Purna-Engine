@@ -246,7 +246,7 @@ impl Runtime {
                         C::Workspace
                     }),
                 };
-                if d.locked(parent) || d.len() >= 10000 {
+                if d.locked(parent) || d.len() >= purna_core::MAX_SCRIPT_INSTANCES {
                     return Err(Error::runtime("Locked parent or instance limit"));
                 }
                 let mut cursor = Some(parent);

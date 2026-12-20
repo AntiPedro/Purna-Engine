@@ -90,7 +90,7 @@ impl UserData for Object {
         });
         m.add_method("Clone", |lua, o, ()| {
             let mut d = lua.app_data_mut::<DataModel>().unwrap();
-            if d.len() > 5000 || d.locked(o.0) {
+            if d.locked(o.0) || d.len() + d.subtree_len(o.0) > purna_core::MAX_SCRIPT_INSTANCES {
                 return Err(Error::runtime("cannot clone locked or oversized tree"));
             }
             d.clone_tree(o.0).map(Object).map_err(Error::external)
