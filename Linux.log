@@ -2,32 +2,34 @@ rustc 1.100.1 (20ddd0171 2026-11-25)
 fmt exit=0
     Updating crates.io index
     Checking purna_core v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_core)
+    Checking egui_extras v0.36.2
     Checking purna_render v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_render)
     Checking purna_physics v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_physics)
     Checking purna_script v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_script)
     Checking purna_editor v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_editor)
-    Finished `dev` profile [optimized + debuginfo] target(s) in 3.20s
+    Finished `dev` profile [optimized + debuginfo] target(s) in 4.37s
 clippy exit=0
    Compiling purna_core v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_core)
    Compiling purna_physics v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_physics)
    Compiling purna_script v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_script)
-    Finished `test` profile [optimized + debuginfo] target(s) in 7.86s
+    Finished `test` profile [optimized + debuginfo] target(s) in 11.12s
      Running unittests src/lib.rs (target/debug/build/purna_core/82ad8013d34c133c/out/purna_core-82ad8013d34c133c)
 
-running 11 tests
+running 12 tests
+test mesh_roundtrip ... ok
 test tests::default_workspace_content ... ok
 test patch_roundtrip ... ok
 test tests::destroy_removes_descendants_and_protects_services ... ok
+test project::legacy_starter_migration_is_idempotent ... ok
 test tests::invalid_parents_leave_tree_intact ... ok
 test tests::properties_are_validated_against_schema ... ok
 test tests::reparent_rejects_cycles ... ok
 test tests::services_exist_in_order ... ok
-test mesh_roundtrip ... ok
 test tests::session_copy_is_independent ... ok
 test tests::tags_are_unique_and_removed_with_descendants ... ok
 test project::tests::roundtrip_preserves_edits_and_deleted_defaults ... ok
 
-test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
      Running unittests src/lib.rs (target/debug/build/purna_physics/ad993fa80f6ff9d8/out/purna_physics-ad993fa80f6ff9d8)
 
@@ -38,35 +40,42 @@ test tests::crouch_keeps_feet_and_checks_headroom ... ok
 test tests::climbs_tagged_sensor ... ok
 test tests::elastic_collision_exchanges_momentum ... ok
 test tests::floor_friction ... ok
-test tests::lands_and_jumps ... ok
 test tests::ray_and_region ... ok
-test tests::ramp_supports_character ... ok
+test tests::lands_and_jumps ... ok
 test tests::falling_stack ... ok
-test tests::sensor_edges ... ok
 test tests::rotation_and_replay ... ok
+test tests::ramp_supports_character ... ok
+test tests::sensor_edges ... ok
 test tests::suspension_and_drive ... ok
-test tests::weld_and_release ... ok
 test tests::rests_then_wakes_on_velocity_write ... ok
+test tests::weld_and_release ... ok
 
 test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
 
      Running unittests src/lib.rs (target/debug/build/purna_script/6bee05b55894f4be/out/purna_script-6bee05b55894f4be)
 
-running 12 tests
-test contact_connections ... ok
+running 19 tests
 test cframe::transforms_round_trip ... ok
+test clone_parent_destroy_and_wait ... ok
+test broken_avatar_has_no_fallback ... ok
+test diagnostic_line ... ok
+test contact_connections ... ok
 test creates_and_respects_locks ... ok
-test players_follow_the_session_character ... ok
+test failed_build_rolls_back_partial_objects ... ok
+test client_and_server_only_count_live_entry_points ... ok
 test module_cache_and_cycles ... ok
-test syntax_check ... ok
-test services_advance_on_simulation_time ... ok
 test humanoid_death_and_respawn ... ok
+test players_follow_the_session_character ... ok
 test examples_respond_to_player ... ok
+test services_advance_on_simulation_time ... ok
+test syntax_check ... ok
 test tests::typed_luau_and_update ... ok
 test workspace_queries_observe_script_writes ... ok
+test starter_round_trip_and_controls ... ok
+test luau_drives_rapier_and_animation ... ok
 test tests::interrupts_loop ... ok
 
-test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
 
    Doc-tests purna_core
 
