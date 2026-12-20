@@ -5,6 +5,9 @@ pub struct Trace {
     previous: Option<Instant>,
     rows: Vec<serde_json::Value>,
     pub remaining: usize,
+    /// Optional `.purna` scene given after the frame count, opened before the first frame so
+    /// that a trace can measure a chosen scene instead of the empty starter project.
+    pub scene: Option<String>,
     pub ui_ms: f64,
     pub submit_ms: f64,
     pub scene_ms: f64,
@@ -19,6 +22,7 @@ impl Trace {
                 return Err("Frame count must be 1..100000".into());
             }
             trace.rows.reserve(trace.remaining);
+            trace.scene = args.next();
         }
         Ok(trace)
     }
