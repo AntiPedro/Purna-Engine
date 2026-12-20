@@ -78,7 +78,7 @@ purna build Coin.purna Coin.exe  # package the host player and scene together (n
 
 ## License
 
-Released under the [MIT License](LICENSE). Copyright (c) 2026 AntiPedro.
+Released under the [MIT License](LICENSE). Copyright (c) 2026 Ürün Studio.
 You may use, modify and redistribute the code, including commercially, as long as the copyright and license
 notice are kept.
 
