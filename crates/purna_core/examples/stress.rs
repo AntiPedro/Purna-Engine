@@ -12,6 +12,9 @@ use purna_core::world::{spawn_part, Part, PurnaCorePlugin, Services};
 #[derive(Resource, Default)]
 struct Visited(usize);
 
+/// Parts that were added or changed this frame.
+type ChangedParts = Or<(Added<Part>, Changed<Part>, Changed<Transform>)>;
+
 fn heartbeat(mut commands: Commands, services: Res<Services>) {
     let ws = services.workspace.expect("workspace exists");
     for _ in 0..6 {
@@ -20,10 +23,7 @@ fn heartbeat(mut commands: Commands, services: Res<Services>) {
 }
 
 /// Stand-in for the renderer sync: touches only added/changed parts.
-fn sync(
-    query: Query<(&Part, &Transform), Or<(Added<Part>, Changed<Part>, Changed<Transform>)>>,
-    mut v: ResMut<Visited>,
-) {
+fn sync(query: Query<(&Part, &Transform), ChangedParts>, mut v: ResMut<Visited>) {
     v.0 += query.iter().count();
 }
 
