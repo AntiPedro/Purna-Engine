@@ -1,0 +1,241 @@
+//! Editor-independent fixed-step simulation. Both VMs share the local DataModel.
+use purna_core::{DataModel, InstanceId, Value};
+use purna_script::{Message, Runtime};
+const DT: f64 = 1. / 120.;
+/// Inputs sampled once per render frame.
+#[derive(Default)]
+pub struct Input<'a> {
+    /// Held Luau key names.
+    pub keys: Vec<&'a str>,
+    /// Relative look motion in pixels.
+    pub mouse: [f32; 2],
+}
+/// Server-only, default player, or explicit spawn.
+#[derive(Clone, Copy)]
+pub enum Mode {
+    Run,
+    Test,
+    Here([f32; 3]),
+}
+/// A live simulation. Consuming it restores the edit snapshot.
+pub struct Play {
+    snapshot: DataModel,
+    server: Runtime,
+    client: Runtime,
+    physics: purna_physics::World,
+    body: Option<InstanceId>,
+    acc: f64,
+    mouse: [f32; 2],
+    paused: bool,
+    /// Context-tagged messages drained by the host.
+    pub output: Vec<(&'static str, Message)>,
+    /// Elapsed simulation steps.
+    pub ticks: u64,
+}
+impl Play {
+    /// Bootstrap player before scripts that look up Workspace.Player.
+    pub fn start(d: &mut DataModel, mode: Mode) -> Result<Self, Box<dyn std::error::Error>> {
+        let mut s = Self {
+            snapshot: d.clone(),
+            server: Runtime::new()?,
+            client: Runtime::new()?,
+            physics: Default::default(),
+            body: None,
+            acc: 0.,
+            mouse: [0.; 2],
+            paused: false,
+            output: vec![("Studio", Message::Print("Play started".into()))],
+            ticks: 0,
+        };
+        if !matches!(mode, Mode::Run) {
+            let (body, logs) = s.client.start_player(
+                d,
+                if let Mode::Here(p) = mode {
+                    Some(p)
+                } else {
+                    None
+                },
+            );
+            s.body = body;
+            s.log("Client", logs);
+            if let Some(id) = body {
+                if let Err(e) = s.server.set_character(id) {
+                    s.output.push(("Server", Message::Error(e.to_string())));
+                }
+            }
+        }
+        let logs = s.server.start(d);
+        s.log("Server", logs);
+        s.output.push((
+            "Studio",
+            Message::Print(format!(
+                "{} script(s) started",
+                s.server.started + s.client.started
+            )),
+        ));
+        Ok(s)
+    }
+    fn log(&mut self, ctx: &'static str, items: Vec<Message>) {
+        self.output.extend(items.into_iter().map(|msg| (ctx, msg)));
+    }
+    /// Freeze or resume without accumulating paused time.
+    pub fn pause(&mut self, value: bool) {
+        self.paused = value;
+    }
+    /// Current pause state.
+    pub fn paused(&self) -> bool {
+        self.paused
+    }
+    /// Current player's root collider.
+    pub fn root(&self, d: &DataModel) -> Option<InstanceId> {
+        d.child(self.body?, "HumanoidRootPart")
+    }
+    /// Advance a bounded number of fixed steps; consume mouse motion once.
+    pub fn advance(&mut self, d: &mut DataModel, dt: f64, input: &Input<'_>) {
+        if self.paused || !dt.is_finite() {
+            return;
+        }
+        self.acc += dt.clamp(0., 0.1);
+        for (a, b) in self.mouse.iter_mut().zip(input.mouse) {
+            *a += b;
+        }
+        while self.acc >= DT {
+            self.acc -= DT;
+            self.ticks += 1;
+            if let Err(e) = self
+                .client
+                .input(&input.keys, std::mem::take(&mut self.mouse))
+            {
+                self.output.push(("Client", Message::Error(e.to_string())));
+            }
+            let logs = self.client.tick(d, DT as f32);
+            self.log("Client", logs);
+            let logs = self.server.tick(d, DT as f32);
+            self.log("Server", logs);
+            let root = self.root(d);
+            let h = self.body.and_then(|b| d.child(b, "Humanoid"));
+            let prop = |key| h.and_then(|id| d.property(id, key));
+            let flag = |key| prop(key) == Some(&Value::Bool(true));
+            let dir = match prop("MoveDirection") {
+                Some(Value::Vector3([x, _, z])) => [*x, *z],
+                _ => [0.; 2],
+            };
+            self.physics.running = flag("Sprinting");
+            self.physics.crouch = flag("Crouching");
+            let jump = flag("Jump");
+            self.physics.advance(d, root, DT as f32, dir, jump);
+            if !self.physics.events().is_empty() {
+                let logs = self.server.contacts(d, self.physics.events());
+                self.log("Server", logs);
+                let logs = self.client.contacts(d, self.physics.events());
+                self.log("Client", logs);
+            }
+        }
+    }
+    /// Fractional display sample; paused views use the exact committed pose.
+    pub fn presentation(&self) -> impl Iterator<Item = (InstanceId, [f32; 3], [f32; 4])> + '_ {
+        self.physics.presentation(if self.paused {
+            1.
+        } else {
+            (self.acc / DT) as f32
+        })
+    }
+    /// Restore the pre-play scene and discard both VMs.
+    pub fn stop(self, d: &mut DataModel) {
+        *d = self.snapshot;
+    }
+}
+#[test]
+fn simulation_pause_and_restore() -> Result<(), Box<dyn std::error::Error>> {
+    let mut d = DataModel::new();
+    let before = d.to_purna()?;
+    let mut s = Play::start(&mut d, Mode::Test)?;
+    let root = s.root(&d).ok_or("missing root")?;
+    let position = d.property(root, "Position").cloned();
+    s.pause(true);
+    s.advance(&mut d, 0.1, &Input::default());
+    assert_eq!(s.ticks, 0);
+    s.pause(false);
+    for _ in 0..30 {
+        s.advance(
+            &mut d,
+            1. / 60.,
+            &Input {
+                keys: vec!["W"],
+                mouse: [0.; 2],
+            },
+        );
+    }
+    assert_eq!(s.ticks, 60);
+    assert_ne!(position.as_ref(), d.property(root, "Position"));
+    assert!(
+        !s.output.iter().any(|(_, m)| matches!(m, Message::Error(_))),
+        "{:?}",
+        s.output
+    );
+    s.stop(&mut d);
+    assert_eq!(before, d.to_purna()?);
+    Ok(())
+}
+
+#[test]
+fn six_templates_boot_with_real_character() -> Result<(), Box<dyn std::error::Error>> {
+    use purna_core::ClassName as C;
+    for i in 0..6 {
+        let mut d = purna_core::games::example(i)?;
+        let mut game = Play::start(&mut d, Mode::Test)?;
+        let root = game.root(&d).ok_or("missing root")?;
+        let body = d.parent(root).ok_or("no body")?;
+        for name in [
+            "Head",
+            "Humanoid",
+            "LowerTorso",
+            "UpperTorso",
+            "LeftFoot",
+            "RightHand",
+            "Animate",
+        ] {
+            assert!(d.child(body, name).is_some(), "{name}");
+        }
+        game.advance(&mut d, 0.05, &Input::default());
+        assert!(
+            !game
+                .output
+                .iter()
+                .any(|(_, m)| matches!(m, Message::Error(_))),
+            "{i} {:?}",
+            game.output
+        );
+        assert!(d.child(d.service(C::StarterGui), "HUD").is_some());
+    }
+    Ok(())
+}
+#[test]
+fn luau_controls_motion_camera_and_jump() -> Result<(), Box<dyn std::error::Error>> {
+    use purna_core::ClassName as C;
+    let mut d = DataModel::new();
+    let mut game = Play::start(&mut d, Mode::Test)?;
+    let id = game.root(&d).ok_or("root")?;
+    let camera = d.child(d.service(C::Workspace), "Camera").ok_or("Camera")?;
+    for _ in 0..6 {
+        game.advance(&mut d, 0.05, &Input::default());
+    }
+    let p = |d: &DataModel, id| match d.property(id, "Position") {
+        Some(Value::Vector3(p)) => *p,
+        _ => [0.; 3],
+    };
+    let start = p(&d, id);
+    let eye = p(&d, camera);
+    game.advance(
+        &mut d,
+        0.1,
+        &Input {
+            keys: vec!["Up", "Space"],
+            mouse: [20., 0.],
+        },
+    );
+    let end = p(&d, id);
+    assert!(end[2] < start[2] && end[1] > start[1], "{start:?} {end:?}");
+    assert_ne!(eye, p(&d, camera));
+    Ok(())
+}

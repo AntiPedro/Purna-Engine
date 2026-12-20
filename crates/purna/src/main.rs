@@ -1,0 +1,221 @@
+//! Native standalone host and single-file packager. No Studio or egui dependency.
+use purna_core::{ClassName as C, DataModel, Value};
+use purna_gfx::{
+    wgpu,
+    winit::{
+        event::{MouseButton, WindowEvent},
+        keyboard::{KeyCode, PhysicalKey},
+    },
+    Client, Graphics, Result,
+};
+use purna_renderer::{Camera, Renderer};
+use purna_runtime::{Input, Mode, Play};
+use std::{collections::HashSet, env, fs, io::Write, sync::OnceLock, time::Instant};
+static PROJECT: OnceLock<String> = OnceLock::new();
+const MAGIC: &[u8] = b"PURNAPK1";
+fn project(data: &[u8]) -> Result<Option<&str>> {
+    let Some(data) = data.strip_suffix(MAGIC) else {
+        return Ok(None);
+    };
+    let (content, len) = data
+        .split_at_checked(data.len().checked_sub(8).ok_or("Bad header")?)
+        .ok_or("Bad trailer")?;
+    let size = usize::try_from(u64::from_le_bytes(len.try_into()?))?;
+    Ok(Some(std::str::from_utf8(
+        &content[content.len().checked_sub(size).ok_or("Truncated scene")?..],
+    )?))
+}
+fn main() -> Result<()> {
+    let exe = env::current_exe()?;
+    let data = fs::read(&exe)?;
+    let args: Vec<_> = env::args_os().skip(1).collect();
+    let scene = if let Some(text) = project(&data)? {
+        text.to_owned()
+    } else if args.first().is_some_and(|a| a == "build") {
+        let text = fs::read_to_string(args.get(1).ok_or("purna build project.purna [output]")?)?;
+        DataModel::from_purna(&text)?;
+        let out = args.get(2).cloned().unwrap_or_else(|| {
+            if cfg!(windows) {
+                "game.exe".into()
+            } else {
+                "game".into()
+            }
+        });
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&out)?;
+        file.write_all(&data)?;
+        file.write_all(text.as_bytes())?;
+        file.write_all(&(text.len() as u64).to_le_bytes())?;
+        file.write_all(MAGIC)?;
+        file.sync_all()?;
+        fs::set_permissions(&out, fs::metadata(exe)?.permissions())?;
+        return Ok(());
+    } else if args.first().is_some_and(|a| a == "example") {
+        let index = args
+            .get(1)
+            .ok_or("example index 0..5")?
+            .to_string_lossy()
+            .parse::<usize>()?;
+        if index >= 6 {
+            return Err("example index 0..5".into());
+        }
+        let text = purna_core::games::example(index)?.to_purna()?;
+        let mut file = fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .open(args.get(2).ok_or("output.purna")?)?;
+        file.write_all(text.as_bytes())?;
+        return Ok(());
+    } else {
+        fs::read_to_string(
+            args.first().ok_or(
+                "purna game.purna | build game.purna [output] | example 0..5 output.purna",
+            )?,
+        )?
+    };
+    drop(data);
+    let mut model = DataModel::from_purna(&scene)?;
+    if args.first().is_some_and(|a| a == "--check") {
+        let mut sim = Play::start(&mut model, Mode::Test)?;
+        sim.advance(&mut model, 0.1, &Input::default());
+        for (ctx, line) in sim.output {
+            println!("{ctx} {line:?}")
+        }
+        return Ok(());
+    }
+    PROJECT.set(scene).map_err(|_| "already loaded")?;
+    purna_gfx::run::<Game>("Purna")
+}
+struct Game {
+    model: DataModel,
+    play: Play,
+    scene: Renderer,
+    camera: Camera,
+    blit: wgpu::util::TextureBlitter,
+    last: Instant,
+    keys: HashSet<KeyCode>,
+    mouse: [f32; 2],
+    cursor: Option<[f32; 2]>,
+    looking: bool,
+    frames_left: Option<u8>,
+}
+impl Client for Game {
+    fn srgb() -> bool {
+        true
+    }
+    fn init(g: &Graphics) -> Result<Self> {
+        let mut model = DataModel::from_purna(PROJECT.get().ok_or("Missing project")?)?;
+        let play = Play::start(&mut model, Mode::Test)?;
+        Ok(Self {
+            model,
+            play,
+            scene: Renderer::new(&g.device),
+            camera: Default::default(),
+            blit: wgpu::util::TextureBlitter::new(&g.device, g.format()),
+            last: Instant::now(),
+            keys: HashSet::new(),
+            mouse: [0.; 2],
+            cursor: None,
+            looking: false,
+            frames_left: env::args_os().nth(1).filter(|s| s == "--smoke").map(|_| 3),
+        })
+    }
+    fn finished(&self) -> bool {
+        self.frames_left == Some(0)
+    }
+    fn event(&mut self, _: &Graphics, e: &WindowEvent) {
+        match e {
+            WindowEvent::KeyboardInput { event, .. } => {
+                if let PhysicalKey::Code(k) = event.physical_key {
+                    if event.state.is_pressed() {
+                        self.keys.insert(k);
+                    } else {
+                        self.keys.remove(&k);
+                    }
+                }
+            }
+            WindowEvent::Focused(false) => {
+                self.keys.clear();
+                self.looking = false;
+            }
+            WindowEvent::MouseInput {
+                button: MouseButton::Right,
+                state,
+                ..
+            } => self.looking = state.is_pressed(),
+            WindowEvent::CursorMoved { position, .. } => {
+                let p = [position.x as f32, position.y as f32];
+                if let Some(old) = self.cursor.replace(p).filter(|_| self.looking) {
+                    for j in 0..2 {
+                        self.mouse[j] += p[j] - old[j];
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    fn draw(&mut self, g: &Graphics, target: &wgpu::TextureView) -> Result<()> {
+        use KeyCode::*;
+        let input = Input {
+            keys: [
+                (KeyW, "W"),
+                (KeyA, "A"),
+                (KeyS, "S"),
+                (KeyD, "D"),
+                (Space, "Space"),
+                (ArrowUp, "Up"),
+                (ArrowDown, "Down"),
+                (ArrowLeft, "Left"),
+                (ArrowRight, "Right"),
+                (ShiftLeft, "LeftShift"),
+                (ControlLeft, "LeftControl"),
+            ]
+            .into_iter()
+            .filter_map(|(key, name)| self.keys.contains(&key).then_some(name))
+            .collect(),
+            mouse: std::mem::take(&mut self.mouse),
+        };
+        let now = Instant::now();
+        self.play.advance(
+            &mut self.model,
+            now.duration_since(self.last).as_secs_f64(),
+            &input,
+        );
+        self.last = now;
+        for (ctx, msg) in self.play.output.drain(..) {
+            eprintln!("{ctx}: {msg:?}")
+        }
+        if let Some(Value::Text(text)) = self
+            .model
+            .child(self.model.service(C::StarterGui), "HUD")
+            .and_then(|id| self.model.property(id, "Text"))
+        {
+            g.window.set_title(text);
+        }
+        self.camera.follow(&self.model);
+        let size = g.window.inner_size();
+        self.scene.resize(&g.device, [size.width, size.height]);
+        self.scene
+            .draw(&g.device, &g.queue, &self.model, self.camera, false, false)?;
+        let mut enc = g.device.create_command_encoder(&Default::default());
+        self.blit
+            .copy(&g.device, &mut enc, self.scene.view(), target);
+        g.queue.submit([enc.finish()]);
+        if let Some(remaining) = &mut self.frames_left {
+            *remaining = remaining.saturating_sub(1);
+        }
+        g.window.request_redraw();
+        Ok(())
+    }
+}
+#[test]
+fn package_boundaries() -> Result<()> {
+    let mut bytes = b"binaryscene".to_vec();
+    bytes.extend(5u64.to_le_bytes());
+    bytes.extend(MAGIC);
+    assert_eq!(project(&bytes)?, Some("scene"));
+    assert!(project(MAGIC).is_err());
+    Ok(())
+}

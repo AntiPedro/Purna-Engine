@@ -1,0 +1,719 @@
+// Adapted from yuxbie/engine (Sentez Engine), owner's permission
+//! Purna Engine core: the Instance tree (Roblox-style DataModel), services and typed properties.
+//!
+//! This crate is engine-agnostic: it holds the data model only.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use thiserror::Error;
+pub mod games;
+mod project;
+pub mod schema;
+mod starter;
+pub mod templates;
+pub use project::ProjectError;
+
+/// Names of the top-level services shown in the Explorer, in display order.
+pub const SERVICES: &[&str] = &[
+    "Workspace",
+    "Players",
+    "Lighting",
+    "ReplicatedFirst",
+    "ReplicatedStorage",
+    "ServerScriptService",
+    "ServerStorage",
+    "StarterGui",
+    "StarterPack",
+    "StarterPlayer",
+    "Teams",
+    "SoundService",
+];
+
+/// Errors produced by [`DataModel`] operations.
+#[derive(Debug, Error, PartialEq)]
+pub enum CoreError {
+    /// The id does not refer to a live instance.
+    #[error("instance {0:?} does not exist")]
+    NoSuchInstance(InstanceId),
+    /// Services and the root cannot be destroyed or reparented.
+    #[error("services cannot be destroyed or moved")]
+    ProtectedInstance,
+    #[error("{parent:?} cannot contain {child:?}")]
+    InvalidParent { parent: ClassName, child: ClassName },
+    /// Reparenting would make an instance its own ancestor.
+    #[error("cannot parent an instance to itself or its descendant")]
+    Cycle,
+    #[error("metadata names must contain 1–100 non-control characters")]
+    InvalidKey,
+    /// The class has no such property.
+    #[error("class {class} has no property {name}")]
+    NoSuchProperty { class: &'static str, name: String },
+    /// The value type does not match the property type.
+    #[error("property {0} expects a different value type")]
+    TypeMismatch(String),
+}
+
+/// Handle to an instance inside a [`DataModel`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct InstanceId(usize);
+
+mod classes;
+pub use classes::{ClassName, PropDef, PropKind, Value, MATERIALS};
+mod clipboard;
+pub use clipboard::Subtree;
+#[derive(Clone, Debug, PartialEq)]
+struct Node {
+    mesh: Option<Geometry>,
+    class: ClassName,
+    name: String,
+    parent: Option<InstanceId>,
+    children: Vec<InstanceId>,
+    attributes: BTreeMap<String, Value>,
+    tags: BTreeSet<String>,
+    props: BTreeMap<&'static str, Value>,
+}
+
+/// The tree of all instances (Roblox `game`).
+#[derive(Clone, Debug)]
+pub struct DataModel {
+    nodes: Vec<Option<Node>>,
+    revision: u64,
+    tree_revision: u64,
+    changes: std::collections::VecDeque<(u64, InstanceId)>,
+    versions: Vec<u64>,
+    journal: Option<BTreeMap<usize, Option<Node>>>,
+}
+
+impl Default for DataModel {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl DataModel {
+    /// Creates a model with all services plus a default Baseplate, SpawnLocation, Camera and Terrain.
+    pub fn new() -> Self {
+        let mut m = DataModel {
+            nodes: Vec::new(),
+            revision: 0,
+            tree_revision: 0,
+            versions: Vec::new(),
+            changes: Default::default(),
+            journal: None,
+        };
+        let root = m.alloc(ClassName::DataModel, "game", None);
+        for class in [
+            ClassName::Workspace,
+            ClassName::Players,
+            ClassName::Lighting,
+            ClassName::ReplicatedFirst,
+            ClassName::ReplicatedStorage,
+            ClassName::ServerScriptService,
+            ClassName::ServerStorage,
+            ClassName::StarterGui,
+            ClassName::StarterPack,
+            ClassName::StarterPlayer,
+            ClassName::Teams,
+            ClassName::SoundService,
+        ] {
+            m.alloc(class, class.name(), Some(root));
+        }
+        let ws = m.service(ClassName::Workspace);
+        for class in [
+            ClassName::Camera,
+            ClassName::Terrain,
+            ClassName::SpawnLocation,
+        ] {
+            let _ = m.create(class, ws);
+        }
+        if let Ok(base) = m.create(ClassName::Part, ws) {
+            let _ = m.set_name(base, "Baseplate");
+            let _ = m.set_property(base, "Size", Value::Vector3([512.0, 20.0, 512.0]));
+            let _ = m.set_property(base, "Position", Value::Vector3([0.0, -10.0, 0.0]));
+            let _ = m.set_property(base, "Anchored", Value::Bool(true));
+        }
+        let sss = m.service(ClassName::ServerScriptService);
+        let _ = m.create(ClassName::Script, sss);
+        starter::install(&mut m);
+        m
+    }
+
+    /// Globally unique change token, safe across snapshots and project swaps.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+    /// Hierarchy or name change token, independent of motion.
+    pub fn tree_revision(&self) -> u64 {
+        self.tree_revision
+    }
+    /// Last mutation of this arena slot (including deletion).
+    pub fn version(&self, id: InstanceId) -> Option<u64> {
+        self.versions.get(id.0).copied()
+    }
+    /// Unique slots changed after a consumer token. None requires a full resync
+    /// (history overflow or a different snapshot lineage).
+    pub fn changed_since(&self, token: u64) -> Option<BTreeSet<InstanceId>> {
+        let start = self.changes.binary_search_by_key(&token, |e| e.0).ok()?;
+        Some(self.changes.range(start + 1..).map(|e| e.1).collect())
+    }
+    fn touch(&mut self, id: InstanceId, structure: bool) {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static CLOCK: AtomicU64 = AtomicU64::new(1);
+        if let Some(log) = &mut self.journal {
+            log.entry(id.0)
+                .or_insert_with(|| self.nodes.get(id.0).cloned().flatten());
+        }
+        self.revision = CLOCK.fetch_add(1, Ordering::Relaxed);
+        if structure {
+            self.tree_revision = self.revision;
+        }
+        if self.versions.len() <= id.0 {
+            self.versions.resize(id.0 + 1, 0);
+        }
+        self.versions[id.0] = self.revision;
+        if self.changes.len() == 16384 {
+            self.changes.pop_front();
+        }
+        self.changes.push_back((self.revision, id));
+    }
+    /// Begin a reversible edit; repeated calls during drag keep the original state.
+    pub fn begin_edit(&mut self) {
+        self.journal.get_or_insert_with(BTreeMap::new);
+    }
+    /// Return only slots changed since begin_edit.
+    pub fn end_edit(&mut self) -> Patch {
+        Patch(
+            self.journal
+                .take()
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|(i, old)| self.nodes.get(*i).and_then(Option::as_ref) != old.as_ref())
+                .collect(),
+        )
+    }
+    fn alloc(&mut self, class: ClassName, name: &str, parent: Option<InstanceId>) -> InstanceId {
+        let id = InstanceId(self.nodes.len());
+        let props = class
+            .properties()
+            .map(|d| (d.name, d.default_value()))
+            .collect();
+        self.touch(id, true);
+        if let Some(p) = parent {
+            self.touch(p, true);
+        }
+        self.nodes.push(Some(Node {
+            mesh: None,
+            class,
+            name: name.to_owned(),
+            parent,
+            children: Vec::new(),
+            attributes: BTreeMap::new(),
+            tags: BTreeSet::new(),
+            props,
+        }));
+        if let Some(Some(pn)) = parent.and_then(|p| self.nodes.get_mut(p.0)) {
+            pn.children.push(id);
+        }
+        id
+    }
+
+    fn node(&self, id: InstanceId) -> Result<&Node, CoreError> {
+        self.nodes
+            .get(id.0)
+            .and_then(Option::as_ref)
+            .ok_or(CoreError::NoSuchInstance(id))
+    }
+
+    fn node_mut(&mut self, id: InstanceId) -> Result<&mut Node, CoreError> {
+        if id.0 < self.nodes.len() {
+            self.touch(id, false);
+        }
+        self.nodes
+            .get_mut(id.0)
+            .and_then(Option::as_mut)
+            .ok_or(CoreError::NoSuchInstance(id))
+    }
+
+    /// The root (`game`).
+    pub fn root(&self) -> InstanceId {
+        InstanceId(0)
+    }
+
+    /// Finds the service instance of the given class.
+    ///
+    /// # Panics
+    /// Panics if `class` is not a service (programmer error).
+    pub fn service(&self, class: ClassName) -> InstanceId {
+        assert!(class.is_service(), "{} is not a service", class.name());
+        self.children(self.root())
+            .iter()
+            .copied()
+            .find(|c| self.class(*c) == Some(class))
+            .expect("all services are created in DataModel::new")
+    }
+
+    /// Creates a new instance with default properties under `parent`.
+    pub fn create(
+        &mut self,
+        class: ClassName,
+        parent: InstanceId,
+    ) -> Result<InstanceId, CoreError> {
+        self.validate_parent(class, parent)?;
+        Ok(self.alloc(class, class.name(), Some(parent)))
+    }
+
+    fn validate_parent(&self, child: ClassName, id: InstanceId) -> Result<(), CoreError> {
+        let parent = self.node(id)?.class;
+        if !parent.accepts_child(child) {
+            return Err(CoreError::InvalidParent { parent, child });
+        }
+        Ok(())
+    }
+
+    pub fn child(&self, id: InstanceId, name: &str) -> Option<InstanceId> {
+        self.children(id)
+            .iter()
+            .copied()
+            .find(|&i| self.name(i) == Some(name))
+    }
+    /// Clone a detached subtree, skipping non-archivable descendants.
+    pub fn clone_tree(&mut self, id: InstanceId) -> Result<InstanceId, CoreError> {
+        let original = self.node(id)?;
+        if original.class.is_service()
+            || self.property(id, "Archivable") == Some(&Value::Bool(false))
+        {
+            return Err(CoreError::ProtectedInstance);
+        }
+        let root = InstanceId(self.nodes.len());
+        let mut queue = vec![(id, None)];
+        while let Some((source, parent)) = queue.pop() {
+            let mut node = self.node(source)?.clone();
+            let next = InstanceId(self.nodes.len());
+            if let Some(p) = parent {
+                self.node_mut(p)?.children.push(next);
+            }
+            for child in node.children.drain(..).rev() {
+                if self.property(child, "Archivable") != Some(&Value::Bool(false)) {
+                    queue.push((child, Some(next)));
+                }
+            }
+            node.parent = parent;
+            self.touch(next, true);
+            self.nodes.push(Some(node));
+        }
+        Ok(root)
+    }
+    /// Destroys an instance and all its descendants.
+    pub fn destroy(&mut self, id: InstanceId) -> Result<(), CoreError> {
+        let node = self.node(id)?;
+        if node.class.is_service() {
+            return Err(CoreError::ProtectedInstance);
+        }
+        if let Some(parent) = node.parent {
+            self.node_mut(parent)?.children.retain(|c| *c != id);
+        }
+        let mut stack = vec![id];
+        while let Some(cur) = stack.pop() {
+            self.touch(cur, true);
+            if let Some(n) = self.nodes.get_mut(cur.0).and_then(Option::take) {
+                stack.extend(n.children);
+            }
+        }
+        Ok(())
+    }
+
+    /// Moves `id` under `new_parent`.
+    pub fn reparent(&mut self, id: InstanceId, new_parent: InstanceId) -> Result<(), CoreError> {
+        if self.node(id)?.class.is_service() {
+            return Err(CoreError::ProtectedInstance);
+        }
+        self.validate_parent(self.node(id)?.class, new_parent)?;
+        let mut cur = Some(new_parent);
+        while let Some(c) = cur {
+            if c == id {
+                return Err(CoreError::Cycle);
+            }
+            cur = self.node(c)?.parent;
+        }
+        if let Some(old) = self.node(id)?.parent {
+            self.node_mut(old)?.children.retain(|c| *c != id);
+        }
+        self.node_mut(new_parent)?.children.push(id);
+        self.node_mut(id)?.parent = Some(new_parent);
+        self.tree_revision = self.revision;
+        Ok(())
+    }
+
+    /// Children in order (empty for unknown ids).
+    pub fn children(&self, id: InstanceId) -> &[InstanceId] {
+        self.node(id).map(|n| n.children.as_slice()).unwrap_or(&[])
+    }
+
+    /// Parent of `id`.
+    pub fn parent(&self, id: InstanceId) -> Option<InstanceId> {
+        self.node(id).ok().and_then(|n| n.parent)
+    }
+
+    /// Class of `id`.
+    pub fn class(&self, id: InstanceId) -> Option<ClassName> {
+        self.node(id).ok().map(|n| n.class)
+    }
+
+    /// Name of `id`.
+    pub fn name(&self, id: InstanceId) -> Option<&str> {
+        self.node(id).ok().map(|n| n.name.as_str())
+    }
+
+    /// Renames an instance.
+    pub fn set_name(&mut self, id: InstanceId, name: &str) -> Result<(), CoreError> {
+        self.node_mut(id)?.name = name.to_owned();
+        self.tree_revision = self.revision;
+        Ok(())
+    }
+
+    pub fn attributes(&self, id: InstanceId) -> Result<&BTreeMap<String, Value>, CoreError> {
+        Ok(&self.node(id)?.attributes)
+    }
+    pub fn tags(&self, id: InstanceId) -> Result<&BTreeSet<String>, CoreError> {
+        Ok(&self.node(id)?.tags)
+    }
+
+    fn metadata_key(key: &str) -> Result<&str, CoreError> {
+        let key = key.trim();
+        if key.is_empty() || key.chars().count() > 100 || key.chars().any(char::is_control) {
+            return Err(CoreError::InvalidKey);
+        }
+        Ok(key)
+    }
+    /// Passing None removes the attribute.
+    pub fn set_attribute(
+        &mut self,
+        id: InstanceId,
+        key: &str,
+        value: Option<Value>,
+    ) -> Result<(), CoreError> {
+        let key = Self::metadata_key(key)?;
+        let attributes = &mut self.node_mut(id)?.attributes;
+        if let Some(value) = value {
+            attributes.insert(key.to_owned(), value);
+        } else {
+            attributes.remove(key);
+        }
+        Ok(())
+    }
+    pub fn set_tag(&mut self, id: InstanceId, key: &str, active: bool) -> Result<(), CoreError> {
+        let key = Self::metadata_key(key)?;
+        let tags = &mut self.node_mut(id)?.tags;
+        if active {
+            tags.insert(key.to_owned());
+        } else {
+            tags.remove(key);
+        }
+        Ok(())
+    }
+    pub fn tagged(&self, key: &str) -> Vec<InstanceId> {
+        self.nodes
+            .iter()
+            .enumerate()
+            .filter_map(|(i, node)| node.as_ref()?.tags.contains(key).then_some(InstanceId(i)))
+            .collect()
+    }
+
+    /// Reads a property.
+    pub fn property(&self, id: InstanceId, name: &str) -> Option<&Value> {
+        self.node(id).ok().and_then(|n| n.props.get(name))
+    }
+
+    /// Writes a property after checking name and type against the class schema.
+    pub fn set_property(
+        &mut self,
+        id: InstanceId,
+        name: &str,
+        value: Value,
+    ) -> Result<(), CoreError> {
+        if self.property(id, name) == Some(&value) {
+            return Ok(());
+        }
+        let node = self.node(id)?;
+        let def = node
+            .class
+            .properties()
+            .find(|d| d.name == name)
+            .ok_or_else(|| CoreError::NoSuchProperty {
+                class: node.class.name(),
+                name: name.to_owned(),
+            })?;
+        if !def.accepts(&value) {
+            return Err(CoreError::TypeMismatch(name.to_owned()));
+        }
+        self.node_mut(id)?.props.insert(def.name, value);
+        Ok(())
+    }
+
+    /// Number of live instances (including the root).
+    pub fn len(&self) -> usize {
+        self.nodes.iter().flatten().count()
+    }
+
+    /// Always false: the root and services always exist.
+    pub fn is_empty(&self) -> bool {
+        false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn services_exist_in_order() {
+        let m = DataModel::new();
+        let names: Vec<_> = m
+            .children(m.root())
+            .iter()
+            .filter_map(|c| m.name(*c))
+            .collect();
+        assert_eq!(names, SERVICES);
+    }
+
+    #[test]
+    fn default_workspace_content() {
+        let m = DataModel::new();
+        let ws = m.service(ClassName::Workspace);
+        let names: Vec<_> = m.children(ws).iter().filter_map(|c| m.name(*c)).collect();
+        assert_eq!(names, ["Camera", "Terrain", "SpawnLocation", "Baseplate"]);
+    }
+
+    #[test]
+    fn destroy_removes_descendants_and_protects_services() {
+        let mut m = DataModel::new();
+        let ws = m.service(ClassName::Workspace);
+        let model = m.create(ClassName::Model, ws).unwrap();
+        let part = m.create(ClassName::Part, model).unwrap();
+        m.destroy(model).unwrap();
+        assert_eq!(m.class(part), None);
+        assert_eq!(m.destroy(ws), Err(CoreError::ProtectedInstance));
+    }
+
+    #[test]
+    fn tags_are_unique_and_removed_with_descendants() {
+        let mut m = DataModel::new();
+        let folder = m
+            .create(ClassName::Folder, m.service(ClassName::Workspace))
+            .unwrap();
+        let id = m.create(ClassName::Part, folder).unwrap();
+        m.set_tag(id, "Goal", true).unwrap();
+        m.set_tag(id, " Goal ", true).unwrap();
+        assert_eq!(m.tagged("Goal"), [id]);
+        assert_eq!(m.set_tag(id, "  ", true), Err(CoreError::InvalidKey));
+        m.destroy(folder).unwrap();
+        assert!(m.tagged("Goal").is_empty());
+    }
+
+    #[test]
+    fn session_copy_is_independent() {
+        let model = DataModel::new();
+        let mut session = model.clone();
+        let gui = session
+            .create(ClassName::ScreenGui, session.service(ClassName::StarterGui))
+            .unwrap();
+        assert_eq!(session.property(gui, "Enabled"), Some(&Value::Bool(true)));
+        assert_eq!(model.class(gui), None);
+    }
+
+    #[test]
+    fn invalid_parents_leave_tree_intact() {
+        use ClassName::*;
+        let mut m = crate::DataModel::new();
+        let ws = m.service(Workspace);
+        let script = m.create(Script, ws).unwrap();
+        let part = m.create(Part, ws).unwrap();
+        let before = m.children(ws).to_vec();
+        let count = m.len();
+        for &child in ClassName::INSERTABLE {
+            assert_eq!(
+                m.create(child, script),
+                Err(CoreError::InvalidParent {
+                    parent: Script,
+                    child
+                })
+            );
+        }
+        assert!(m.reparent(part, script).is_err());
+        assert!(m.create(Workspace, ws).is_err());
+        assert!(m.create(Folder, m.root()).is_err());
+        assert_eq!(m.children(ws), before);
+        assert_eq!(m.parent(part), Some(ws));
+        assert_eq!(m.len(), count);
+    }
+
+    #[test]
+    fn reparent_rejects_cycles() {
+        let mut m = DataModel::new();
+        let ws = m.service(ClassName::Workspace);
+        let a = m.create(ClassName::Model, ws).unwrap();
+        let b = m.create(ClassName::Model, a).unwrap();
+        assert_eq!(m.reparent(a, b), Err(CoreError::Cycle));
+        m.reparent(b, ws).unwrap();
+        assert_eq!(m.parent(b), Some(ws));
+        assert!(!m.children(a).contains(&b));
+    }
+
+    #[test]
+    fn properties_are_validated_against_schema() {
+        let mut m = DataModel::new();
+        let ws = m.service(ClassName::Workspace);
+        let part = m.create(ClassName::Part, ws).unwrap();
+        assert_eq!(
+            m.property(part, "Size"),
+            Some(&Value::Vector3([4.0, 1.0, 2.0]))
+        );
+        m.set_property(part, "Anchored", Value::Bool(true)).unwrap();
+        assert_eq!(
+            m.set_property(part, "Anchored", Value::Number(1.0)),
+            Err(CoreError::TypeMismatch("Anchored".into()))
+        );
+        assert!(matches!(
+            m.set_property(part, "Nope", Value::Bool(true)),
+            Err(CoreError::NoSuchProperty { .. })
+        ));
+        assert_eq!(
+            m.set_property(part, "Material", Value::Enum(99)),
+            Err(CoreError::TypeMismatch("Material".into()))
+        );
+    }
+}
+
+/// A reversible command stores only touched arena slots, including parent links.
+pub struct Patch(Vec<(usize, Option<Node>)>);
+impl Patch {
+    pub fn between(before: DataModel, after: &DataModel) -> Self {
+        let n = before.nodes.len().max(after.nodes.len());
+        Self(
+            before
+                .nodes
+                .into_iter()
+                .chain(std::iter::repeat_with(|| None))
+                .take(n)
+                .enumerate()
+                .filter(|(i, v)| v.as_ref() != after.nodes.get(*i).and_then(Option::as_ref))
+                .collect(),
+        )
+    }
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+    pub fn apply(&mut self, d: &mut DataModel) {
+        for (i, old) in &mut self.0 {
+            if *i >= d.nodes.len() {
+                d.nodes.resize(*i + 1, None)
+            }
+            d.touch(InstanceId(*i), true);
+            std::mem::swap(old, &mut d.nodes[*i]);
+        }
+    }
+}
+impl DataModel {
+    pub fn locked(&self, id: InstanceId) -> bool {
+        self.property(id, "Locked") == Some(&Value::Bool(true))
+            || self.parent(id).is_some_and(|p| self.locked(p))
+    }
+    pub fn protected_tree(&self, id: InstanceId) -> bool {
+        self.locked(id) || self.children(id).iter().any(|&i| self.protected_tree(i))
+    }
+    pub fn place_new(&mut self, id: InstanceId) {
+        if !matches!(self.class(id), Some(ClassName::Part | ClassName::MeshPart)) {
+            return;
+        }
+        let Some(Value::Vector3(size)) = self.property(id, "Size").cloned() else {
+            return;
+        };
+        let _ = self.set_property(id, "Position", Value::Vector3([0., size[1] * 0.5, 0.]));
+    }
+}
+#[test]
+fn patch_roundtrip() {
+    let mut d = DataModel::new();
+    let before = d.clone();
+    let id = d
+        .create(ClassName::Part, d.service(ClassName::Workspace))
+        .unwrap();
+    d.place_new(id);
+    let mut patch = Patch::between(before.clone(), &d);
+    patch.apply(&mut d);
+    assert_eq!(d.to_purna().unwrap(), before.to_purna().unwrap());
+    patch.apply(&mut d);
+    assert_eq!(
+        d.property(id, "Position"),
+        Some(&Value::Vector3([0., 0.5, 0.]))
+    );
+}
+
+pub type Geometry = std::sync::Arc<Vec<[f32; 3]>>;
+impl DataModel {
+    pub fn geometry(&self, id: InstanceId) -> Option<&Geometry> {
+        self.node(id).ok()?.mesh.as_ref()
+    }
+    pub fn set_geometry(&mut self, id: InstanceId, v: Geometry) -> Result<(), CoreError> {
+        if self.class(id) != Some(ClassName::MeshPart)
+            || v.len() > 300000
+            || v.is_empty()
+            || !v.len().is_multiple_of(3)
+            || !v.iter().flatten().all(|x| x.is_finite())
+        {
+            return Err(CoreError::TypeMismatch("MeshPart vertices".into()));
+        }
+        self.node_mut(id)?.mesh = Some(v);
+        Ok(())
+    }
+}
+#[test]
+fn mesh_roundtrip() {
+    let mut d = DataModel::new();
+    let id = d
+        .create(ClassName::MeshPart, d.service(ClassName::Workspace))
+        .unwrap();
+    d.set_geometry(id, vec![[0.; 3]; 3].into()).unwrap();
+    let s = d.to_purna().unwrap();
+    assert_eq!(DataModel::from_purna(&s).unwrap().to_purna().unwrap(), s);
+}
+
+#[test]
+fn journal_is_sparse_and_reversible() -> Result<(), CoreError> {
+    let mut m = DataModel::new();
+    let ws = m.service(ClassName::Workspace);
+    m.begin_edit();
+    let id = m.create(ClassName::Part, ws)?;
+    let tree = m.tree_revision();
+    m.set_name(id, "sample")?;
+    assert_ne!(tree, m.tree_revision());
+    let mut patch = m.end_edit();
+    assert_eq!(patch.0.len(), 2);
+    patch.apply(&mut m);
+    assert_eq!(m.child(ws, "sample"), None);
+    patch.apply(&mut m);
+    assert_eq!(m.child(ws, "sample"), Some(id));
+    let rev = m.revision();
+    m.begin_edit();
+    m.set_property(id, "Position", Value::Vector3([3.; 3]))?;
+    assert_ne!(m.revision(), rev);
+    assert_eq!(m.end_edit().0.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn revision_overflow_and_coalescing() -> Result<(), CoreError> {
+    let mut m = DataModel::new();
+    let id = m.create(ClassName::Part, m.service(ClassName::Workspace))?;
+    let initial = m.revision();
+    for i in 1..=16385 {
+        m.set_property(id, "Position", Value::Vector3([i as f32, 0., 0.]))?;
+    }
+    assert!(m.changed_since(initial).is_none());
+    let recent = m.revision();
+    for x in [1., 2.] {
+        m.set_property(id, "Position", Value::Vector3([x, 0., 0.]))?;
+    }
+    assert_eq!(m.changed_since(recent), Some(BTreeSet::from([id])));
+    Ok(())
+}

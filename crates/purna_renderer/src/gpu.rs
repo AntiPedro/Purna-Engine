@@ -1,0 +1,769 @@
+// Adapted from yuxbie/engine (Sentez Engine), owner's permission
+use super::*;
+use purna_gfx::{cache::Cache, wgpu::*};
+use std::sync::mpsc;
+const COLOR: TextureFormat = TextureFormat::Rgba8UnormSrgb;
+const DEPTH: TextureFormat = TextureFormat::Depth32Float;
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+#[repr(C)]
+struct Vertex {
+    p: [f32; 3],
+    n: [f32; 3],
+}
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+#[repr(C)]
+struct Instance {
+    model: [f32; 16],
+    normal: [f32; 16],
+    color: [f32; 4],
+    material: [f32; 4],
+}
+struct Timer {
+    set: QuerySet,
+    resolve: Buffer,
+    read: Buffer,
+    pending: Option<mpsc::Receiver<bool>>,
+}
+impl Timer {
+    fn new(d: &Device) -> Self {
+        let buffer = |usage| {
+            d.create_buffer(&BufferDescriptor {
+                label: None,
+                size: 32,
+                usage,
+                mapped_at_creation: false,
+            })
+        };
+        Self {
+            set: d.create_query_set(&QuerySetDescriptor {
+                label: None,
+                ty: QueryType::Timestamp,
+                count: 4,
+            }),
+            resolve: buffer(BufferUsages::QUERY_RESOLVE | BufferUsages::COPY_SRC),
+            read: buffer(BufferUsages::MAP_READ | BufferUsages::COPY_DST),
+            pending: None,
+        }
+    }
+    fn poll(&mut self, q: &Queue) -> Option<[f64; 2]> {
+        let ok = self.pending.as_ref()?.try_recv().ok()?;
+        self.pending = None;
+        if !ok {
+            return None;
+        }
+        let range = self.read.slice(..).get_mapped_range();
+        let v: &[u64] = bytemuck::cast_slice(&range);
+        let elapsed = [v[1].saturating_sub(v[0]), v[3].saturating_sub(v[2])];
+        drop(range);
+        self.read.unmap();
+        Some(elapsed.map(|x| x as f64 * q.get_timestamp_period() as f64 / 1e6))
+    }
+    fn map(&mut self) {
+        let (tx, rx) = mpsc::channel();
+        self.pending = Some(rx);
+        self.read.slice(..).map_async(MapMode::Read, move |r| {
+            let _ = tx.send(r.is_ok());
+        });
+    }
+}
+/// One independently resizable offscreen viewport per device.
+struct Prepared {
+    key: (u64, Mat4, bool, bool),
+    vertices: Buffer,
+    indices: Buffer,
+    index_data: Vec<u32>,
+    object_groups: [BindGroup; 2],
+    bytes: Vec<u8>,
+    mesh_bytes: Vec<u8>,
+    batches: Vec<(std::ops::Range<u32>, std::ops::Range<u32>)>,
+    shadow_ranges: [std::ops::Range<usize>; 4],
+    scene_end: usize,
+    transparent: Option<usize>,
+}
+/// GPU scene and persistent draw input cache.
+pub struct Renderer {
+    cache: Cache,
+    size: [u32; 2],
+    color: TextureView,
+    depth: TextureView,
+    msaa: Option<TextureView>,
+    pipeline: RenderPipeline,
+    shadow_pipeline: RenderPipeline,
+    shadow: [TextureView; 4],
+    light_matrix: [Buffer; 4],
+    light_group: [BindGroup; 4],
+    uniform: Buffer,
+    pending_atlas: Option<Texture>,
+    group: BindGroup,
+    primitives: [purna_render::Mesh; 5],
+    vertices: Vec<Vertex>,
+    timer: Option<Timer>,
+    /// Last completed shadow + scene GPU interval, in milliseconds.
+    pub gpu_ms: Option<f64>,
+    /// Shadow and scene intervals from the same frame.
+    pub passes: Option<[f64; 2]>,
+    /// Submitted draws and triangle instances (shadow and scene combined).
+    pub submitted: [u64; 2],
+    /// Enable shadow casters.
+    pub shadows: bool,
+    world: World,
+    /// CPU milliseconds for sync, culling, shadow lists + encoding, and scene encoding.
+    pub cpu_ms: [f64; 4],
+    display: Vec<Option<(Mat4, Mat4)>>,
+    prepared: Option<Prepared>,
+}
+fn views(d: &Device, cache: &mut Cache, [width, height]: [u32; 2]) -> (TextureView, TextureView) {
+    let size = Extent3d {
+        width,
+        height,
+        depth_or_array_layers: 1,
+    };
+    let mut view = |name, format| {
+        cache
+            .target(d, name, size, format)
+            .create_view(&Default::default())
+    };
+    (view("color", COLOR), view("depth", DEPTH))
+}
+impl Renderer {
+    /// Create pipelines for an sRGB output sampled by egui.
+    pub fn new(d: &Device) -> Self {
+        Self::quality(d, false)
+    }
+    /// Build pipelines for one or four samples per pixel.
+    pub fn quality(d: &Device, x4: bool) -> Self {
+        let mut cache = Cache::default();
+        let module = cache.shader(d, include_str!("scene.wgsl"));
+        let pipeline = cache.pipeline("viewport", || {
+            d.create_render_pipeline(&RenderPipelineDescriptor {
+                label: Some("scene"),
+                layout: None,
+                vertex: VertexState {
+                    module: &module,
+                    entry_point: Some("vertex"),
+                    compilation_options: Default::default(),
+                    buffers: &[VertexBufferLayout {
+                        array_stride: std::mem::size_of::<Vertex>() as u64,
+                        step_mode: VertexStepMode::Vertex,
+                        attributes: &vertex_attr_array![0=>Float32x3,1=>Float32x3],
+                    }],
+                },
+                fragment: Some(FragmentState {
+                    module: &module,
+                    entry_point: Some("fragment"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(ColorTargetState {
+                        format: COLOR,
+                        blend: Some(BlendState::ALPHA_BLENDING),
+                        write_mask: ColorWrites::ALL,
+                    })],
+                }),
+                depth_stencil: Some(DepthStencilState {
+                    format: DEPTH,
+                    depth_write_enabled: true,
+                    depth_compare: CompareFunction::LessEqual,
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                primitive: Default::default(),
+                multisample: MultisampleState {
+                    count: if x4 { 4 } else { 1 },
+                    ..Default::default()
+                },
+                multiview: None,
+                cache: None,
+            })
+        });
+        let depth_array = cache.target(
+            d,
+            "sun",
+            Extent3d {
+                width: 2048,
+                height: 2048,
+                depth_or_array_layers: 4,
+            },
+            DEPTH,
+        );
+        let shadow = std::array::from_fn(|i| {
+            depth_array.create_view(&TextureViewDescriptor {
+                dimension: Some(TextureViewDimension::D2),
+                base_array_layer: i as u32,
+                array_layer_count: Some(1),
+                ..Default::default()
+            })
+        });
+        let all = depth_array.create_view(&TextureViewDescriptor {
+            dimension: Some(TextureViewDimension::D2Array),
+            ..Default::default()
+        });
+        let shadow_pipeline = cache.pipeline("sun", || {
+            d.create_render_pipeline(&RenderPipelineDescriptor {
+                label: Some("directional shadow"),
+                layout: None,
+                vertex: VertexState {
+                    module: &module,
+                    entry_point: Some("shadow_vertex"),
+                    compilation_options: Default::default(),
+                    buffers: &[VertexBufferLayout {
+                        array_stride: std::mem::size_of::<Vertex>() as u64,
+                        step_mode: VertexStepMode::Vertex,
+                        attributes: &vertex_attr_array![0=>Float32x3,1=>Float32x3],
+                    }],
+                },
+                fragment: None,
+                depth_stencil: Some(DepthStencilState {
+                    format: DEPTH,
+                    depth_write_enabled: true,
+                    depth_compare: CompareFunction::Less,
+                    stencil: Default::default(),
+                    bias: DepthBiasState {
+                        constant: 2,
+                        slope_scale: 2.,
+                        clamp: 0.,
+                    },
+                }),
+                primitive: Default::default(),
+                multisample: Default::default(),
+                multiview: None,
+                cache: None,
+            })
+        });
+        let sampler = d.create_sampler(&SamplerDescriptor {
+            compare: Some(CompareFunction::LessEqual),
+            mag_filter: FilterMode::Linear,
+            min_filter: FilterMode::Linear,
+            ..Default::default()
+        });
+        let uniform = cache.buffer(d, "camera", 816, BufferUsages::UNIFORM);
+        let light_matrix = ["near", "mid", "far", "horizon"]
+            .map(|key| cache.buffer(d, key, 64, BufferUsages::UNIFORM));
+        let light_group = std::array::from_fn(|i| {
+            d.create_bind_group(&BindGroupDescriptor {
+                label: None,
+                layout: &shadow_pipeline.get_bind_group_layout(0),
+                entries: &[BindGroupEntry {
+                    binding: 3,
+                    resource: light_matrix[i].as_entire_binding(),
+                }],
+            })
+        });
+        let atlas = d.create_texture(&TextureDescriptor {
+            label: Some("PBR"),
+            size: Extent3d {
+                width: 128,
+                height: 128,
+                depth_or_array_layers: purna_core::MATERIALS.len() as u32 * 2,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: TextureDimension::D2,
+            format: TextureFormat::Rgba8Unorm,
+            usage: TextureUsages::COPY_DST | TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let atlas_view = atlas.create_view(&Default::default());
+        let repeat = d.create_sampler(&SamplerDescriptor {
+            address_mode_u: AddressMode::Repeat,
+            address_mode_v: AddressMode::Repeat,
+            mag_filter: FilterMode::Linear,
+            min_filter: FilterMode::Linear,
+            ..Default::default()
+        });
+        let group = d.create_bind_group(&BindGroupDescriptor {
+            label: None,
+            layout: &pipeline.get_bind_group_layout(0),
+            entries: &[
+                BindGroupEntry {
+                    binding: 0,
+                    resource: uniform.as_entire_binding(),
+                },
+                BindGroupEntry {
+                    binding: 1,
+                    resource: BindingResource::TextureView(&all),
+                },
+                BindGroupEntry {
+                    binding: 2,
+                    resource: BindingResource::Sampler(&sampler),
+                },
+                BindGroupEntry {
+                    binding: 4,
+                    resource: BindingResource::TextureView(&atlas_view),
+                },
+                BindGroupEntry {
+                    binding: 5,
+                    resource: BindingResource::Sampler(&repeat),
+                },
+            ],
+        });
+        let size = [1, 1];
+        let (color, depth) = views(d, &mut cache, size);
+        let mut renderer = Self {
+            msaa: None,
+            cache,
+            size,
+            color,
+            depth,
+            pipeline,
+            shadow,
+            shadow_pipeline,
+            light_group,
+            light_matrix,
+            uniform,
+            pending_atlas: Some(atlas),
+            group,
+            primitives: std::array::from_fn(mesh::primitive),
+            vertices: vec![],
+            timer: d
+                .features()
+                .contains(Features::TIMESTAMP_QUERY)
+                .then(|| Timer::new(d)),
+            gpu_ms: None,
+            passes: None,
+            submitted: [0; 2],
+            shadows: true,
+            world: World::default(),
+            cpu_ms: [0.; 4],
+            display: Vec::new(),
+            prepared: None,
+        };
+        if x4 {
+            renderer.multisample(d);
+        }
+        renderer
+    }
+    fn multisample(&mut self, d: &Device) {
+        let view = |format| {
+            d.create_texture(&TextureDescriptor {
+                label: None,
+                size: Extent3d {
+                    width: self.size[0],
+                    height: self.size[1],
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 4,
+                dimension: TextureDimension::D2,
+                format,
+                usage: TextureUsages::RENDER_ATTACHMENT,
+                view_formats: &[],
+            })
+            .create_view(&Default::default())
+        };
+        self.msaa = Some(view(COLOR));
+        self.depth = view(DEPTH);
+    }
+    /// Whether four-sample resolve is active.
+    pub fn x4(&self) -> bool {
+        self.msaa.is_some()
+    }
+    /// Current color attachment for external compositing.
+    pub fn view(&self) -> &TextureView {
+        &self.color
+    }
+    /// Return true when the consumer must refresh its texture binding.
+    pub fn resize(&mut self, d: &Device, size: [u32; 2]) -> bool {
+        let size = size.map(|v| v.clamp(1, d.limits().max_texture_dimension_2d));
+        if self.size == size {
+            return false;
+        }
+        self.size = size;
+        (self.color, self.depth) = views(d, &mut self.cache, size);
+        if self.x4() {
+            self.multisample(d);
+        }
+        true
+    }
+    /// Query the retained Workspace bounds, refreshing stale leaves if needed.
+    pub fn pick(&mut self, m: &DataModel, eye: Vec3, dir: Vec3) -> Option<(InstanceId, f32)> {
+        self.world.sync(m);
+        self.world
+            .tree
+            .ray(eye, dir, &self.world.enabled)
+            .map(|(i, t)| (self.world.ids[i], t))
+    }
+    /// Override only submitted object matrices, not model state or picking.
+    pub fn presentation(
+        &mut self,
+        model: &DataModel,
+        poses: impl Iterator<Item = (InstanceId, [f32; 3], [f32; 4])>,
+    ) {
+        if !self.display.is_empty() {
+            self.prepared = None;
+            self.display.clear();
+        }
+        let mut poses = poses.peekable();
+        if poses.peek().is_none() {
+            return;
+        }
+        self.world.sync(model);
+        self.prepared = None;
+        self.display.resize(self.world.ids.len(), None);
+        for (id, pos, rot) in poses {
+            let Some(&slot) = self.world.slots.get(&id) else {
+                continue;
+            };
+            let m = self.world.transforms[slot];
+            let scale = Vec3::new(m.x_axis.length(), m.y_axis.length(), m.z_axis.length());
+            let q = Quat::from_array(rot);
+            let transform = Mat4::from_scale_rotation_translation(scale, q, Vec3::from(pos));
+            let normal = Mat4::from_scale_rotation_translation(scale.recip(), q, Vec3::ZERO);
+            self.display[slot] = Some((transform, normal));
+        }
+    }
+    /// Draw the current model. The optional timer never blocks CPU submission.
+    pub fn draw(
+        &mut self,
+        d: &Device,
+        q: &Queue,
+        model: &DataModel,
+        camera: Camera,
+        grid: bool,
+        measure: bool,
+    ) -> purna_gfx::Result<()> {
+        if let Some(texture) = self.pending_atlas.take() {
+            let pixels =
+                image::load_from_memory(include_bytes!("../../../data/materials/pbr.png"))?
+                    .into_rgba8();
+            q.write_texture(
+                texture.as_image_copy(),
+                pixels.as_raw(),
+                TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(512),
+                    rows_per_image: Some(128),
+                },
+                texture.size(),
+            );
+        }
+        let vp = camera.matrix(self.size[0] as f32 / self.size[1] as f32);
+        use std::time::Instant;
+        self.cpu_ms = [0.; 4];
+        let key = (model.revision(), vp, grid, self.shadows);
+        let reuse = self.prepared.as_ref().is_some_and(|p| p.key == key);
+        if !reuse {
+            let start = Instant::now();
+            self.world.sync(model);
+            self.cpu_ms[0] = start.elapsed().as_secs_f64() * 1000.;
+            let world = &self.world;
+            let mut cascades = [Mat4::IDENTITY; 4];
+            let mut params = vp.to_cols_array().to_vec();
+            params.extend(vp.inverse().to_cols_array());
+            params.extend(camera.eye.extend(u8::from(grid) as f32).to_array());
+            params.extend(world.light);
+            let sun = glam::Vec4::from(world.light).truncate().normalize();
+            let basis = glam::camera::rh::view::look_to_mat4(Vec3::ZERO, -sun, Vec3::Y);
+            for (i, radius) in [22., 55., 125., 260.].into_iter().enumerate() {
+                let texel = 2. * radius / 2048.;
+                let focus = basis.inverse().transform_point3(
+                    (basis.transform_point3(camera.eye + camera.forward() * radius * 0.35) / texel)
+                        .round()
+                        * texel,
+                );
+                let mat =
+                    glam::camera::rh::proj::directx::orthographic(
+                        -radius, radius, -radius, radius, 0.1, 800.,
+                    ) * glam::camera::rh::view::look_to_mat4(focus + sun * 400., -sun, Vec3::Y);
+                cascades[i] = mat;
+                let cols = mat.to_cols_array();
+                q.write_buffer(&self.light_matrix[i], 0, bytemuck::cast_slice(&cols));
+                params.extend(cols);
+            }
+            for light in &world.local {
+                params.extend(light);
+            }
+            params.resize(200, 0.);
+            let lighting = model.service(C::Lighting);
+            params.extend(match model.property(lighting, "Ambient") {
+                Some(Color3(rgb)) => *rgb,
+                _ => [0.27; 3],
+            });
+            params.push(match model.property(lighting, "ShadowSoftness") {
+                Some(Number(x)) => x.clamp(0., 2.) as f32,
+                _ => 0.6,
+            });
+            q.write_buffer(&self.uniform, 0, bytemuck::cast_slice(&params));
+            self.vertices.clear();
+            for p in [[-1., -1., 1.], [3., -1., 1.], [-1., 3., 1.]] {
+                self.vertices.push(Vertex { p, n: [0.; 3] });
+            }
+            let start = Instant::now();
+            let mut order = world.visible(vp);
+            self.cpu_ms[1] = start.elapsed().as_secs_f64() * 1000.;
+            let batch_key = |i: usize| {
+                (
+                    world.shapes[i],
+                    world.geometry[i]
+                        .as_ref()
+                        .map_or(0, |g| std::sync::Arc::as_ptr(g) as usize),
+                )
+            };
+            let distance = |i: usize| {
+                world.transforms[i]
+                    .w_axis
+                    .truncate()
+                    .distance_squared(camera.eye)
+            };
+            order.sort_unstable_by(|&a, &b| {
+                match (world.colors[a][3] < 1., world.colors[b][3] < 1.) {
+                    (true, true) => distance(b).total_cmp(&distance(a)),
+                    (false, false) => batch_key(a).cmp(&batch_key(b)),
+                    (x, y) => x.cmp(&y),
+                }
+            });
+            let mut instances = vec![Instance {
+                model: Mat4::IDENTITY.to_cols_array(),
+                normal: Mat4::IDENTITY.to_cols_array(),
+                color: [-1.; 4],
+                material: [0.; 4],
+            }];
+            let mut batches = vec![(0..3u32, 0..1u32)];
+            let mut transparent = None;
+            let mut indices = vec![0u32, 1, 2];
+            let mut mesh_spans = std::collections::HashMap::new();
+            let mut append = |list: Vec<usize>, scene: bool| {
+                let begin = batches.len();
+                let mut previous = None;
+
+                for i in list {
+                    let (m, normal) = self
+                        .display
+                        .get(i)
+                        .copied()
+                        .flatten()
+                        .unwrap_or((world.transforms[i], world.normals[i]));
+                    let current = batch_key(i);
+                    if scene && transparent.is_none() && world.colors[i][3] < 1. {
+                        transparent = Some(batches.len());
+                        previous = None;
+                    }
+                    if previous != Some(current) {
+                        let verts = mesh_spans.entry(current).or_insert_with(|| {
+                            let custom = world.geometry[i].as_ref().map(|g| mesh::flat(g.to_vec()));
+                            let mesh = custom.as_ref().unwrap_or(&self.primitives[world.shapes[i]]);
+                            let start = indices.len() as u32;
+                            let mut unique = std::collections::HashMap::new();
+                            for (&p, &n) in mesh.positions.iter().zip(&mesh.normals) {
+                                let key = (p.map(f32::to_bits), n.map(f32::to_bits));
+                                indices.push(*unique.entry(key).or_insert_with(|| {
+                                    let index = self.vertices.len() as u32;
+                                    self.vertices.push(Vertex { p, n });
+                                    index
+                                }));
+                            }
+                            start..indices.len() as u32
+                        });
+                        let at = instances.len() as u32;
+                        batches.push((verts.clone(), at..at));
+                        previous = Some(current);
+                    }
+                    instances.push(Instance {
+                        model: m.to_cols_array(),
+                        normal: normal.to_cols_array(),
+                        color: world.colors[i],
+                        material: [world.materials[i], 0., 0., 0.],
+                    });
+                    if let Some((_, r)) = batches.last_mut() {
+                        r.end += 1;
+                    }
+                }
+                begin..batches.len()
+            };
+            let scene_end = append(order, true).end;
+            let start = Instant::now();
+            let shadow_ranges = cascades.map(|matrix| {
+                if !self.shadows {
+                    return 0..0;
+                }
+                let mut list = world.visible(matrix);
+                list.retain(|&i| world.casts[i]);
+                list.sort_unstable_by_key(|&i| batch_key(i));
+                append(list, false)
+            });
+            self.cpu_ms[2] = start.elapsed().as_secs_f64() * 1000.;
+            let data = bytemuck::cast_slice(&self.vertices);
+            let inst = bytemuck::cast_slice(&instances);
+            if data.len().max(inst.len()) as u64 > d.limits().max_buffer_size {
+                return Err("Scene exceeds GPU buffer limit".into());
+            }
+            let buffer =
+                self.cache
+                    .buffer(d, "static mesh", data.len() as u64, BufferUsages::VERTEX);
+            if inst.len().next_power_of_two() > d.limits().max_storage_buffer_binding_size as usize
+                || indices.len() * 4 > d.limits().max_buffer_size as usize
+            {
+                return Err("Scene exceeds device binding limits".into());
+            }
+            let index_buffer = self.cache.buffer(
+                d,
+                "mesh indices",
+                (indices.len() * 4) as u64,
+                BufferUsages::INDEX,
+            );
+            let instance_buffer =
+                self.cache
+                    .buffer(d, "instances", inst.len() as u64, BufferUsages::STORAGE);
+            let old = self.prepared.as_ref();
+            if old.is_none_or(|p| p.index_data != indices) {
+                q.write_buffer(&index_buffer, 0, bytemuck::cast_slice(&indices));
+            }
+            let object_groups = if let Some(p) = old.filter(|p| p.bytes.len() == inst.len()) {
+                p.object_groups.clone()
+            } else {
+                [&self.pipeline, &self.shadow_pipeline].map(|pipeline| {
+                    d.create_bind_group(&BindGroupDescriptor {
+                        label: Some("Instance storage"),
+                        layout: &pipeline.get_bind_group_layout(1),
+                        entries: &[BindGroupEntry {
+                            binding: 0,
+                            resource: instance_buffer.as_entire_binding(),
+                        }],
+                    })
+                })
+            };
+            if old.is_none_or(|p| p.mesh_bytes != data) {
+                q.write_buffer(&buffer, 0, data);
+            }
+            if let Some(p) = old.filter(|p| p.bytes.len() == inst.len()) {
+                let stride = std::mem::size_of::<Instance>();
+                let mut start = None;
+                for (i, (a, b)) in p
+                    .bytes
+                    .chunks_exact(stride)
+                    .zip(inst.chunks_exact(stride))
+                    .enumerate()
+                {
+                    if a != b {
+                        start.get_or_insert(i * stride);
+                    } else if let Some(offset) = start.take() {
+                        q.write_buffer(&instance_buffer, offset as u64, &inst[offset..i * stride]);
+                    }
+                }
+                if let Some(offset) = start {
+                    q.write_buffer(&instance_buffer, offset as u64, &inst[offset..]);
+                }
+            } else {
+                q.write_buffer(&instance_buffer, 0, inst);
+            }
+            self.prepared = Some(Prepared {
+                key,
+                vertices: buffer,
+                indices: index_buffer,
+                index_data: indices,
+                object_groups,
+                bytes: inst.to_vec(),
+                shadow_ranges,
+                scene_end,
+                mesh_bytes: data.to_vec(),
+                batches,
+                transparent,
+            });
+        }
+        let prepared = self.prepared.as_ref().ok_or("Missing scene buffers")?;
+        let (buffer, batches, transparent) =
+            (&prepared.vertices, &prepared.batches, prepared.transparent);
+        self.submitted = [0; 2];
+        let mut enc = d.create_command_encoder(&Default::default());
+        if let Some(ms) = self.timer.as_mut().and_then(|t| t.poll(q)) {
+            self.passes = Some(ms);
+            self.gpu_ms = Some(ms.iter().sum());
+        }
+        let mut timer = self
+            .timer
+            .as_mut()
+            .filter(|t| measure && t.pending.is_none());
+        let start = Instant::now();
+        let layers = if reuse { 1 } else { 4 };
+        for layer in 0..layers {
+            let mut pass = enc.begin_render_pass(&RenderPassDescriptor {
+                label: Some("sun depth"),
+                timestamp_writes: timer
+                    .as_ref()
+                    .filter(|_| layer == 0 || layer + 1 == layers)
+                    .map(|t| RenderPassTimestampWrites {
+                        query_set: &t.set,
+                        beginning_of_pass_write_index: (layer == 0).then_some(0),
+                        end_of_pass_write_index: (layer + 1 == layers).then_some(1),
+                    }),
+                color_attachments: &[],
+                depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
+                    view: &self.shadow[layer],
+                    depth_ops: Some(Operations {
+                        load: if reuse {
+                            LoadOp::Load
+                        } else {
+                            LoadOp::Clear(1.)
+                        },
+                        store: StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
+                ..Default::default()
+            });
+            pass.set_pipeline(&self.shadow_pipeline);
+            pass.set_bind_group(0, &self.light_group[layer], &[]);
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            pass.set_bind_group(1, &prepared.object_groups[1], &[]);
+            pass.set_index_buffer(prepared.indices.slice(..), IndexFormat::Uint32);
+            for (v, i) in &batches[if reuse {
+                0..0
+            } else {
+                prepared.shadow_ranges[layer].clone()
+            }] {
+                pass.draw_indexed(v.clone(), 0, i.clone());
+                self.submitted[0] += 1;
+                self.submitted[1] += (v.len() / 3) as u64 * i.len() as u64;
+            }
+        }
+        self.cpu_ms[2] += start.elapsed().as_secs_f64() * 1000.;
+        let start = Instant::now();
+        {
+            let mut pass = enc.begin_render_pass(&RenderPassDescriptor {
+                color_attachments: &[Some(RenderPassColorAttachment {
+                    view: self.msaa.as_ref().unwrap_or(&self.color),
+                    resolve_target: self.msaa.as_ref().map(|_| &self.color),
+                    ops: Operations {
+                        load: LoadOp::Clear(Color::BLACK),
+                        store: StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
+                    view: &self.depth,
+                    depth_ops: Some(Operations {
+                        load: LoadOp::Clear(1.),
+                        store: StoreOp::Discard,
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: timer.as_ref().map(|t| RenderPassTimestampWrites {
+                    query_set: &t.set,
+                    beginning_of_pass_write_index: Some(2),
+                    end_of_pass_write_index: Some(3),
+                }),
+                ..Default::default()
+            });
+            pass.set_pipeline(&self.pipeline);
+            pass.set_bind_group(0, &self.group, &[]);
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            pass.set_bind_group(1, &prepared.object_groups[0], &[]);
+            pass.set_index_buffer(prepared.indices.slice(..), IndexFormat::Uint32);
+            // Sky at far depth: opaque fragments can reject expensive cloud shading.
+            let batches = &batches[..prepared.scene_end];
+            let (solid, glass) = batches.split_at(transparent.unwrap_or(batches.len()));
+            for (v, i) in solid[1..].iter().chain(&solid[..1]).chain(glass) {
+                pass.draw_indexed(v.clone(), 0, i.clone());
+                self.submitted[0] += 1;
+                self.submitted[1] += (v.len() / 3) as u64 * i.len() as u64;
+            }
+        }
+        if let Some(t) = timer.as_mut() {
+            enc.resolve_query_set(&t.set, 0..4, &t.resolve, 0);
+            enc.copy_buffer_to_buffer(&t.resolve, 0, &t.read, 0, 32);
+        }
+        self.cpu_ms[3] = start.elapsed().as_secs_f64() * 1000.;
+        q.submit([enc.finish()]);
+        if let Some(t) = timer {
+            t.map();
+        }
+        Ok(())
+    }
+}
