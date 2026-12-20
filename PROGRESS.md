@@ -28,3 +28,5 @@ Bu YALNIZCA ECS tarafı: Luau, render, Explorer ve GPU dahil değil.
 Sıradaki: editör/render bu modele taşınacak (paylaşımlı mesh+malzeme ile otomatik batching, Explorer sanallaştırma, Heartbeat başına tek
 çalıştırma + süre bütçesi, sabit adım yetişme sınırı). Eski `DataModel` taşınma bitince silinecek. Editör crate'i şu an eski modelde,
 Bevy ile yeniden derlenmedi (disk temizliği sonrası).
+
+Kaynak kodda upstream motor adı yalnızca `purna_core::engine` (cephe) ve `purna_engine` crate'inde geçer; editör `purna_engine` üzerinden içe aktarır. Cargo.toml'da `bevy` bağımlılık adı kalmak zorunda (derive makroları bu adı arar). Editör bu cepheyle henüz derlenmedi, doğrulama GitHub CI'da.

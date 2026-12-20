@@ -4,9 +4,9 @@
 
 use std::time::Instant;
 
-use bevy_app::{App, Update};
-use bevy_ecs::prelude::*;
-use bevy_transform::components::Transform;
+use purna_core::engine::app::{App, Update};
+use purna_core::engine::ecs::prelude::*;
+use purna_core::engine::transform::components::Transform;
 use purna_core::world::{spawn_part, Part, PurnaCorePlugin, Services};
 
 #[derive(Resource, Default)]

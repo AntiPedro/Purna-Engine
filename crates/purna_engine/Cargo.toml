@@ -1,0 +1,10 @@
+[package]
+name = "purna_engine"
+description = "Purna Engine runtime layer. Re-exports the underlying engine so the rest of the code uses Purna names."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+bevy = { version = "=0.20.1", features = ["free_camera"] }
+bevy_egui = "=0.43.2"

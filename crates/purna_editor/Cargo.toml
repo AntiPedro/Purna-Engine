@@ -7,6 +7,7 @@ license.workspace = true
 
 [dependencies]
 purna_core = { path = "../purna_core" }
+purna_engine = { path = "../purna_engine" }
+# Derive macros resolve the upstream crate by this exact dependency name, so it must stay.
 bevy = { version = "=0.20.1", features = ["free_camera"] }
-bevy_egui = "=0.43.2"
 egui_dock = "=0.21.1"

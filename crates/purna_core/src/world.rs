@@ -3,11 +3,11 @@
 //! Why: change detection means systems only touch instances that changed, hierarchy comes from
 //! `ChildOf`/`Children`, and the Properties panel reads components through reflection.
 
-use bevy_app::{App, Plugin, Startup};
-use bevy_ecs::{hierarchy::ChildOf, name::Name, prelude::*};
-use bevy_math::Vec3;
-use bevy_reflect::Reflect;
-use bevy_transform::components::Transform;
+use crate::engine::app::{App, Plugin, Startup};
+use crate::engine::ecs::{hierarchy::ChildOf, name::Name, prelude::*};
+use crate::engine::math::Vec3;
+use crate::engine::reflect::Reflect;
+use crate::engine::transform::components::Transform;
 
 /// Marks an entity as a Purna Instance (what Explorer lists).
 #[derive(Component, Reflect, Default, Clone, Copy, Debug)]

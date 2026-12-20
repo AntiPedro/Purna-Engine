@@ -1,15 +1,15 @@
 //! Editor layout: menu bar, ribbon, dock area, status bar.
 
-use bevy::{
+use egui::{Align2, Color32, FontId, LayerId, RichText, Ui, UiBuilder, WidgetText};
+use egui_dock::{DockArea, Style, TabViewer};
+use purna_core::{ClassName, DataModel, InstanceId, PropKind, Value};
+use purna_engine::gui::{egui, EguiContext, EguiContexts};
+use purna_engine::{
     camera::Viewport,
     diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin},
     prelude::*,
     window::PrimaryWindow,
 };
-use bevy_egui::{egui, EguiContext, EguiContexts};
-use egui::{Align2, Color32, FontId, LayerId, RichText, Ui, UiBuilder, WidgetText};
-use egui_dock::{DockArea, Style, TabViewer};
-use purna_core::{ClassName, DataModel, InstanceId, PropKind, Value};
 
 use crate::{
     state::{Dock, LogLevel, RibbonTab, Scene, Tab, Tool, UiState},

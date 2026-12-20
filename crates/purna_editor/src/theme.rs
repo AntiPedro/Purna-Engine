@@ -1,6 +1,6 @@
 //! Purna visual identity: dark graphite surfaces with a single violet accent.
 
-use bevy_egui::egui::{self, Color32, CornerRadius, Stroke};
+use purna_engine::gui::egui::{self, Color32, CornerRadius, Stroke};
 
 /// The single vivid accent color of the Purna brand.
 pub const ACCENT: Color32 = Color32::from_rgb(0x7c, 0x5c, 0xff);
@@ -43,4 +43,5 @@ pub fn apply(ctx: &egui::Context) {
 }
 
 /// Viewport clear color as a Bevy color (matches [`BG`]).
-pub const BG_BEVY: bevy::prelude::Color = bevy::prelude::Color::srgb(0.078, 0.086, 0.102);
+pub const BG_BEVY: purna_engine::prelude::Color =
+    purna_engine::prelude::Color::srgb(0.078, 0.086, 0.102);

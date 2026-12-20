@@ -4,6 +4,15 @@
 
 pub mod world;
 
+/// Engine facade: upstream ECS/app crates under Purna names, so Purna code never names them directly.
+pub mod engine {
+    pub use bevy_app as app;
+    pub use bevy_ecs as ecs;
+    pub use bevy_math as math;
+    pub use bevy_reflect as reflect;
+    pub use bevy_transform as transform;
+}
+
 use std::collections::BTreeMap;
 
 use thiserror::Error;

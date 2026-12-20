@@ -4860,9 +4860,17 @@ name = "purna_editor"
 version = "0.1.0"
 dependencies = [
  "bevy",
- "bevy_egui",
  "egui_dock",
  "purna_core",
+ "purna_engine",
+]
+
+[[package]]
+name = "purna_engine"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy_egui",
 ]
 
 [[package]]

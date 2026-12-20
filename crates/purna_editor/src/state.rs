@@ -1,9 +1,9 @@
 //! Editor-wide UI state (resources).
 
-use bevy::prelude::*;
-use bevy_egui::egui;
 use egui_dock::{DockState, NodeIndex};
 use purna_core::{DataModel, InstanceId};
+use purna_engine::gui::egui;
+use purna_engine::prelude::*;
 
 /// Dockable editor panels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

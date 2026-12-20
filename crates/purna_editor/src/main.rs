@@ -6,14 +6,16 @@ mod ui;
 
 use std::f32::consts::FRAC_PI_2;
 
-use bevy::{
+use purna_engine::gui::{
+    EguiGlobalSettings, EguiPlugin, EguiPrimaryContextPass, PrimaryEguiContext,
+};
+use purna_engine::{
     camera::{visibility::RenderLayers, CameraOutputMode},
     camera_controller::free_camera::{FreeCamera, FreeCameraPlugin},
     diagnostic::FrameTimeDiagnosticsPlugin,
     prelude::*,
     render::render_resource::BlendState,
 };
-use bevy_egui::{EguiGlobalSettings, EguiPlugin, EguiPrimaryContextPass, PrimaryEguiContext};
 
 /// Distance between grid lines, in studs.
 const GRID_SPACING: f32 = 4.0;
