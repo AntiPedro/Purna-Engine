@@ -1,139 +1,101 @@
-  Downloaded simplecss v0.2.2
-  Downloaded siphasher v1.0.5
-  Downloaded siphasher v0.3.11
-  Downloaded svgtypes v0.13.0
-  Downloaded tempfile v3.27.0
-  Downloaded unicase v2.10.0
-  Downloaded usvg-tree v0.37.0
-  Downloaded usvg v0.37.0
-  Downloaded usvg-parser v0.37.0
-  Downloaded xmlwriter v0.1.0
-    Checking bitflags v2.13.2
-    Checking serde v1.0.230
-    Checking indexmap v2.15.0
-    Checking float-cmp v0.9.0
-    Checking strict-num v0.1.1
-    Checking rustix v1.1.6
-    Checking tiny-skia-path v0.11.4
-    Checking ahash v0.8.17
-    Checking rustix v0.38.44
-    Checking emath v0.31.1
-    Checking tiny-skia v0.11.4
-    Checking spirv v0.3.0+sdk-1.3.268.0
-    Checking gpu-alloc-types v0.3.1
-    Checking gpu-descriptor-types v0.2.0
-    Checking ron v0.12.3
-    Checking naga v24.0.0
-    Checking gpu-descriptor v0.3.2
-    Checking gpu-alloc v0.6.2
-    Checking ecolor v0.31.1
-    Checking wgpu-types v24.0.0
-    Checking kurbo v0.9.5
-    Checking wayland-backend v0.3.17
-    Checking polling v3.12.0
-    Checking calloop v0.13.0
-    Checking wayland-client v0.31.15
-    Checking wayland-csd-frame v0.3.0
-    Checking gethostname v1.1.0
-    Checking siphasher v0.3.11
-   Compiling siphasher v1.0.5
-   Compiling unicase v2.10.0
-   Compiling phf_shared v0.11.3
-    Checking epaint v0.31.1
-    Checking x11rb v0.13.2
-    Checking wayland-protocols v0.32.13
-    Checking wayland-cursor v0.31.14
-    Checking calloop-wayland-source v0.3.0
-    Checking parry3d v0.31.1
-    Checking svgtypes v0.13.0
-    Checking wgpu-hal v24.0.4
-    Checking rctree v0.5.0
-    Checking serde_json v1.0.157
-    Checking usvg-tree v0.37.0
-    Checking egui v0.31.1
-    Checking wgpu-core v24.0.5
-    Checking rapier3d v0.36.1
-    Checking wayland-protocols-wlr v0.3.12
-    Checking smithay-client-toolkit v0.19.2
-    Checking sctk-adwaita v0.10.1
-    Checking wayland-protocols-plasma v0.3.12
-   Compiling phf v0.11.3
-    Checking calloop v0.14.5
-    Checking purna_core v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_core)
-    Checking xkbcommon-dl v0.4.2
-    Checking png v0.18.1
-    Checking simplecss v0.2.2
-    Checking imagesize v0.12.0
-    Checking roxmltree v0.19.0
-    Checking data-url v0.3.2
-    Checking image v0.25.10
-    Checking usvg-parser v0.37.0
-    Checking winit v0.30.13
-    Checking calloop-wayland-source v0.4.2
-    Checking wgpu v24.0.5
-   Compiling mime_guess2 v2.3.1
-    Checking mlua-sys v0.10.0
-    Checking wayland-protocols-experimental v20250721.0.1
-    Checking wayland-protocols-misc v0.3.12
-    Checking gltf-json v1.4.1
-    Checking pico-args v0.5.0
-    Checking base64 v0.21.7
-    Checking xmlwriter v0.1.0
-    Checking mlua v0.11.6
-    Checking usvg v0.37.0
-    Checking smithay-client-toolkit v0.20.0
-    Checking purna_physics v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_physics)
-    Checking rgb v0.8.53
-   Compiling enum-map-derive v0.17.0
-    Checking gltf v1.4.1
-    Checking mime v0.3.18
-    Checking smithay-clipboard v0.7.3
-    Checking resvg v0.37.0
-    Checking arboard v3.7.0
-    Checking fastrand v2.5.0
-    Checking egui-winit v0.31.1
-    Checking tempfile v3.27.0
-    Checking egui-wgpu v0.31.1
-    Checking purna_script v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_script)
-    Checking egui_dock v0.16.0
-    Checking purna_render v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_render)
-error: using `chunks_exact` with a constant chunk size
-  --> crates/purna_render/src/lib.rs:62:10
-   |
-62 |         .chunks_exact(3)
-   |          ^^^^^^^^^^^^^^^ help: consider using `as_chunks` instead: `as_chunks::<3>().0.iter()`
-   |
-   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#chunks_exact_to_as_chunks
-   = note: `-D clippy::chunks-exact-to-as-chunks` implied by `-D warnings`
-   = help: to override `-D warnings` add `#[allow(clippy::chunks_exact_to_as_chunks)]`
+359 | ...                   egui::Stroke::new(1., Color32::LIGHT_RED),
+    |                                         ^^ help: explicitly specify the type as `f32`: `1_f32`
+    |
+    = warning: this was previously accepted by the compiler but is being phased out; it will become a hard error in a future release!
+    = note: for more information, see issue #154024 <https://github.com/rust-lang/rust/issues/154024>
 
-    Checking purna_gfx v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_gfx)
-error: could not compile `purna_render` (lib) due to 1 previous error
-warning: build failed, waiting for other jobs to finish...
-clippy exit=101
-   Compiling purna_core v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_core)
-   Compiling purna_physics v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_physics)
-   Compiling purna_script v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_script)
-    Finished `test` profile [optimized + debuginfo] target(s) in 9.00s
-     Running unittests src/lib.rs (target/debug/build/purna_core/82ad8013d34c133c/out/purna_core-82ad8013d34c133c)
+warning: falling back to `f32` as the trait bound `f32: From<f64>` is not satisfied
+   --> crates/purna_editor/src/panels.rs:225:43
+    |
+225 |                         egui::Stroke::new(1., Color32::LIGHT_GRAY),
+    |                                           ^^ help: explicitly specify the type as `f32`: `1_f32`
+    |
+    = warning: this was previously accepted by the compiler but is being phased out; it will become a hard error in a future release!
+    = note: for more information, see issue #154024 <https://github.com/rust-lang/rust/issues/154024>
+
+warning: falling back to `f32` as the trait bound `f32: From<f64>` is not satisfied
+  --> crates/purna_editor/src/theme.rs:22:48
+   |
+22 |         visuals.selection.stroke = Stroke::new(1.0, ACCENT);
+   |                                                ^^^ help: explicitly specify the type as `f32`: `1.0_f32`
+   |
+   = warning: this was previously accepted by the compiler but is being phased out; it will become a hard error in a future release!
+   = note: for more information, see issue #154024 <https://github.com/rust-lang/rust/issues/154024>
+
+warning: falling back to `f32` as the trait bound `f32: From<f64>` is not satisfied
+  --> crates/purna_editor/src/theme.rs:34:38
+   |
+34 |     v.selection.stroke = Stroke::new(1.0, ACCENT);
+   |                                      ^^^ help: explicitly specify the type as `f32`: `1.0_f32`
+   |
+   = warning: this was previously accepted by the compiler but is being phased out; it will become a hard error in a future release!
+   = note: for more information, see issue #154024 <https://github.com/rust-lang/rust/issues/154024>
+
+warning: falling back to `f32` as the trait bound `f32: From<f64>` is not satisfied
+   --> crates/purna_editor/src/viewport.rs:108:44
+    |
+108 |             let stroke = egui::Stroke::new(1.2, Color32::from_black_alpha(95));
+    |                                            ^^^ help: explicitly specify the type as `f32`: `1.2_f32`
+    |
+    = warning: this was previously accepted by the compiler but is being phased out; it will become a hard error in a future release!
+    = note: for more information, see issue #154024 <https://github.com/rust-lang/rust/issues/154024>
+
+warning: falling back to `f32` as the trait bound `f32: From<f64>` is not satisfied
+   --> crates/purna_editor/src/main.rs:220:39
+    |
+220 |                     egui::Stroke::new(1.2, theme::TEXT),
+    |                                       ^^^ help: explicitly specify the type as `f32`: `1.2_f32`
+    |
+    = warning: this was previously accepted by the compiler but is being phased out; it will become a hard error in a future release!
+    = note: for more information, see issue #154024 <https://github.com/rust-lang/rust/issues/154024>
+
+warning: `purna_editor` (bin "purna_editor" test) generated 7 warnings (run `cargo fix --bin "purna_editor" -p purna_editor --tests` to apply 7 suggestions)
+    Finished `test` profile [optimized + debuginfo] target(s) in 3m 32s
+     Running unittests src/lib.rs (target/debug/build/purna_core/51574e3bfbb04cb6/out/purna_core-51574e3bfbb04cb6)
 
 running 12 tests
 test patch_roundtrip ... ok
+test mesh_roundtrip ... ok
+test project::tests::roundtrip_preserves_edits_and_deleted_defaults ... ok
+test project::legacy_starter_migration_is_idempotent ... ok
 test tests::default_workspace_content ... ok
 test tests::destroy_removes_descendants_and_protects_services ... ok
 test tests::invalid_parents_leave_tree_intact ... ok
-test mesh_roundtrip ... ok
 test tests::properties_are_validated_against_schema ... ok
-test tests::reparent_rejects_cycles ... ok
 test tests::services_exist_in_order ... ok
+test tests::reparent_rejects_cycles ... ok
 test tests::session_copy_is_independent ... ok
 test tests::tags_are_unique_and_removed_with_descendants ... ok
-test project::legacy_starter_migration_is_idempotent ... ok
-test project::tests::roundtrip_preserves_edits_and_deleted_defaults ... ok
 
 test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-     Running unittests src/lib.rs (target/debug/build/purna_physics/ad993fa80f6ff9d8/out/purna_physics-ad993fa80f6ff9d8)
+     Running unittests src/main.rs (target/debug/build/purna_editor/da4ba3c8feff0f6c/out/purna_editor-da4ba3c8feff0f6c)
+
+running 14 tests
+test code::nested_brackets_and_folding ... ok
+test panels::tests::child_names_are_scoped ... ok
+test panels::tests::insert_filters_and_orders ... ok
+test panels::tests::opens_existing_avatar_once ... ok
+test panels::tests::warn_dedup_preserves_context ... ok
+test session::tests::dirty_scene_defers_open_and_exit ... ok
+test ribbon::tests::group_duplicate_and_lock_preserve_model ... ok
+test session::tests::persisted_layout_omits_transient_documents ... ok
+test tests::initial_dock_has_all_panels ... ok
+test tests::inserted_parts_are_unique_and_selected ... ok
+test tests::nested_folders_survive_project_roundtrip ... ok
+test session::tests::saved_layout_replaces_previous_file ... ok
+test panels::interactions::insert_by_keyboard_then_rename ... ok
+test panels::interactions::script_input_persists_and_reports_once ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running unittests src/lib.rs (target/debug/build/purna_gfx/c8c51140793ebc45/out/purna_gfx-c8c51140793ebc45)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/purna_physics/aaf41817f417f25c/out/purna_physics-aaf41817f417f25c)
 
 running 15 tests
 test tests::anchored_mesh_obeys_triangle_boundary ... ok
@@ -142,27 +104,47 @@ test tests::crouch_keeps_feet_and_checks_headroom ... ok
 test tests::climbs_tagged_sensor ... ok
 test tests::elastic_collision_exchanges_momentum ... ok
 test tests::floor_friction ... ok
-test tests::lands_and_jumps ... ok
 test tests::ray_and_region ... ok
+test tests::lands_and_jumps ... ok
+test tests::ramp_supports_character ... ok
 test tests::falling_stack ... ok
 test tests::sensor_edges ... ok
 test tests::rotation_and_replay ... ok
-test tests::ramp_supports_character ... ok
 test tests::suspension_and_drive ... ok
-test tests::weld_and_release ... ok
 test tests::rests_then_wakes_on_velocity_write ... ok
+test tests::weld_and_release ... ok
 
 test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
 
-     Running unittests src/lib.rs (target/debug/build/purna_script/6bee05b55894f4be/out/purna_script-6bee05b55894f4be)
+     Running unittests src/lib.rs (target/debug/build/purna_render/ff6bbb0f00d34b92/out/purna_render-ff6bbb0f00d34b92)
+
+running 4 tests
+test mesh_counts ... ok
+test import::quad ... ok
+test import::gltf_scene_instances ... ok
+test import::binary_triangle ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/purna_renderer/a90f172216d66b13/out/purna_renderer-a90f172216d66b13)
+
+running 4 tests
+test tests::orbit ... ok
+test tests::extraction_tracks_nested_parts ... ok
+test tests::frustum ... ok
+test mesh::primitives ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/purna_script/1d6ee94191158040/out/purna_script-1d6ee94191158040)
 
 running 19 tests
 test cframe::transforms_round_trip ... ok
-test contact_connections ... ok
-test broken_avatar_has_no_fallback ... ok
 test clone_parent_destroy_and_wait ... ok
-test creates_and_respects_locks ... ok
+test broken_avatar_has_no_fallback ... ok
+test contact_connections ... ok
 test diagnostic_line ... ok
+test creates_and_respects_locks ... ok
 test client_and_server_only_count_live_entry_points ... ok
 test failed_build_rolls_back_partial_objects ... ok
 test humanoid_death_and_respawn ... ok
@@ -171,13 +153,13 @@ test players_follow_the_session_character ... ok
 test services_advance_on_simulation_time ... ok
 test examples_respond_to_player ... ok
 test syntax_check ... ok
-test starter_round_trip_and_controls ... ok
 test tests::typed_luau_and_update ... ok
+test starter_round_trip_and_controls ... ok
 test workspace_queries_observe_script_writes ... ok
 test luau_drives_rapier_and_animation ... ok
 test tests::interrupts_loop ... ok
 
-test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
 
    Doc-tests purna_core
 
@@ -185,7 +167,25 @@ running 0 tests
 
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
+   Doc-tests purna_gfx
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
    Doc-tests purna_physics
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests purna_render
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests purna_renderer
 
 running 0 tests
 
