@@ -62,6 +62,7 @@ impl DataModel {
             }
             self.node_mut(target)?.children.push(id);
             self.touch(id, true);
+            self.live += 1;
             self.nodes.push(Some(copy));
         }
         Ok(root)

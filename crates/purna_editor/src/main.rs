@@ -375,8 +375,21 @@ impl Client for Studio {
         ctx.set_request_repaint_callback(move |_| window.request_redraw());
         let mut renderer = egui_wgpu::Renderer::new(&g.device, g.format(), None, 1, false);
         let viewport = viewport::Viewport::new(&g.device, &mut renderer);
+        let trace = trace::Trace::from_args()?;
+        let model = match &trace.scene {
+            Some(path) => DataModel::from_purna(&std::fs::read_to_string(path)?)?,
+            None => DataModel::new(),
+        };
+        let mut editor = Editor {
+            viewport,
+            model,
+            ..Default::default()
+        };
+        if let Some(path) = &trace.scene {
+            editor.session.file = path.clone();
+        }
         Ok(Self {
-            trace: trace::Trace::from_args()?,
+            trace,
             input: egui_winit::State::new(
                 ctx,
                 egui::ViewportId::ROOT,
@@ -386,11 +399,7 @@ impl Client for Studio {
                 None,
             ),
             renderer,
-            editor: Editor {
-                viewport,
-                model: DataModel::new(),
-                ..Default::default()
-            },
+            editor,
             dock: session::restore(),
         })
     }

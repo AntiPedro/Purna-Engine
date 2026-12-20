@@ -338,6 +338,48 @@ fn clone_parent_destroy_and_wait() {
 }
 
 #[test]
+fn clone_limit_follows_subtree_not_whole_model() {
+    let mut d = DataModel::new();
+    let ws = d.service(C::Workspace);
+    // Well past the old whole-model clone limit of 5,000, still far below the script cap.
+    for _ in 0..6000 {
+        d.create(C::Part, ws).unwrap();
+    }
+    let mut vm = Runtime::new().unwrap();
+    let logs = vm.run(
+        &mut d,
+        None,
+        r#"
+ local f=Instance.new('Folder',workspace)
+ Instance.new('Part',f)
+ local c=f:Clone()
+ assert(#c:GetChildren()==1)"#,
+    );
+    assert!(logs.is_empty(), "{logs:?}");
+}
+
+#[test]
+fn script_instance_cap_blocks_new_and_clone() {
+    let mut d = DataModel::new();
+    let ws = d.service(C::Workspace);
+    let folder = d.create(C::Folder, ws).unwrap();
+    while d.len() < purna_core::MAX_SCRIPT_INSTANCES {
+        d.create(C::Part, ws).unwrap();
+    }
+    let mut vm = Runtime::new().unwrap();
+    let logs = vm.run(
+        &mut d,
+        None,
+        r#"
+ assert(not pcall(function() Instance.new('Part',workspace) end))
+ local f=workspace:FindFirstChild('Folder')
+ assert(not pcall(function() return f:Clone() end))"#,
+    );
+    assert!(logs.is_empty(), "{logs:?}");
+    assert_eq!(d.subtree_len(folder), 1);
+}
+
+#[test]
 fn diagnostic_line() {
     assert_eq!(syntax_error("Broken", "local a=2\nlocal = 1").unwrap().0, 2);
     assert!(syntax_error("Ok", "return 2").is_none());
