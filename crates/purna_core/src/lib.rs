@@ -61,6 +61,12 @@ mod classes;
 pub use classes::{ClassName, PropDef, PropKind, Value, MATERIALS};
 mod clipboard;
 pub use clipboard::Subtree;
+
+/// Most live instances a running script may bring the model up to, by `Instance.new` or `Clone`.
+/// A runaway script must not be able to exhaust memory. Scenes loaded from disk may exceed it;
+/// they just cannot grow further from script. The previous limits were 10,000 for `Instance.new` and
+/// 5,000 (whole model, not the cloned subtree) for `Clone`.
+pub const MAX_SCRIPT_INSTANCES: usize = 20_000;
 #[derive(Clone, Debug, PartialEq)]
 struct Node {
     mesh: Option<Geometry>,
@@ -77,6 +83,9 @@ struct Node {
 #[derive(Clone, Debug)]
 pub struct DataModel {
     nodes: Vec<Option<Node>>,
+    /// Number of `Some` slots in `nodes`, kept in step with every insert, removal and patch swap
+    /// so that `len()` is O(1) instead of a scan of the whole arena.
+    live: usize,
     revision: u64,
     tree_revision: u64,
     changes: std::collections::VecDeque<(u64, InstanceId)>,
@@ -95,6 +104,7 @@ impl DataModel {
     pub fn new() -> Self {
         let mut m = DataModel {
             nodes: Vec::new(),
+            live: 0,
             revision: 0,
             tree_revision: 0,
             versions: Vec::new(),
@@ -201,6 +211,7 @@ impl DataModel {
         if let Some(p) = parent {
             self.touch(p, true);
         }
+        self.live += 1;
         self.nodes.push(Some(Node {
             mesh: None,
             class,
@@ -299,6 +310,7 @@ impl DataModel {
             }
             node.parent = parent;
             self.touch(next, true);
+            self.live += 1;
             self.nodes.push(Some(node));
         }
         Ok(root)
@@ -316,6 +328,7 @@ impl DataModel {
         while let Some(cur) = stack.pop() {
             self.touch(cur, true);
             if let Some(n) = self.nodes.get_mut(cur.0).and_then(Option::take) {
+                self.live -= 1;
                 stack.extend(n.children);
             }
         }
@@ -450,9 +463,22 @@ impl DataModel {
         Ok(())
     }
 
-    /// Number of live instances (including the root).
+    /// Number of live instances (including the root). O(1).
     pub fn len(&self) -> usize {
-        self.nodes.iter().flatten().count()
+        self.live
+    }
+
+    /// Number of instances in the subtree rooted at `id`, including `id` itself; 0 if `id` is gone.
+    pub fn subtree_len(&self, id: InstanceId) -> usize {
+        let mut count = 0;
+        let mut stack = vec![id];
+        while let Some(cur) = stack.pop() {
+            if let Some(Some(n)) = self.nodes.get(cur.0) {
+                count += 1;
+                stack.extend_from_slice(&n.children);
+            }
+        }
+        count
     }
 
     /// Always false: the root and services always exist.
@@ -610,6 +636,8 @@ impl Patch {
             }
             d.touch(InstanceId(*i), true);
             std::mem::swap(old, &mut d.nodes[*i]);
+            // `old` now holds the slot's previous content, `d.nodes[*i]` the restored one.
+            d.live = d.live + usize::from(d.nodes[*i].is_some()) - usize::from(old.is_some());
         }
     }
 }
@@ -676,6 +704,43 @@ fn mesh_roundtrip() {
     d.set_geometry(id, vec![[0.; 3]; 3].into()).unwrap();
     let s = d.to_purna().unwrap();
     assert_eq!(DataModel::from_purna(&s).unwrap().to_purna().unwrap(), s);
+}
+
+#[test]
+fn live_count_matches_arena_scan() -> Result<(), CoreError> {
+    fn scan(d: &DataModel) -> usize {
+        d.nodes.iter().flatten().count()
+    }
+    let mut d = DataModel::new();
+    assert_eq!(d.len(), scan(&d));
+    let ws = d.service(ClassName::Workspace);
+    let folder = d.create(ClassName::Folder, ws)?;
+    for _ in 0..5 {
+        d.create(ClassName::Part, folder)?;
+    }
+    assert_eq!(d.len(), scan(&d));
+    assert_eq!(d.subtree_len(folder), 6);
+    let copy = d.clone_tree(folder)?;
+    assert_eq!(d.subtree_len(copy), 6);
+    assert_eq!(d.len(), scan(&d));
+    let snapshot = d.copy_subtree(folder)?;
+    d.paste_subtree(ws, &snapshot)?;
+    assert_eq!(d.len(), scan(&d));
+    d.begin_edit();
+    d.destroy(folder)?;
+    let mut patch = d.end_edit();
+    assert_eq!(d.subtree_len(folder), 0);
+    assert_eq!(d.len(), scan(&d));
+    patch.apply(&mut d);
+    assert_eq!(d.len(), scan(&d));
+    assert_eq!(d.subtree_len(folder), 6);
+    patch.apply(&mut d);
+    assert_eq!(d.len(), scan(&d));
+    let reloaded = DataModel::from_purna(&d.to_purna().unwrap()).unwrap();
+    assert_eq!(reloaded.len(), scan(&reloaded));
+    // `clone_tree` yields a detached copy, which is not reachable from the root and is not saved.
+    assert_eq!(reloaded.len(), d.len() - d.subtree_len(copy));
+    Ok(())
 }
 
 #[test]
