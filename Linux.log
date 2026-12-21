@@ -1,19 +1,14 @@
-test patch_roundtrip ... ok
-test revision_overflow_and_coalescing ... ok
-test project::tests::roundtrip_preserves_edits_and_deleted_defaults ... ok
-test tests::default_workspace_content ... ok
-test tests::destroy_removes_descendants_and_protects_services ... ok
-test project::legacy_starter_migration_is_idempotent ... ok
 test tests::invalid_parents_leave_tree_intact ... ok
 test tests::properties_are_validated_against_schema ... ok
 test tests::reparent_rejects_cycles ... ok
 test tests::services_exist_in_order ... ok
+test project::tests::roundtrip_preserves_edits_and_deleted_defaults ... ok
 test tests::session_copy_is_independent ... ok
 test tests::tags_are_unique_and_removed_with_descendants ... ok
 test templates::workspace_counts ... ok
 test schema::reflection ... ok
 
-test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
 
      Running unittests src/main.rs (target/debug/build/purna_editor/84b59662321c508a/out/purna_editor-84b59662321c508a)
 
@@ -22,22 +17,22 @@ test code::nested_brackets_and_folding ... ok
 test assistant::tools::tests::guarded_paths ... ok
 test interaction::history_restores_saved_revision ... ok
 test panels::tests::child_names_are_scoped ... ok
-test panels::interactions::script_input_persists_without_output_spam ... ok
-test panels::tests::opens_existing_avatar_once ... ok
-test panels::tests::warn_dedup_preserves_context ... ok
-test ribbon::tests::group_duplicate_and_lock_preserve_model ... ok
-test session::tests::dirty_scene_defers_open_and_exit ... ok
-test session::tests::persisted_layout_omits_transient_documents ... ok
-test session::tests::saved_layout_replaces_previous_file ... ok
-test tests::initial_dock_has_all_panels ... ok
-test tests::inserted_parts_are_unique_and_selected ... ok
-test tests::nested_folders_survive_project_roundtrip ... ok
-test trace::idle_is_not_render_time ... ok
 test assistant::tools::tests::one_patch ... ok
 test panels::tests::insert_filters_and_orders ... ok
+test panels::tests::warn_dedup_preserves_context ... ok
+test panels::tests::opens_existing_avatar_once ... ok
+test ribbon::tests::group_duplicate_and_lock_preserve_model ... ok
+test panels::interactions::script_input_persists_without_output_spam ... ok
+test session::tests::dirty_scene_defers_open_and_exit ... ok
+test tests::initial_dock_has_all_panels ... ok
+test tests::inserted_parts_are_unique_and_selected ... ok
+test session::tests::persisted_layout_omits_transient_documents ... ok
+test trace::idle_is_not_render_time ... ok
+test tests::nested_folders_survive_project_roundtrip ... ok
+test session::tests::saved_layout_replaces_previous_file ... ok
 test panels::interactions::insert_by_keyboard_then_rename ... ok
 
-test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
 
      Running unittests src/lib.rs (target/debug/build/purna_gfx/7f6fb5428f13c951/out/purna_gfx-7f6fb5428f13c951)
 
@@ -47,42 +42,43 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 
      Running unittests src/lib.rs (target/debug/build/purna_physics/609b1642d64323f7/out/purna_physics-609b1642d64323f7)
 
-running 24 tests
+running 25 tests
 test bindings::declarative_physics_tracks_edits_and_removal ... ok
-test bindings::motor_advances_and_detaches ... ok
 test bindings::birth_cell_limit ... ok
+test bindings::motor_advances_and_detaches ... ok
 test bindings::welded_massless_parts_require_a_massful_root ... ok
-test tests::anchored_mesh_obeys_triangle_boundary ... ok
 test tests::added_joint_axes ... ok
+test tests::anchored_mesh_obeys_triangle_boundary ... ok
 test policy::group_and_query_filter ... ok
-test tests::crouch_keeps_feet_and_checks_headroom ... ok
 test tests::climbs_tagged_sensor ... ok
+test tests::crouch_keeps_feet_and_checks_headroom ... ok
 test tests::elastic_collision_exchanges_momentum ... ok
-test tests::floor_friction ... ok
+test tests::fixed_rate_and_overload_budget ... ok
 test tests::falling_stack ... ok
+test tests::floor_friction ... ok
 test tests::interpolation_does_not_mutate_model ... ok
-test tests::high_drop_then_remove ... ok
 test tests::lands_and_jumps ... ok
+test tests::high_drop_then_remove ... ok
 test tests::ray_and_region ... ok
 test tests::ramp_supports_character ... ok
-test tests::rotation_and_replay ... ok
 test tests::rests_then_wakes_on_velocity_write ... ok
 test tests::sensor_edges ... ok
+test tests::rotation_and_replay ... ok
 test tests::suspension_and_drive ... ok
 test tests::weld_and_release ... ok
 test tests::distributed_dynamic_stress ... ok
 test bindings::admission_stops_at_six_thousand ... ok
 
-test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
 
      Running unittests src/lib.rs (target/debug/build/purna_render/f983dfe965fe7bf6/out/purna_render-f983dfe965fe7bf6)
 
 running 7 tests
 test animation::step_linear_and_cubic ... ok
 test clips::skin_clip ... ok
+test import::binary_triangle ... ok
 test animation::joint_motion_inherits_parent_and_loops ... ok
 test import::quad ... ok
-test import::binary_triangle ... ok
 test import::gltf_scene_instances ... ok
 test mesh_counts ... ok
 
@@ -97,8 +93,8 @@ test mesh::primitives ... ok
 test spatial::refits_after_motion ... ok
 test tests::extraction_tracks_nested_parts ... ok
 test gpu::packed_primitives_preserve_order ... ok
-test tests::frustum ... ok
 test tests::orbit ... ok
+test tests::frustum ... ok
 test materials::preserves_layer_boundaries ... ok
 test tests::appended_parts_match_extraction ... ok
 
@@ -107,17 +103,17 @@ test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fin
      Running unittests src/lib.rs (target/debug/build/purna_runtime/ab915a8c18aff874/out/purna_runtime-ab915a8c18aff874)
 
 running 3 tests
-test simulation_pause_and_restore ... ok
 test luau_controls_motion_camera_and_jump ... ok
+test simulation_pause_and_restore ... ok
 test six_templates_boot_with_real_character ... ok
 
-test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
 
      Running unittests src/lib.rs (target/debug/build/purna_script/0e237f9fb82a7d11/out/purna_script-0e237f9fb82a7d11)
 
-running 30 tests
-test error_text::tests::prefix_and_traceback_are_removed ... ok
+running 34 tests
 test error_text::tests::callback_errors_show_their_cause ... ok
+test error_text::tests::prefix_and_traceback_are_removed ... ok
 test number_format::tests::f32_noise_is_hidden ... ok
 test number_format::tests::matches_c_printf_g ... ok
 test diagnostics::syntax_only_never_executes_runtime_errors ... ok
@@ -130,15 +126,19 @@ test tests::client_and_server_only_count_live_entry_points ... ok
 test tests::creates_and_respects_locks ... ok
 test tests::clone_limit_follows_subtree_not_whole_model ... ok
 test tests::failed_build_rolls_back_partial_objects ... ok
-test tests::humanoid_death_and_respawn ... ok
 test tests::lookup_input_and_tween_controls ... ok
+test tests::impulses_and_hierarchy ... ok
+test tests::humanoid_death_and_respawn ... ok
 test tests::module_cache_and_cycles ... ok
 test tests::players_follow_the_session_character ... ok
 test tests::examples_respond_to_player ... ok
 test tests::property_signals_are_deferred_and_once ... ok
+test tests::metadata_and_vm_context ... ok
 test tests::reflected_base_and_invalid_member ... ok
 test tests::services_advance_on_simulation_time ... ok
 test tests::session::typed_luau_and_update ... ok
+test tests::shape_queries_and_part_data ... ok
+test tests::simulation_signal_order ... ok
 test tests::luau_drives_rapier_and_animation ... ok
 test tests::supported_constructors_and_material_ids ... ok
 test tests::syntax_check ... ok
@@ -147,7 +147,7 @@ test tests::workspace_queries_observe_script_writes ... ok
 test tests::session::interrupts_loop ... ok
 test tests::script_instance_cap_blocks_new_and_clone ... ok
 
-test result: ok. 30 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+test result: ok. 34 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
 
    Doc-tests purna_ai
 
