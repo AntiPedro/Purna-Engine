@@ -1,0 +1,579 @@
+use super::*;
+use egui::FontId;
+pub(super) struct Bar {
+    tab: &'static str,
+    pub tool: &'static str,
+    pub mode: &'static str,
+    pub space: &'static str,
+    pub snap: [bool; 2],
+    pub steps: [f32; 2],
+    pub grid: bool,
+    pub command: bool,
+    pub focus: bool,
+}
+impl Default for Bar {
+    fn default() -> Self {
+        Self {
+            tab: "Home",
+            tool: "Select",
+            mode: "Test",
+            space: "Local",
+            snap: [false; 2],
+            steps: [1., 45.],
+            grid: true,
+            command: true,
+            focus: false,
+        }
+    }
+}
+fn toggle(d: &mut DockState<Panel>, p: Panel) {
+    if let Some(pos) = d.find_tab(&p) {
+        d.remove_tab(pos);
+    } else {
+        d.push_to_focused_leaf(p)
+    }
+}
+fn choose(ui: &mut Ui, id: &str, x: &mut &'static str, all: &[&'static str]) {
+    egui::ComboBox::from_id_salt(id)
+        .width(75.)
+        .selected_text(*x)
+        .show_ui(ui, |ui| {
+            for &v in all {
+                ui.selectable_value(x, v, v);
+            }
+        });
+}
+fn ribbon_button(ui: &mut Ui, label: &str, selected: bool) -> bool {
+    let caption = ui.painter().layout_no_wrap(
+        tr(label).to_owned(),
+        FontId::proportional(11.),
+        ui.visuals().text_color(),
+    );
+    let width = (caption.size().x + 10.).max(38.);
+    let (rect, r) = ui.allocate_exact_size(egui::vec2(width, 44.), egui::Sense::click());
+    if selected || r.hovered() {
+        ui.painter().rect_filled(
+            egui::Rect::from_center_size(rect.center() - egui::vec2(0., 8.), egui::vec2(31., 28.)),
+            4.,
+            if selected {
+                ui.visuals().selection.bg_fill
+            } else {
+                ui.visuals().widgets.hovered.weak_bg_fill
+            },
+        );
+    }
+    icon(ui, label, 19.).paint_at(
+        ui,
+        egui::Rect::from_center_size(rect.center() - egui::vec2(0., 8.), egui::Vec2::splat(19.)),
+    );
+    let origin = rect.center() + egui::vec2(0., 12.) - caption.size() * 0.5;
+    ui.painter()
+        .galley(origin, caption, ui.visuals().text_color());
+    r.clicked()
+}
+impl Editor {
+    pub(super) fn model_action(&mut self, label: &str) -> Result<()> {
+        let id = self.selection.ok_or("Select an instance")?;
+        let parent = self.model.parent(id).ok_or("Missing parent")?;
+        if self.model.class(id).is_none_or(C::is_service) {
+            return Err("Services are protected".into());
+        }
+        let mut m = self.model.clone();
+        let mut next = Some(id);
+        match label {
+            "Lock" | "Anchor" => {
+                let key = if label == "Lock" {
+                    "Locked"
+                } else {
+                    "Anchored"
+                };
+                let Some(Value::Bool(old)) = m.property(id, key) else {
+                    return Err("Unsupported property".into());
+                };
+                m.set_property(id, key, Value::Bool(!old))?;
+            }
+            _ if m.protected_tree(id) => return Err("Locked or protected".into()),
+            "Duplicate" | "Paste" => {
+                let new = m.clone_tree(id)?;
+                let base = m
+                    .name(id)
+                    .ok_or("No name")?
+                    .trim_end_matches(|c: char| c.is_ascii_digit())
+                    .to_string();
+                let mut n = 2;
+                while m.child(parent, &format!("{base}{n}")).is_some() {
+                    n += 1
+                }
+                m.set_name(new, &format!("{base}{n}"))?;
+                m.reparent(new, parent)?;
+                self.viewport
+                    .camera
+                    .place(&mut m, new, (label == "Duplicate").then_some(id))?;
+                self.show_new(new, parent);
+                next = Some(new)
+            }
+            "Group" => {
+                let group = m.create(C::Model, parent)?;
+                m.reparent(id, group)?;
+                next = Some(group)
+            }
+            "Ungroup" if m.class(id) == Some(C::Model) => {
+                next = None;
+                for child in m.children(id).to_vec() {
+                    m.reparent(child, parent)?;
+                    next = Some(child)
+                }
+                m.destroy(id)?;
+            }
+            "Delete" => {
+                m.destroy(id)?;
+                next = None
+            }
+            _ => return Err("Select a model".into()),
+        }
+        self.model = m;
+        self.selection = next;
+        self.session.dirty = true;
+        Ok(())
+    }
+    fn ribbon(&mut self, ui: &mut Ui, d: &mut DockState<Panel>) {
+        ui.spacing_mut().item_spacing.x = 3.;
+        let tab = self.bar.tab;
+        if tab == "Home" {
+            for tool in ["Select", "Move", "Scale", "Rotate", "Transform"] {
+                if ribbon_button(ui, tool, self.bar.tool == tool) {
+                    self.bar.tool = tool
+                }
+            }
+            ui.separator();
+            choose(ui, "space", &mut self.bar.space, &["Local", "World"]);
+            ui.vertical(|ui| {
+                for (i, suffix) in [" studs", "°"].iter().enumerate() {
+                    ui.horizontal(|ui| {
+                        ui.checkbox(&mut self.bar.snap[i], "");
+                        ui.add(icon(ui, if i == 0 { "Move" } else { "Rotate" }, 13.));
+                        ui.add(
+                            egui::DragValue::new(&mut self.bar.steps[i])
+                                .range(0.01..=1000.)
+                                .speed(0.1)
+                                .fixed_decimals(1)
+                                .suffix(*suffix),
+                        );
+                    });
+                }
+            });
+            ui.separator();
+        }
+        if matches!(tab, "Home" | "Model") {
+            if ribbon_button(ui, "Part", false) {
+                let r = self.insert(C::Part);
+                self.result(r)
+            }
+            ui.menu_button(egui::RichText::new("▾").monospace(), |ui| {
+                for (shape, index) in [
+                    ("Block", 0),
+                    ("Sphere", 1),
+                    ("Wedge", 3),
+                    ("Cylinder", 2),
+                    ("Corner", 4),
+                ] {
+                    if ui.button(shape).clicked() {
+                        let r = self.insert(C::Part).and_then(|()| {
+                            self.model.set_property(
+                                self.selection.ok_or("No part")?,
+                                "Shape",
+                                Value::Enum(index),
+                            )?;
+                            if matches!(index, 1 | 2) {
+                                let id = self.selection.ok_or("No part")?;
+                                self.model
+                                    .set_property(id, "Size", Value::Vector3([2.; 3]))?;
+                                self.viewport.camera.place(&mut self.model, id, None)?;
+                            }
+                            Ok(())
+                        });
+                        self.result(r);
+                        ui.close_menu()
+                    }
+                }
+            });
+        }
+        let classes: &[C] = match tab {
+            "Model" => &[C::Model, C::Folder],
+            "Home" => &[C::ScreenGui, C::Script],
+            "UI" => &[
+                C::ScreenGui,
+                C::Frame,
+                C::TextLabel,
+                C::TextButton,
+                C::ImageLabel,
+            ],
+            "Script" => &[C::Script, C::LocalScript, C::ModuleScript],
+            _ => &[],
+        };
+        for &c in classes {
+            if ribbon_button(
+                ui,
+                if c == C::ScreenGui && tab == "Home" {
+                    "GUI"
+                } else {
+                    c.name()
+                },
+                false,
+            ) {
+                let r = self.insert(c);
+                self.result(r)
+            }
+        }
+        if tab == "Avatar" {
+            ui.menu_button("Rig settings", |ui| {
+                let id = self.model.service(C::StarterPlayer);
+                for key in ["WalkSpeed", "JumpPower"] {
+                    if let Some(Value::Number(mut n)) = self.model.property(id, key).cloned() {
+                        if ui
+                            .add(
+                                egui::DragValue::new(&mut n)
+                                    .prefix(format!("{key}  "))
+                                    .range(0.0..=500.),
+                            )
+                            .changed()
+                        {
+                            match self.model.set_property(id, key, Value::Number(n)) {
+                                Ok(()) => self.session.dirty = true,
+                                Err(e) => self.panes.error(e.to_string()),
+                            }
+                        }
+                    }
+                }
+            });
+            for label in ["Avatar", "Movement", "Animate"] {
+                if ribbon_button(ui, label, false) {
+                    self.open_starter(label)
+                }
+            }
+        }
+        if matches!(tab, "Home" | "Model") {
+            ui.separator();
+            for name in ["Group", "Ungroup", "Duplicate", "Lock", "Anchor"] {
+                let key = match name {
+                    "Lock" => "Locked",
+                    "Anchor" => "Anchored",
+                    _ if tab == "Home" => continue,
+                    _ => "",
+                };
+                let value = self.selection.and_then(|id| self.model.property(id, key));
+                let enabled = if key.is_empty() {
+                    self.selection.is_some()
+                } else {
+                    value.is_some()
+                };
+                if ui
+                    .add_enabled_ui(enabled, |ui| {
+                        ribbon_button(ui, name, value == Some(&Value::Bool(true)))
+                    })
+                    .inner
+                {
+                    let r = self.model_action(name);
+                    self.result(r)
+                }
+            }
+            ui.separator();
+        }
+        for p in [
+            Panel::Explorer,
+            Panel::Properties,
+            Panel::Assets,
+            Panel::Assistant,
+            Panel::Output,
+        ] {
+            if ((tab == "Home" && p != Panel::Output) || (tab == "Script" && p == Panel::Output))
+                && ribbon_button(ui, p.title(), d.find_tab(&p).is_some())
+            {
+                toggle(d, p)
+            }
+        }
+        if tab == "Script" && ribbon_button(ui, "Command Bar", self.bar.command) {
+            self.bar.command = !self.bar.command;
+            if self.bar.command && d.find_tab(&Panel::Output).is_none() {
+                toggle(d, Panel::Output)
+            }
+        }
+    }
+    pub(super) fn menu(&mut self, ctx: &egui::Context, d: &mut DockState<Panel>) {
+        let mut save = ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::S));
+        if ctx.input_mut(|i| {
+            i.consume_key(egui::Modifiers::CTRL | egui::Modifiers::SHIFT, egui::Key::P)
+        }) {
+            self.bar.focus = true;
+            if d.find_tab(&Panel::Properties).is_none() {
+                toggle(d, Panel::Properties)
+            }
+            if let Some(pos) = d.find_tab(&Panel::Properties) {
+                d.set_active_tab(pos)
+            }
+        }
+        egui::TopBottomPanel::top("menu").show(ctx, |ui| {
+            egui::menu::bar(ui, |ui| {
+                ui.add(icon(ui, "Purna", 18.));
+                ui.menu_button(tr("File"), |ui| {
+                    ui.menu_button(tr("New"), |ui| {
+                        for (i, (name, _)) in purna_core::templates::ALL.iter().enumerate() {
+                            if ui.button(tr(name)).clicked() {
+                                let r = self.request(Pending::Template(i));
+                                self.result(r);
+                                ui.close_menu();
+                            }
+                        }
+                    });
+                    for (name, save_as) in [("Open…", false), ("Save As…", true)] {
+                        if ui.button(tr(name)).clicked() {
+                            self.session.target = self.filename().to_string();
+                            self.session.choose = Some(save_as);
+                            ui.close_menu();
+                        }
+                    }
+                    if ui.button(tr("Save   Ctrl+S")).clicked() {
+                        save = true;
+                        ui.close_menu();
+                    }
+                    ui.menu_button(tr("Examples"), |ui| {
+                        for (i, name) in purna_core::games::NAMES.iter().enumerate() {
+                            if ui.button(*name).clicked() {
+                                let r = self.request(Pending::Example(i));
+                                self.result(r);
+                                ui.close_menu();
+                            }
+                        }
+                    });
+                    if ui.button(tr("Exit")).clicked() {
+                        let r = self.request(Pending::Close);
+                        self.result(r);
+                        ui.close_menu()
+                    }
+                });
+                for menu in ["Edit", "View", "Model", "Test", "Window"] {
+                    ui.menu_button(tr(menu), |ui| match menu {
+                        "View" => { i18n::menu(ui);
+                            ui.checkbox(&mut self.bar.grid, tr("Grid"));
+                            ui.checkbox(&mut self.bar.command, tr("Command Bar"));
+                            ui.checkbox(&mut self.viewport.stats, "FPS / GPU");
+if ui.button(tr("Run Benchmark")).clicked(){match std::env::current_exe().and_then(|path| std::process::Command::new(path).arg("--bench").spawn()){Ok(_)=>self.panes.info("Benchmark launched in separate process • bench-result.txt / JSON"), Err(e)=>self.panes.error(e.to_string())} ui.close_menu();}
+                            ui.checkbox(&mut self.viewport.x4, "MSAA 4×");
+                            ui.checkbox(&mut self.viewport.bloom, "Bloom");
+                            ui.checkbox(&mut self.viewport.grade, "Color grading");
+                            ui.checkbox(&mut self.viewport.no_shadows, tr("Disable shadows"));
+                        }
+                        "Window" => {
+                            for p in [
+                                Panel::Explorer,
+                                Panel::Properties,
+                                Panel::Output,
+                                Panel::Assets,
+            Panel::Assistant,
+                            ] {
+                                if ui
+                                    .selectable_label(d.find_tab(&p).is_some(), tr(p.title()))
+                                    .clicked()
+                                {
+                                    toggle(d, p);
+                                    ui.close_menu()
+                                }
+                            }
+                            if ui.button(tr("Reset layout")).clicked() {
+                                *d = layout();
+                                ui.close_menu()
+                            }
+                        }
+                        "Test" => {
+                            for mode in ["Test", "Run", "Play Here"] {
+                                if ui
+                                    .add_enabled(self.play.is_none(), egui::Button::new(tr(mode)))
+                                    .clicked()
+                                {
+                                    self.bar.mode = mode;
+                                    let result = self.control("Play");
+                                    self.result(result);
+                                    ui.close_menu();
+                                }
+                            }
+                        }
+                        _ => {
+                            for action in if menu == "Model" {
+                                ["Group", "Ungroup"]
+                            } else {
+                                ["Duplicate", "Delete"]
+                            } {
+                                if ui
+                                    .add_enabled(
+                                        self.selection.is_some(),
+                                        egui::Button::new(tr(action)),
+                                    )
+                                    .clicked()
+                                {
+                                    let r = self.model_action(action);
+                                    self.result(r);
+                                    ui.close_menu()
+                                }
+                            }
+                        }
+                    });
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.weak(self.filename());
+                });
+            });
+            ui.horizontal(|ui| {
+                choose(
+                    ui,
+                    "play",
+                    &mut self.bar.mode,
+                    &["Test", "Run", "Play Here"],
+                );
+                for label in ["Play", "Pause", "Stop"] {
+                    if ui
+                        .add_enabled(
+                            label == "Play" || self.play.is_some(),
+                            egui::Button::image(icon(ui, label, 16.)).frame(false),
+                        )
+                        .on_hover_text(label)
+                        .clicked()
+                    {
+                        let result = self.control(label);
+                        self.result(result);
+                        if label == "Play" {
+                            if let Some(tab) = d.find_tab(&Panel::Scene) {
+                                d.set_active_tab(tab);
+                            }
+                        }
+                    }
+                }
+                ui.add_space((ui.available_width() / 2. - 280.).max(0.));
+                for name in ["Home", "Model", "Avatar", "UI", "Script"] {
+                    if ui
+                        .add_sized(
+                            [69., 23.],
+                            egui::SelectableLabel::new(self.bar.tab == name, tr(name)),
+                        )
+                        .clicked()
+                    {
+                        self.bar.tab = name
+                    }
+                }
+                ui.menu_button("+", |ui| {
+                    for p in [
+                        Panel::Explorer,
+                        Panel::Properties,
+                        Panel::Assets,
+            Panel::Assistant,
+                        Panel::Output,
+                    ] {
+                        if ui
+                            .selectable_label(d.find_tab(&p).is_some(), tr(p.title()))
+                            .clicked()
+                        {
+                            toggle(d, p);
+                            ui.close_menu()
+                        }
+                    }
+                });
+            });
+            ui.separator();
+            egui::ScrollArea::horizontal().show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.set_height(47.);
+                    self.ribbon(ui, d)
+                });
+            });
+        });
+        if save {
+            match self.save() {
+                Ok(()) => self.panes.info("Saved game.purna"),
+                Err(e) => self.panes.error(e.to_string()),
+            }
+        }
+        egui::TopBottomPanel::bottom("status").show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                ui.colored_label(
+                    Color32::from_rgb(88, 143, 255),
+                    format!("{} tool", self.bar.tool),
+                );
+                ui.separator();
+                ui.label(format!(
+                    "{} selected",
+                    usize::from(self.selection.is_some()) + self.history.extra.len()
+                ));
+                ui.separator();
+                let ws = self.model.service(C::Workspace);
+                if self.viewport.tree != self.model.tree_revision() {
+                    self.viewport.tree = self.model.tree_revision();
+                    self.viewport.parts = parts(&self.model, ws);
+                    self.viewport.markers = self
+                        .model
+                        .children(ws)
+                        .iter()
+                        .copied()
+                        .filter(|&id| {
+                            matches!(self.model.class(id), Some(C::Camera | C::SpawnLocation))
+                        })
+                        .collect();
+                }
+                ui.label(format!("{} parts", self.viewport.parts));
+                let [x, y, z] = self.viewport.camera.eye.to_array();
+                ui.separator();
+                ui.label(format!("Camera {x:.1}, {y:.1}, {z:.1}"));
+                ui.separator();
+                let mut snap = Vec::new();
+                if self.bar.snap[0] {
+                    snap.push(format!("{} studs", self.bar.steps[0]))
+                }
+                if self.bar.snap[1] {
+                    snap.push(format!("{}°", self.bar.steps[1]))
+                }
+                ui.label(if snap.is_empty() {
+                    "Snap Off".into()
+                } else {
+                    format!("Snap {}", snap.join(" / "))
+                });
+                ui.separator();
+                ui.label(self.bar.space);
+            });
+        });
+    }
+}
+fn parts(m: &DataModel, id: InstanceId) -> usize {
+    m.children(id)
+        .iter()
+        .map(|&child| {
+            usize::from(matches!(
+                m.class(child),
+                Some(C::Part | C::MeshPart | C::SpawnLocation)
+            )) + parts(m, child)
+        })
+        .sum()
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn group_duplicate_and_lock_preserve_model() -> Result<()> {
+        let mut e = Editor::default();
+        e.insert(C::Part)?;
+        let part = e.selection.ok_or("part")?;
+        e.model_action("Group")?;
+        let group = e.selection.ok_or("model")?;
+        assert_eq!(e.model.parent(part), Some(group));
+        e.model_action("Ungroup")?;
+        assert_eq!(e.selection, Some(part));
+        e.model_action("Duplicate")?;
+        let copy = e.selection.ok_or("copy")?;
+        assert_eq!(e.model.name(copy), Some("Part2"));
+        e.model_action("Lock")?;
+        assert!(e.model_action("Delete").is_err());
+        assert!(e.model.locked(copy));
+        e.model_action("Lock")?;
+        e.model_action("Delete")?;
+        assert_eq!(e.model.class(copy), None);
+        assert_eq!(e.model.class(part), Some(C::Part));
+        Ok(())
+    }
+}

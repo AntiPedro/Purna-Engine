@@ -1,0 +1,41 @@
+name: Build Windows exe
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_RELEASE_LTO: "off"
+  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+          shared-key: purna-exe
+      - name: Build editor (release)
+        run: cargo build --locked --release -p purna_editor -p purna
+      - name: Package
+        shell: bash
+        run: |
+          mkdir -p dist/PurnaEngine
+          cp target/release/purna.exe target/release/purna_editor.exe dist/PurnaEngine/
+          [ -d assets ] && cp -r assets dist/PurnaEngine/assets || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PurnaEngine-windows
+          path: dist/PurnaEngine
+      - name: Attach to release (tags only)
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist && 7z a PurnaEngine-windows.zip PurnaEngine
+          gh release create "${GITHUB_REF_NAME}" PurnaEngine-windows.zip --title "${GITHUB_REF_NAME}" --notes "Windows build" || gh release upload "${GITHUB_REF_NAME}" PurnaEngine-windows.zip --clobber

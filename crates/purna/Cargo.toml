@@ -1,0 +1,10 @@
+[package]
+name="purna"
+version.workspace=true
+edition.workspace=true
+license.workspace=true
+[dependencies]
+purna_runtime={path="../purna_runtime"}
+purna_renderer={path="../purna_renderer"}
+purna_core={path="../purna_core"}
+purna_gfx={path="../purna_gfx"}

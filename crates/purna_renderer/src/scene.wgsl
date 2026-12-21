@@ -1,0 +1,114 @@
+// Adapted from yuxbie/engine (Sentez Engine), owner's permission
+@group(0) @binding(4) var atlas:texture_2d_array<f32>;
+@group(0) @binding(5) var repeat_uv:sampler;
+struct Light { pos:vec4f, tint:vec4f, cone:vec4f }
+@group(0) @binding(3) var<uniform> cascade:mat4x4f;
+struct Scene { vp:mat4x4f, inv:mat4x4f, eye:vec4f, light:vec4f, light_vp:array<mat4x4f,4>, lights:array<Light,8>, ambient:vec4f }
+@group(0) @binding(0) var<uniform> s:Scene;
+@group(0) @binding(1) var shadow_map:texture_depth_2d_array;
+@group(0) @binding(2) var shadow_sampler:sampler_comparison;
+struct ObjectData { model:mat4x4f, normal:mat4x4f, tint:vec4f, material:vec4f }
+@group(1) @binding(0) var<storage,read> objects:array<ObjectData>;
+struct Input { @location(0) p:vec3f,@location(1) n:vec3f,@builtin(instance_index) slot:u32 }
+@vertex fn shadow_vertex(i:Input)->@builtin(position) vec4f {return cascade*(objects[i.slot].model*vec4f(i.p,1.));}
+struct Out { @builtin(position) pos:vec4f, @location(0) world:vec3f, @location(1) normal:vec3f, @location(2) tint:vec4f, @location(3) @interpolate(flat) material:f32 }
+@vertex fn vertex(i:Input)->Out {
+ let obj=objects[i.slot];let p=obj.model*vec4f(i.p,1.);
+ if obj.tint.a<0. {return Out(p,(s.inv*p).xyz,i.n,obj.tint,obj.material.x);}
+ return Out(s.vp*p,p.xyz,normalize((obj.normal*vec4f(i.n,0.)).xyz),obj.tint,obj.material.x);
+}
+fn occlusion(world:vec3f,n:vec3f,level:i32)->f32 {
+ let light_pos=(s.light_vp[level]*vec4f(world+n*(0.018*exp2(f32(level))),1.)).xyz;
+ let uv=light_pos.xy*vec2f(0.5,-0.5)+0.5;
+ let radius=s.ambient.w*(0.45+0.12*f32(level))/2048.;
+ let depth=light_pos.z-0.000015;
+ var value=0.;
+ for(var j=0;j<4;j++){
+    let offset=vec2f(f32(j%2)*2.-1.,f32(j/2)*2.-1.)*radius;
+    value+=textureSampleCompareLevel(shadow_map,shadow_sampler,uv+offset,level,depth);
+ }
+ return mix(value*0.25,1.,smoothstep(0.9,1.,max(abs(light_pos.x),abs(light_pos.y))));
+}
+fn linear(c:vec3f)->vec3f {return select(pow((c+0.055)/1.055,vec3f(2.4)),c/12.92,c<=vec3f(0.04045));}
+fn aces(x:vec3f)->vec3f {return saturate((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14));}
+fn hash(p:vec2f)->f32 {let v=fract(vec3f(p.xyx)*0.1031);let w=v+dot(v,v.yzx+33.33);return fract((w.x+w.y)*w.z);}
+fn noise(p:vec2f)->f32 {let i=floor(p);let t=smoothstep(vec2f(0.),vec2f(1.),fract(p));return mix(mix(hash(i),hash(i+vec2f(1.,0.)),t.x),mix(hash(i+vec2f(0.,1.)),hash(i+1.),t.x),t.y);}
+@fragment fn fragment(v:Out)->@location(0) vec4f {
+    let sun=normalize(s.light.xyz);
+    let ray=normalize(v.world-s.eye.xyz*(s.inv*vec4f(0.,0.,1.,1.)).w);
+    let plane_t=-s.eye.y/min(ray.y,-0.0001);
+    let plane=s.eye.xyz+ray*plane_t;
+    let grid_pos=select(v.world,plane,v.tint.a<0.);
+    let uv=grid_pos.xz*0.5;
+    let width=max(fwidth(uv),vec2f(0.0001));
+    let line=abs(fract(uv+0.5)-0.5)/width;
+    let mask=(1.-smoothstep(0.,0.8,min(line.x,line.y)))*(1.-smoothstep(24.,85.,distance(grid_pos,s.eye.xyz)))*s.eye.w;
+    let footprint=max(length(dpdx(v.world)),length(dpdy(v.world)));
+    let lod=log2(max(1.,footprint*16.));
+    if v.tint.a<0. {
+        let sky=mix(vec3f(0.89,0.93,0.96),vec3f(0.39,0.66,0.95),pow(saturate(ray.y),0.78));
+        let p=ray.xz*2.4/max(0.05,ray.y);
+        let clouds=smoothstep(0.41,0.8,noise(p)*0.55+noise(2.4*p)*0.3+noise(6.*p)*0.15)*smoothstep(0.,0.15,ray.y);
+        let grid=select(0.,mask,ray.y<0. && plane_t>0.);
+        return vec4f((1.-0.05*grid)*linear(mix(sky,vec3f(1.),max(clouds*0.15,smoothstep(0.99988,0.99993,dot(ray,sun))))),1.);
+    }
+    let face=normalize(v.normal);
+    let axis=select(vec3f(0.,1.,0.),vec3f(0.,0.,1.),abs(face.y)>0.7);
+    let tangent=normalize(cross(axis,face));
+    let bitangent=cross(face,tangent);
+    let material_uv=vec2f(dot(v.world,tangent),dot(v.world,bitangent))/8.;
+    let layer=i32(v.material)*2;
+    var base:vec4f;
+    var surface:vec4f;
+    // Plastic, Glass and Neon have a single value across each atlas slice.
+    if layer==0 || layer==10 || layer==12 {
+        base=textureLoad(atlas,vec2i(0),layer,0);
+        surface=textureLoad(atlas,vec2i(0),layer+1,0);
+    } else {
+        base=textureSampleLevel(atlas,repeat_uv,material_uv,layer,lod);
+        surface=textureSampleLevel(atlas,repeat_uv,material_uv,layer+1,lod);
+    }
+    let bump=surface.xy*2.-1.;
+    let n=normalize(face+0.55*(bump.x*tangent+bump.y*bitangent));
+    let dist=distance(v.world,s.eye.xyz);
+    let level=i32(dist>18.)+i32(dist>46.)+i32(dist>105.);
+    var visibility=occlusion(v.world,n,level);
+    if level<3 {
+        let edge=array<f32,3>(18.,46.,105.)[level];
+        let blend=smoothstep(edge*0.88,edge,dist);
+        if blend>0. { visibility=mix(visibility,occlusion(v.world,n,level+1),blend); }
+    }
+    let diffuse=max(dot(n,sun),0.)*s.light.w*visibility;
+    let albedo=linear(clamp(v.tint.rgb*base.rgb,vec3f(0.),vec3f(1.)));
+    let view_dir=normalize(s.eye.xyz-v.world);
+    let gloss=max(dot(n,normalize(view_dir+sun)),0.);
+    let metallic=surface.a;
+    let roughness=clamp(base.a,0.08,1.);
+    let a2=pow(roughness,4.);
+    let ndv=max(dot(n,view_dir),0.001);
+    let ndl=max(dot(n,sun),0.001);
+    let k=(roughness+1.)*(roughness+1.)/8.;
+    let d=a2/(3.141593*pow(gloss*gloss*(a2-1.)+1.,2.));
+    let g=0.25/((ndv*(1.-k)+k)*(ndl*(1.-k)+k));
+    let f0=mix(vec3f(0.04),albedo,metallic);
+    let f=f0+(1.-f0)*pow(1.-saturate(dot(view_dir,normalize(view_dir+sun))),5.);
+    var c=albedo*surface.b*(s.ambient.xyz+0.12+0.07*n.y)+((1.-f)*(1.-metallic)*albedo*0.64+d*g*f)*diffuse;
+    switch u32(v.material) {
+        case 1u: { c*=0.94+0.06*sin(25.*v.world.z+noise(v.world.xz)*8.); }
+        case 2u: { c+=albedo*0.08; }
+        case 3u,4u,7u: { c*=0.9+0.1*noise(v.world.xz*24.); }
+        case 5u,8u: { c+=vec3f(0.35*pow(gloss,64.)*diffuse); }
+        case 6u: { c=albedo*2.5; }
+        default: {}
+    }
+    for(var j=0;j<8;j++){
+        let lamp=s.lights[j];if lamp.pos.w<=0. { break; }
+        let delta=lamp.pos.xyz-v.world;let len=max(0.001,length(delta));let l=delta/len;
+        let cone=smoothstep(lamp.cone.w,lamp.cone.w+0.05,dot(lamp.cone.xyz,-l));
+        let fall=saturate(1.-len/lamp.pos.w);
+        c+=albedo*lamp.tint.rgb*lamp.tint.a*fall*fall*cone*max(dot(n,l),0.);
+    }
+    let grid=mask*select(0.,1.,n.y>0.99 && abs(v.world.y)<0.002);
+    let fog=smoothstep(32.,185.,dist);
+    return vec4f(mix(aces(c*0.79)*(1.-0.018*grid),linear(vec3f(0.89,0.93,0.96)),fog),v.tint.a);
+}

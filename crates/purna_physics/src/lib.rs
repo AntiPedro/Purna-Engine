@@ -1,0 +1,937 @@
+// Adapted from yuxbie/engine (Sentez Engine), owner's permission
+//! Persistent, fixed-step Rapier scene. Lengths in studs, angular velocity in rad/s.
+use purna_core::{ClassName as C, DataModel, Geometry, InstanceId, Value};
+use rapier3d::control::{
+    CharacterAutostep, CharacterLength, DynamicRayCastVehicleController,
+    KinematicCharacterController, WheelTuning,
+};
+use rapier3d::{glamx::EulerRot, prelude::*};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+mod policy;
+mod queries;
+pub use queries::{Search, Volume};
+pub const STEP_HZ: u16 = 240;
+pub const MAX_SUBSTEPS: u32 = 8;
+const STEP: f32 = 1. / STEP_HZ as f32;
+const KEYS: [&str; 4] = [
+    "Position",
+    "Rotation",
+    "AssemblyLinearVelocity",
+    "AssemblyAngularVelocity",
+];
+type State = [[f32; 3]; 4];
+type Pair = (InstanceId, InstanceId);
+#[derive(Debug, PartialEq)]
+pub enum Touch {
+    Touched(Pair),
+    TouchEnded(Pair),
+    Died(InstanceId),
+}
+#[derive(Clone, Copy, PartialEq)]
+pub struct Attachment {
+    pub part: InstanceId,
+    pub offset: [f32; 3],
+}
+impl Attachment {
+    pub fn from_model(d: &DataModel, id: InstanceId) -> Option<Self> {
+        if d.class(id) != Some(C::Attachment) {
+            return None;
+        }
+        Some(Self {
+            part: d.parent(id)?,
+            offset: vector(d, id, "Position"),
+        })
+    }
+}
+#[derive(Clone, Copy, PartialEq)]
+pub enum Joint {
+    Weld,
+    BallSocket,
+    Hinge([f32; 3]),
+    Prismatic([f32; 3]),
+    Cylindrical([f32; 3]),
+    Planar([f32; 3]),
+    Motor6D {
+        offset: [f32; 3],
+        rotation: [f32; 3],
+        duration: f32,
+    },
+    Rod(f32),
+    Rope(f32),
+    Spring {
+        length: f32,
+        stiffness: f32,
+        damping: f32,
+    },
+}
+pub struct Hit {
+    pub part: InstanceId,
+    pub position: [f32; 3],
+    pub normal: [f32; 3],
+    pub distance: f32,
+}
+#[derive(PartialEq)]
+struct ShapeKey {
+    half: Vector,
+    kind: usize,
+    mesh: Option<Geometry>,
+    fixed: bool,
+}
+impl ShapeKey {
+    fn build(&self) -> SharedShape {
+        let h = self.half;
+        let block = || SharedShape::cuboid(h.x, h.y, h.z);
+        if let Some(g) = &self.mesh {
+            let points: Vec<_> = g.iter().map(|p| Vector::from_array(*p) * h * 2.).collect();
+            if self.fixed {
+                let indices = (0..points.len() as u32)
+                    .step_by(3)
+                    .map(|i| [i, i + 1, i + 2])
+                    .collect();
+                return SharedShape::trimesh(points, indices).unwrap_or_else(|_| block());
+            }
+            return SharedShape::convex_hull(&points).unwrap_or_else(block);
+        }
+        match self.kind {
+            1 if h.max_element() - h.min_element() > 0.001 => {
+                let mut points = Vec::with_capacity(266);
+                for j in 0..=12 {
+                    let angle = j as f32 * std::f32::consts::PI / 12.;
+                    let (r, y) = angle.sin_cos();
+                    for i in 0..24 {
+                        let (x, z) = (i as f32 * std::f32::consts::TAU / 24.).sin_cos();
+                        points.push(Vector::new(r * x, y, r * z) * h);
+                        if j == 0 || j == 12 {
+                            break;
+                        }
+                    }
+                }
+                SharedShape::convex_hull(&points).unwrap_or_else(block)
+            }
+            1 => SharedShape::ball(h.min_element()),
+            2 if (h.x - h.z).abs() > 0.001 => {
+                let mut points = Vec::with_capacity(64);
+                for i in 0..32 {
+                    let (x, z) = (i as f32 * std::f32::consts::TAU / 32.).sin_cos();
+                    for y in [-1., 1.] {
+                        points.push(Vector::new(x, y, z) * h);
+                    }
+                }
+                SharedShape::convex_hull(&points).unwrap_or_else(block)
+            }
+            2 => SharedShape::cylinder(h.y, h.x.min(h.z)),
+            3 | 4 => {
+                let points = [
+                    [-1., -1., -1.],
+                    [1., -1., -1.],
+                    [1., -1., 1.],
+                    [-1., -1., 1.],
+                    [-1., 1., 1.],
+                    [1., 1., 1.],
+                ]
+                .map(|p| Vector::from_array(p) * h);
+                SharedShape::convex_hull(&points[..if self.kind == 3 { 6 } else { 5 }])
+                    .unwrap_or_else(block)
+            }
+            _ => block(),
+        }
+    }
+}
+struct Link {
+    query: bool,
+    density: f32,
+    body: RigidBodyHandle,
+    col: ColliderHandle,
+    key: ShapeKey,
+    previous: Option<(Vector, Rotation)>,
+    last: Option<State>,
+    touch: bool,
+}
+mod bindings;
+pub struct World {
+    groups: policy::Groups,
+    cursor: u64,
+    hierarchy: u64,
+    mobile: BTreeSet<InstanceId>,
+    bindings: bindings::Bindings,
+    sim: PhysicsWorld,
+    links: BTreeMap<InstanceId, Link>,
+    ids: HashMap<ColliderHandle, InstanceId>,
+    contacts: BTreeSet<Pair>,
+    events: Vec<Touch>,
+    acc: f64,
+    pub completed_steps: u64,
+    ground: bool,
+    vertical: f32,
+    pub running: bool,
+    dead_steps: u16,
+    pub crouch: bool,
+    standing: Option<f32>,
+    pub climb_axis: f32,
+
+    vehicles: BTreeMap<InstanceId, DynamicRayCastVehicleController>,
+    jump: bool,
+    respawn: [f32; 3],
+    player: Option<InstanceId>,
+}
+impl Default for World {
+    fn default() -> Self {
+        let mut sim = PhysicsWorld::new();
+        sim.gravity = Vector::NEG_Y * 90.;
+        sim.integration_parameters.dt = STEP;
+        Self {
+            sim,
+            groups: Default::default(),
+            cursor: 0,
+            hierarchy: 0,
+            mobile: Default::default(),
+            bindings: Default::default(),
+            links: BTreeMap::new(),
+            ids: HashMap::new(),
+            contacts: BTreeSet::new(),
+            events: vec![],
+            acc: 0.,
+            completed_steps: 0,
+            ground: false,
+            vertical: 0.,
+            running: false,
+            dead_steps: 0,
+            crouch: false,
+            standing: None,
+            climb_axis: 0.,
+
+            vehicles: BTreeMap::new(),
+            jump: false,
+            respawn: [0.; 3],
+            player: None,
+        }
+    }
+}
+fn vector(d: &DataModel, id: InstanceId, key: &str) -> [f32; 3] {
+    match d.property(id, key) {
+        Some(Value::Vector3(a)) => *a,
+        _ => [0.; 3],
+    }
+}
+fn parts(d: &DataModel) -> Vec<InstanceId> {
+    let mut ids = vec![];
+    let mut stack = vec![d.service(C::Workspace)];
+    while let Some(i) = stack.pop() {
+        stack.extend(d.children(i));
+        if matches!(d.class(i), Some(C::Part | C::MeshPart | C::SpawnLocation)) {
+            ids.push(i)
+        }
+    }
+    ids
+}
+pub fn spawn(d: &mut DataModel) -> InstanceId {
+    let mut pos = [0., 4., 0.];
+    for id in parts(d) {
+        if d.class(id) == Some(C::SpawnLocation)
+            && d.property(id, "Enabled") != Some(&Value::Bool(false))
+        {
+            pos = vector(d, id, "Position");
+            pos[1] += vector(d, id, "Size")[1] / 2. + 2.05;
+            break;
+        }
+    }
+    let id = d.create(C::Part, d.service(C::Workspace)).unwrap();
+    d.set_name(id, "Player").unwrap();
+    d.create(C::Humanoid, id).unwrap();
+    d.set_property(id, "Position", Value::Vector3(pos)).unwrap();
+    d.set_property(id, "Size", Value::Vector3([2., 4., 2.]))
+        .unwrap();
+    d.set_property(id, "Color", Value::Color3([0.19, 0.5, 1.]))
+        .unwrap();
+    id
+}
+impl World {
+    /// Events from the last advance, in substep order.
+    pub fn events(&self) -> &[Touch] {
+        &self.events
+    }
+    pub fn attach(
+        &mut self,
+        a: Attachment,
+        b: Attachment,
+        kind: Joint,
+    ) -> Option<ImpulseJointHandle> {
+        let x = self.links.get(&a.part)?.body;
+        let y = self.links.get(&b.part)?.body;
+        let u = Vector::from_array(a.offset);
+        let v = Vector::from_array(b.offset);
+        if x == y || !u.is_finite() || !v.is_finite() {
+            return None;
+        }
+        let valid = |n: f32| n.is_finite() && n >= 0.;
+        let joint: GenericJoint = match kind {
+            Joint::Weld => FixedJointBuilder::new()
+                .contacts_enabled(false)
+                .local_anchor1(u)
+                .local_anchor2(v)
+                .into(),
+            Joint::BallSocket => SphericalJointBuilder::new()
+                .local_anchor1(u)
+                .local_anchor2(v)
+                .into(),
+            Joint::Hinge(axis) => {
+                RevoluteJointBuilder::new(Vector::from_array(axis).try_normalize()?)
+                    .local_anchor1(u)
+                    .local_anchor2(v)
+                    .into()
+            }
+            Joint::Prismatic(axis) => {
+                PrismaticJointBuilder::new(Vector::from_array(axis).try_normalize()?)
+                    .local_anchor1(u)
+                    .local_anchor2(v)
+                    .into()
+            }
+            Joint::Cylindrical(axis) | Joint::Planar(axis) => {
+                let x = Vector::from_array(axis).try_normalize()?;
+                let mask = if matches!(kind, Joint::Cylindrical(_)) {
+                    JointAxesMask::LIN_Y
+                        | JointAxesMask::LIN_Z
+                        | JointAxesMask::ANG_Y
+                        | JointAxesMask::ANG_Z
+                } else {
+                    JointAxesMask::LIN_X | JointAxesMask::ANG_Y | JointAxesMask::ANG_Z
+                };
+                GenericJointBuilder::new(mask)
+                    .local_axis1(x)
+                    .local_axis2(x)
+                    .local_anchor1(u)
+                    .local_anchor2(v)
+                    .build()
+            }
+            Joint::Motor6D {
+                offset,
+                rotation,
+                duration,
+            } if valid(duration) && offset.into_iter().chain(rotation).all(f32::is_finite) => {
+                GenericJointBuilder::new(JointAxesMask::LOCKED_FIXED_AXES)
+                    .contacts_enabled(false)
+                    .local_frame1(bindings::motor_frame(
+                        u,
+                        offset,
+                        rotation,
+                        if duration > 0. { 0. } else { 1. },
+                    ))
+                    .local_anchor2(v)
+                    .build()
+            }
+            Joint::Rod(n) if valid(n) => GenericJointBuilder::new(JointAxesMask::FREE_FIXED_AXES)
+                .coupled_axes(JointAxesMask::LIN_AXES)
+                .limits(JointAxis::LinX, [n, n])
+                .local_anchor1(u)
+                .local_anchor2(v)
+                .build(),
+            Joint::Rope(n) if valid(n) => RopeJointBuilder::new(n)
+                .local_anchor1(u)
+                .local_anchor2(v)
+                .into(),
+            Joint::Spring {
+                length,
+                stiffness,
+                damping,
+            } if [length, stiffness, damping].into_iter().all(valid) => {
+                SpringJointBuilder::new(length, stiffness, damping)
+                    .local_anchor1(u)
+                    .local_anchor2(v)
+                    .into()
+            }
+            _ => return None,
+        };
+        Some(self.sim.insert_impulse_joint(x, y, joint))
+    }
+    pub fn detach(&mut self, h: ImpulseJointHandle) {
+        self.sim.remove_impulse_joint(h);
+    }
+    pub fn raycast(&self, origin: [f32; 3], direction: [f32; 3]) -> Option<Hit> {
+        self.raycast_filtered(origin, direction, "Default", &[])
+    }
+    pub fn raycast_filtered(
+        &self,
+        origin: [f32; 3],
+        direction: [f32; 3],
+        group: &str,
+        exclude: &[InstanceId],
+    ) -> Option<Hit> {
+        self.search_ray(
+            origin,
+            direction,
+            &Search {
+                group: group.into(),
+                selected: exclude.iter().copied().collect(),
+                ..Default::default()
+            },
+        )
+    }
+    pub fn search_ray(
+        &self,
+        origin: [f32; 3],
+        direction: [f32; 3],
+        search: &Search,
+    ) -> Option<Hit> {
+        let accept = |h, c: &Collider| self.accepts(h, c, search);
+        let dir = Vector::from_array(direction);
+        let o = Vector::from_array(origin);
+        if !o.is_finite() {
+            return None;
+        }
+        let ray = Ray::new(o, dir.try_normalize()?);
+        let (handle, hit) = self.sim.cast_ray_and_get_normal(
+            &ray,
+            dir.length(),
+            true,
+            QueryFilter::default()
+                .groups(self.groups.filter(&search.group))
+                .predicate(&accept),
+        )?;
+        Some(Hit {
+            part: self.ids[&handle],
+            position: ray.point_at(hit.time_of_impact).to_array(),
+            normal: hit.normal.to_array(),
+            distance: hit.time_of_impact,
+        })
+    }
+    pub fn region(&self, center: [f32; 3], size: [f32; 3]) -> Vec<InstanceId> {
+        let h = Vector::from_array(size) * 0.5;
+        let c = Vector::from_array(center);
+        if !c.is_finite() || !h.is_finite() || h.min_element() <= 0. {
+            return vec![];
+        }
+        let mut ids: Vec<_> = self
+            .sim
+            .intersect_shape(
+                Pose::from_translation(c),
+                &Cuboid::new(h),
+                QueryFilter::default()
+                    .groups(self.groups.filter("Default"))
+                    .predicate(&|h, _| self.links[&self.ids[&h]].query),
+            )
+            .map(|(h, _)| self.ids[&h])
+            .collect();
+        ids.sort();
+        ids
+    }
+    /// Populate the query acceleration structure without advancing time.
+    pub fn refresh_queries(&mut self, d: &DataModel) {
+        self.sync(d);
+        self.sim.detect_collisions(&(), &());
+    }
+    pub fn overlapping(&self, id: InstanceId) -> Vec<InstanceId> {
+        let Some(link) = self.links.get(&id) else {
+            return vec![];
+        };
+        let c = &self.sim.colliders[link.col];
+        let mut ids: Vec<_> = self
+            .sim
+            .intersect_shape(
+                *c.position(),
+                c.shape(),
+                QueryFilter::default().exclude_rigid_body(link.body),
+            )
+            .map(|(h, _)| self.ids[&h])
+            .collect();
+        ids.sort();
+        ids
+    }
+    fn sync(&mut self, d: &DataModel) {
+        let delta = (self.hierarchy == d.tree_revision())
+            .then(|| d.changed_since(self.cursor))
+            .flatten();
+        let mut bindings = delta.is_none();
+        let live = if let Some(mut changes) = delta {
+            bindings = changes.iter().any(|&id| {
+                matches!(
+                    d.class(id),
+                    Some(C::Constraint | C::Motor6D | C::Attachment | C::Vehicle)
+                )
+            });
+            changes.retain(|id| self.links.contains_key(id));
+            changes
+        } else {
+            // Admit stable IDs first; the spawn-cell quota only applies to new dynamic bodies.
+            let mut cells = HashMap::<[i32; 3], usize>::new();
+            let mut candidates = parts(d);
+            candidates
+                .sort_by_key(|id| (Some(*id) != self.player, !self.links.contains_key(id), *id));
+            let all: BTreeSet<_> = candidates
+                .into_iter()
+                .filter(|&id| {
+                    if d.property(id, "Anchored") == Some(&Value::Bool(true))
+                        || d.class(id) == Some(C::SpawnLocation)
+                    {
+                        return true;
+                    }
+                    let key = vector(d, id, "Position").map(|n| n.floor() as i32);
+                    let n = cells.entry(key).or_default();
+                    *n += 1;
+                    *n <= 64 || self.links.contains_key(&id)
+                })
+                .take(6000)
+                .collect();
+            self.mobile.retain(|id| all.contains(id));
+            self.links.retain(|id, l| {
+                if all.contains(id) {
+                    return true;
+                }
+                self.sim.remove_body(l.body);
+                self.ids.remove(&l.col);
+                false
+            });
+            all
+        };
+        self.hierarchy = d.tree_revision();
+        self.cursor = d.revision();
+        let dirty = !live.is_empty();
+        for id in live {
+            let flag = |k: &str, default| match d.property(id, k) {
+                Some(Value::Bool(b)) => *b,
+                _ => default,
+            };
+            let number = |k: &str, default| match d.property(id, k) {
+                Some(Value::Number(n)) if n.is_finite() => *n as f32,
+                _ => default,
+            };
+            let fixed = d.class(id) == Some(C::SpawnLocation) || flag("Anchored", false);
+            if fixed {
+                self.mobile.remove(&id);
+            } else {
+                self.mobile.insert(id);
+            }
+            let key = ShapeKey {
+                half: Vector::from_array(vector(d, id, "Size").map(|x| x.clamp(0.01, 1e5) * 0.5)),
+                kind: match d.property(id, "Shape") {
+                    Some(Value::Enum(i)) => *i,
+                    _ => 0,
+                },
+                mesh: d.geometry(id).cloned(),
+                fixed,
+            };
+            let me = Some(id) == self.player;
+            let link = self.links.entry(id).or_insert_with(|| {
+                let (body, col) = self.sim.insert(
+                    RigidBodyBuilder::dynamic().ccd_enabled(true),
+                    ColliderBuilder::new(key.build()),
+                );
+                self.ids.insert(col, id);
+                Link {
+                    body,
+                    col,
+                    key: ShapeKey {
+                        half: key.half,
+                        kind: key.kind,
+                        mesh: key.mesh.clone(),
+                        fixed,
+                    },
+                    query: true,
+                    density: 1.,
+                    touch: true,
+                    previous: None,
+                    last: None,
+                }
+            });
+            link.query = flag("CanQuery", true);
+            link.touch = flag("CanTouch", true);
+            let c = &mut self.sim.colliders[link.col];
+            if link.key != key {
+                c.set_shape(key.build());
+                link.key = key;
+                self.sim.bodies[link.body].wake_up(true);
+            }
+            let [density, friction, elasticity] = policy::material(d, id).unwrap_or_else(|| {
+                [
+                    number("Density", 1.).clamp(0.001, 1e4),
+                    number("Friction", 0.5).clamp(0., 10.),
+                    number("Elasticity", 0.).clamp(0., 1.),
+                ]
+            });
+            link.density = density;
+            if c.density() != density {
+                c.set_density(density)
+            }
+            let group = match d.property(id, "CollisionGroup") {
+                Some(Value::Text(name)) => name.as_str(),
+                _ => "Default",
+            };
+            c.set_collision_groups(self.groups.filter(group));
+            c.set_sensor(!flag("CanCollide", true));
+            c.set_friction(if me { 0. } else { friction });
+            c.set_restitution(elasticity);
+            let rb = &mut self.sim.bodies[link.body];
+            c.set_active_collision_types(if me {
+                ActiveCollisionTypes::all()
+            } else {
+                ActiveCollisionTypes::default()
+            });
+            rb.set_body_type(
+                if fixed {
+                    RigidBodyType::Fixed
+                } else if me {
+                    RigidBodyType::KinematicPositionBased
+                } else {
+                    RigidBodyType::Dynamic
+                },
+                true,
+            );
+            rb.lock_rotations(me, true);
+            let state = KEYS.map(|k| vector(d, id, k).map(|v| if v.is_finite() { v } else { 0. }));
+            let changed = |i: usize| link.last.is_none_or(|last| last[i] != state[i]);
+            if changed(0) {
+                rb.set_translation(state[0].into(), true)
+            }
+            if changed(1) {
+                let [x, y, z] = state[1].map(f32::to_radians);
+                rb.set_rotation(Rotation::from_euler(EulerRot::XYZ, x, y, z), true)
+            }
+            if changed(2) {
+                rb.set_linvel(state[2].into(), true)
+            }
+            if changed(3) {
+                rb.set_angvel(state[3].into(), true)
+            }
+            link.last = Some(state);
+        }
+        if bindings {
+            self.sync_bindings(d);
+        }
+        if bindings || dirty {
+            self.apply_massless(d)
+        }
+    }
+    /// Install four suspension rays at local wheel mounts (front axle first).
+    pub fn vehicle(
+        &mut self,
+        id: InstanceId,
+        mounts: [[f32; 3]; 4],
+        radius: f32,
+        travel: f32,
+    ) -> bool {
+        let Some(l) = self.links.get(&id) else {
+            return false;
+        };
+        if !self.sim.bodies[l.body].is_dynamic()
+            || !mounts.iter().flatten().all(|v| v.is_finite())
+            || !radius.is_finite()
+            || !travel.is_finite()
+            || radius <= 0.
+            || travel <= 0.
+        {
+            return false;
+        }
+        let mut car = DynamicRayCastVehicleController::new(l.body);
+        car.index_forward_axis = 2;
+        let tuning = WheelTuning {
+            suspension_stiffness: 220.,
+            ..Default::default()
+        };
+        for p in mounts {
+            car.add_wheel(
+                p.into(),
+                Vector::NEG_Y,
+                Vector::NEG_X,
+                travel,
+                radius,
+                &tuning,
+            );
+        }
+        self.vehicles.insert(id, car);
+        true
+    }
+    pub fn drive(&mut self, id: InstanceId, force: f32, steer: f32, brake: f32) {
+        if let Some(car) = self.vehicles.get_mut(&id) {
+            if ![force, steer, brake].into_iter().all(f32::is_finite) {
+                return;
+            }
+            for (i, w) in car.wheels_mut().iter_mut().enumerate() {
+                w.engine_force = force * 0.25;
+                w.brake = brake.max(0.);
+                if i < 2 {
+                    w.steering = steer.clamp(-0.7, 0.7);
+                }
+            }
+            self.sim.bodies[car.chassis].wake_up(true);
+        }
+    }
+    fn wheels(&mut self) {
+        let sim = &mut self.sim;
+        self.vehicles
+            .retain(|_, car| sim.bodies.contains(car.chassis));
+        for car in self.vehicles.values_mut() {
+            let filter = QueryFilter::default()
+                .exclude_rigid_body(car.chassis)
+                .exclude_sensors();
+            let query = sim.broad_phase.as_query_pipeline_mut(
+                sim.narrow_phase.query_dispatcher(),
+                &mut sim.bodies,
+                &mut sim.colliders,
+                filter,
+            );
+            car.update_vehicle(STEP, query);
+        }
+    }
+    fn collect(&mut self) {
+        let mut current = BTreeSet::new();
+        let mut record = |x, y| {
+            let a = self.ids[&x];
+            let b = self.ids[&y];
+            if self.links[&a].touch && self.links[&b].touch {
+                current.insert((a.min(b), a.max(b)));
+            }
+        };
+        for p in self
+            .sim
+            .contact_pairs()
+            .filter(|p| p.has_any_active_contact())
+        {
+            record(p.collider1, p.collider2);
+        }
+        for (a, _, b, _, hit) in self.sim.intersection_pairs() {
+            if hit {
+                record(a, b)
+            }
+        }
+        self.events.extend(
+            current
+                .difference(&self.contacts)
+                .copied()
+                .map(Touch::Touched),
+        );
+        self.events.extend(
+            self.contacts
+                .difference(&current)
+                .copied()
+                .map(Touch::TouchEnded),
+        );
+        self.contacts = current;
+    }
+    fn posture(&mut self, d: &mut DataModel, id: InstanceId) {
+        if self.crouch == self.standing.is_some() {
+            return;
+        }
+        let mut size = vector(d, id, "Size");
+        let mut pos = vector(d, id, "Position");
+        if let Some(height) = self.standing {
+            let Some(l) = self.links.get(&id) else { return };
+            let clearance = (height - size[1]) * 0.5;
+            if clearance > 0. {
+                let center = Vector::from_array(pos) + Vector::Y * (size[1] * 0.5 + clearance);
+                let head = Cuboid::new(Vector::new(size[0] * 0.5, clearance, size[2] * 0.5));
+                let filter = QueryFilter::default()
+                    .exclude_rigid_body(l.body)
+                    .exclude_sensors();
+                if self
+                    .sim
+                    .intersect_shape(Pose::from_translation(center), &head, filter)
+                    .next()
+                    .is_some()
+                {
+                    return;
+                }
+            }
+            pos[1] += clearance;
+            size[1] = height;
+            self.standing = None;
+        } else {
+            self.standing = Some(size[1]);
+            pos[1] -= size[1] * 0.25;
+            size[1] *= 0.5;
+        }
+        let _ = d.set_property(id, "Size", Value::Vector3(size));
+        let _ = d.set_property(id, "Position", Value::Vector3(pos));
+    }
+    /// Read-only poses from the last two simulation samples. Never feed back into the solver.
+    pub fn presentation(
+        &self,
+        alpha: f32,
+    ) -> impl Iterator<Item = (InstanceId, [f32; 3], [f32; 4])> + '_ {
+        let t = alpha.clamp(0., 1.);
+        self.mobile.iter().filter_map(move |id| {
+            let link = self.links.get(id)?;
+            let (pos, rot) = link.previous?;
+            let rb = &self.sim.bodies[link.body];
+            if rb.is_sleeping() || rb.is_fixed() {
+                return None;
+            }
+            Some((
+                *id,
+                pos.lerp(rb.translation(), t).to_array(),
+                rot.slerp(*rb.rotation(), t).to_array(),
+            ))
+        })
+    }
+    pub fn advance(
+        &mut self,
+        d: &mut DataModel,
+        player: Option<InstanceId>,
+        dt: f32,
+        dir: [f32; 2],
+        jump: bool,
+    ) {
+        self.events.clear();
+        if !dt.is_finite() {
+            return;
+        }
+        if self.player != player {
+            self.hierarchy = 0;
+            self.standing = None;
+            self.dead_steps = 0;
+            self.player = player;
+            self.ground = false;
+            self.vertical = 0.;
+            self.jump = false;
+            if let Some(id) = player {
+                self.respawn = vector(d, id, "Position")
+            }
+        }
+        // Keep fractional ticks even when discarding excess backlog.
+        self.acc += f64::from(dt.max(0.)) * f64::from(STEP_HZ);
+        let count = (self.acc.floor() as u32).min(MAX_SUBSTEPS);
+        self.acc = self.acc.fract();
+        self.jump |= jump;
+        if count == 0 {
+            return;
+        }
+        if let Some(id) = player {
+            self.posture(d, id);
+        }
+        let humanoid = player.and_then(|p| {
+            let owner = d
+                .parent(p)
+                .filter(|&i| d.class(i) == Some(C::Model))
+                .unwrap_or(p);
+            d.children(owner)
+                .iter()
+                .copied()
+                .find(|&i| d.class(i) == Some(C::Humanoid))
+        });
+        let stat = |key: &str, default| match humanoid.and_then(|h| d.property(h, key)) {
+            Some(Value::Number(n)) if n.is_finite() => n.clamp(0., 10000.) as f32,
+            _ => default,
+        };
+        let walk_speed = stat("WalkSpeed", 16.) * if self.running { 1.625 } else { 1. };
+        let jump_power = stat("JumpPower", 32.);
+        let mut killed = stat("Health", 100.) == 0.;
+        self.sync(d);
+        for substep in 0..count {
+            if let Some(l) = player.and_then(|id| self.links.get(&id)) {
+                let rb = &self.sim.bodies[l.body];
+                if self.dead_steps == 0 && (killed || rb.translation().y < -80.) {
+                    self.dead_steps = STEP_HZ;
+                    self.vertical = 0.;
+                    self.ground = false;
+                    if let Some(h) = humanoid {
+                        let _ = d.set_property(h, "Health", Value::Number(0.));
+                        self.events.push(Touch::Died(h));
+                    }
+                }
+                if self.dead_steps > 0 {
+                    self.dead_steps -= 1;
+                    if self.dead_steps == 0 {
+                        killed = false;
+                        self.sim.bodies[l.body].set_translation(self.respawn.into(), true);
+                        if let Some(h) = humanoid {
+                            let _ = d.set_property(h, "Health", Value::Number(100.));
+                        }
+                    }
+                } else if rb.is_kinematic() {
+                    if self.jump && self.ground {
+                        self.vertical = jump_power;
+                    }
+                    self.vertical = (self.vertical - 90. * STEP).max(-125.);
+                    let climbing = self.climb_axis != 0.
+                        && self
+                            .region(
+                                rb.translation().to_array(),
+                                (l.key.half * 2. + Vector::splat(0.45)).to_array(),
+                            )
+                            .into_iter()
+                            .any(|id| d.tags(id).is_ok_and(|tags| tags.contains("Ladder")));
+                    let desired = if climbing {
+                        self.vertical = self.climb_axis.clamp(-1., 1.) * 10.;
+                        Vector::Y * self.vertical
+                    } else {
+                        let speed = if self.standing.is_some() {
+                            walk_speed.min(8.)
+                        } else {
+                            walk_speed
+                        };
+                        Vector::new(dir[0], 0., dir[1]).clamp_length_max(1.) * speed
+                            + Vector::Y * self.vertical
+                    };
+                    let controller = KinematicCharacterController {
+                        offset: CharacterLength::Absolute(0.008),
+                        autostep: Some(CharacterAutostep {
+                            max_height: CharacterLength::Absolute(0.8),
+                            min_width: CharacterLength::Absolute(0.2),
+                            include_dynamic_bodies: false,
+                        }),
+                        snap_to_ground: Some(CharacterLength::Absolute(0.15)),
+                        ..Default::default()
+                    };
+                    let filter = QueryFilter::default()
+                        .exclude_sensors()
+                        .exclude_rigid_body(l.body);
+                    let movement = controller.move_shape(
+                        STEP,
+                        &self.sim.query_pipeline_with_filter(filter),
+                        self.sim.colliders[l.col].shape(),
+                        rb.position(),
+                        desired * STEP,
+                        |_| {},
+                    );
+                    self.ground = movement.grounded;
+                    if (self.ground && self.vertical < 0.)
+                        || (self.vertical > 0. && movement.translation.y < 0.0001)
+                    {
+                        self.vertical = 0.;
+                    }
+                    let next = rb.translation() + movement.translation;
+                    self.sim.bodies[l.body].set_next_kinematic_translation(next);
+                }
+            }
+            self.animate_motors();
+            self.wheels();
+            self.jump = false;
+            if substep == 0 {
+                for id in &self.mobile {
+                    if let Some(link) = self.links.get_mut(id) {
+                        let rb = &self.sim.bodies[link.body];
+                        link.previous = Some((rb.translation(), *rb.rotation()));
+                    }
+                }
+            }
+            self.sim.step();
+            self.completed_steps += 1;
+            self.collect();
+        }
+        for &id in &self.mobile {
+            let Some(l) = self.links.get_mut(&id) else {
+                continue;
+            };
+            let rb = &self.sim.bodies[l.body];
+            if rb.is_fixed() || rb.is_sleeping() {
+                continue;
+            }
+            let (x, y, z) = rb.rotation().to_euler(EulerRot::XYZ);
+            let state = [
+                rb.translation().to_array(),
+                [x, y, z].map(f32::to_degrees),
+                rb.linvel().to_array(),
+                rb.angvel().to_array(),
+            ];
+            for (i, k) in KEYS.iter().enumerate() {
+                if l.last.is_none_or(|old| old[i] != state[i]) {
+                    let _ = d.set_property(id, k, Value::Vector3(state[i]));
+                }
+            }
+            l.last = Some(state);
+        }
+        // Do not feed simulation output back into Rapier as external edits.
+        self.cursor = d.revision();
+    }
+}
+
+#[cfg(test)]
+mod tests;

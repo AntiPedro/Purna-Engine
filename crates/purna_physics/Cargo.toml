@@ -1,0 +1,13 @@
+[package]
+name = "purna_physics"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+[dependencies]
+toml="0.8"
+purna_core = {path="../purna_core"}
+rapier3d = { version = "=0.36.1", features = [] }
+[features]
+deterministic = ["rapier3d/enhanced-determinism"]
+parallel = ["rapier3d/parallel"]
+simd = ["rapier3d/simd8"]
