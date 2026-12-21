@@ -30,6 +30,7 @@ impl Trace {
         &mut self,
         [start, acquired, drawn, end]: [Instant; 4],
         gpu_ms: Option<f64>,
+        cpu_ms: Option<[f64; 4]>,
     ) -> Result<Option<(f64, f64)>> {
         let ms = |a: Instant, b: Instant| b.duration_since(a).as_secs_f64() * 1000.;
         let idle = self.previous.replace(end).map(|prev| ms(prev, start));
@@ -40,6 +41,8 @@ impl Trace {
             self.rows.push(serde_json::json!({
              "frame": self.rows.len()+1,
              "idle_ms":idle, "active_ms":active, "gpu_ms":gpu_ms,
+             "cpu_sync_ms":cpu_ms.map(|c| c[0]), "cpu_cull_ms":cpu_ms.map(|c| c[1]),
+             "cpu_shadow_ms":cpu_ms.map(|c| c[2]), "cpu_encode_ms":cpu_ms.map(|c| c[3]),
              "acquire_ms":ms(start,acquired),"ui_ms":self.ui_ms,
              "scene_ms":self.scene_ms,"encode_ms":encode_ms,
              "submit_ms":self.submit_ms,"present_ms":ms(drawn,end)
@@ -58,10 +61,10 @@ fn idle_is_not_render_time() {
     use std::time::Duration;
     let mut trace = Trace::default();
     let a = Instant::now();
-    assert!(trace.record([a; 4], None).unwrap().is_none());
+    assert!(trace.record([a; 4], None, None).unwrap().is_none());
     let b = a + Duration::from_secs(2);
     let (fps, active) = trace
-        .record([b, b, b, b + Duration::from_millis(12)], None)
+        .record([b, b, b, b + Duration::from_millis(12)], None, None)
         .unwrap()
         .unwrap();
     assert!(fps < 1.);

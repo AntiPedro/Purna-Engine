@@ -411,7 +411,8 @@ impl Client for Studio {
     fn presented(&mut self, g: &Graphics, times: [std::time::Instant; 4]) -> Result<()> {
         let v = &mut self.editor.viewport;
         let gpu = v.metrics().and_then(|scene| scene.gpu_ms);
-        v.timing = self.trace.record(times, gpu)?;
+        let cpu = v.metrics().map(|scene| scene.cpu_ms);
+        v.timing = self.trace.record(times, gpu, cpu)?;
         if self.trace.remaining > 0 {
             g.window.request_redraw()
         }
