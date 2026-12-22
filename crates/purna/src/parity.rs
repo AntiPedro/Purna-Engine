@@ -38,6 +38,9 @@ fn inventory() -> (usize, Vec<(String, bool)>) {
                         || (matches!(name, "InvokeServer" | "InvokeClient")
                             && OBJECT.contains("\"remoteInvokeFn\""))
                 }
+                ("Tool" | "Seat" | "VehicleSeat" | "Accessory" | "Humanoid", _) => {
+                    SERVICES.contains(&format!("{name}=function(id"))
+                }
                 ("Debris", _) => SERVICES.contains(&format!("function debris:{name}(")),
                 ("RunService", _) => SERVICES.contains(&format!("function run:{name}(")),
                 ("CollectionService", _) => {
@@ -83,4 +86,14 @@ fn distinguishes_class_owners() {
     assert!(n >= 3462);
     assert!(methods.contains(&("Players.GetPlayers".into(), true)));
     assert!(!methods.iter().any(|m| m.0 == "Team.GetPlayers"));
+    for method in [
+        "Tool.Activate",
+        "Humanoid.EquipTool",
+        "Humanoid.AddAccessory",
+    ] {
+        assert!(
+            methods.contains(&(method.into(), true)),
+            "{method} is bound and has a Luau test call"
+        );
+    }
 }

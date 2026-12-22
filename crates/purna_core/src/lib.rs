@@ -734,7 +734,10 @@ impl DataModel {
         self.locked(id) || self.children(id).iter().any(|&i| self.protected_tree(i))
     }
     pub fn place_new(&mut self, id: InstanceId) {
-        if !matches!(self.class(id), Some(ClassName::Part | ClassName::MeshPart)) {
+        if !matches!(
+            self.class(id),
+            Some(ClassName::Part | ClassName::MeshPart | ClassName::Seat | ClassName::VehicleSeat)
+        ) {
             return;
         }
         let Some(Value::Vector3(size)) = self.property(id, "Size").cloned() else {

@@ -445,7 +445,10 @@ impl UserData for Object {
                 }
             }
             if matches!(key.as_str(), "Touched" | "TouchEnded")
-                && matches!(d.class(id), Some(C::Part | C::MeshPart | C::SpawnLocation))
+                && matches!(
+                    d.class(id),
+                    Some(C::Part | C::MeshPart | C::SpawnLocation | C::Seat | C::VehicleSeat)
+                )
             {
                 return Ok(L::UserData(lua.create_userdata(ContactSignal(
                     id,
@@ -504,6 +507,28 @@ impl UserData for Object {
                 }
                 None => {
                     let class = d.class(id).map_or("Instance", C::name);
+                    // Gameplay members (Tool.Equipped, Seat.Occupant, Humanoid:EquipTool ...) live in
+                    // the Luau service layer, which sees the same scene through `Object`.
+                    if matches!(
+                        class,
+                        "Tool" | "Seat" | "VehicleSeat" | "Accessory" | "Humanoid"
+                    ) {
+                        drop(d);
+                        let found: Option<mlua::Table> = hook(lua, "member")?.call((
+                            format!("{id:?}"),
+                            Object(id),
+                            class,
+                            key.as_str(),
+                        ))?;
+                        if let Some(found) = found {
+                            return found.get::<L>(1);
+                        }
+                        let d = lua.app_data_ref::<DataModel>().unwrap();
+                        let name = d.name(id).unwrap_or_default();
+                        return Err(Error::runtime(format!(
+                            "{key} is not a valid member of {class} \"{name}\""
+                        )));
+                    }
                     let name = d.name(id).unwrap_or_default();
                     return Err(Error::runtime(format!(
                         "{key} is not a valid member of {class} \"{name}\""
@@ -544,7 +569,13 @@ impl UserData for Object {
                             let target = u.borrow::<Object>()?.0;
                             if !matches!(
                                 d.class(target),
-                                Some(C::Part | C::MeshPart | C::SpawnLocation)
+                                Some(
+                                    C::Part
+                                        | C::MeshPart
+                                        | C::SpawnLocation
+                                        | C::Seat
+                                        | C::VehicleSeat
+                                )
                             ) {
                                 return Err(Error::runtime(format!("{k} expects a BasePart")));
                             }

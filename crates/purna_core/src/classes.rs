@@ -122,7 +122,7 @@ impl ClassName {
             ),
             p("Archivable", "Behavior", PropKind::Bool(true)),
         ];
-        COMMON.iter().chain(self.schema())
+        COMMON.iter().chain(self.schema()).chain(self.extra())
     }
     /// Classes users can insert from the Explorer context menu.
     pub const INSERTABLE: &'static [ClassName] = &[
@@ -414,8 +414,36 @@ impl ClassName {
             _ => None,
         }
     }
+    /// Classes with a physical body (position, size, collision): rendered, simulated and weldable.
+    pub fn is_base_part(self) -> bool {
+        matches!(
+            self,
+            ClassName::Part
+                | ClassName::MeshPart
+                | ClassName::SpawnLocation
+                | ClassName::Seat
+                | ClassName::VehicleSeat
+        )
+    }
+    /// Properties a class adds on top of the schema it shares with a base class.
+    pub fn extra(self) -> &'static [PropDef] {
+        match self {
+            ClassName::Seat => SEAT_PROPS,
+            ClassName::VehicleSeat => VEHICLE_SEAT_PROPS,
+            _ => &[],
+        }
+    }
     /// Public mutations cannot add services, or insert objects into leaf instances.
     pub fn accepts_child(self, child: Self) -> bool {
+        // Seats are parts: they take whatever a part takes.
+        let base = if matches!(self, ClassName::Seat | ClassName::VehicleSeat) {
+            ClassName::Part
+        } else {
+            self
+        };
+        base.accepts_child_of(child)
+    }
+    fn accepts_child_of(self, child: Self) -> bool {
         use ClassName::*;
         match child {
             WedgePart | CornerWedgePart | TrussPart | Seat | VehicleSeat | Tool | Accessory => {
@@ -453,6 +481,8 @@ impl ClassName {
                         | Model
                         | Part
                         | MeshPart
+                        | Tool
+                        | Accessory
                         | ReplicatedStorage
                         | ServerStorage
                         | ServerScriptService
@@ -468,6 +498,7 @@ impl ClassName {
                         | Folder
                         | Model
                         | Part
+                        | Tool
                         | ServerScriptService
                 )
             }
@@ -510,6 +541,18 @@ impl ClassName {
         }
         match self {
             Players => child == Player,
+            Tool | Accessory => matches!(
+                child,
+                Part | MeshPart
+                    | Model
+                    | Folder
+                    | Script
+                    | LocalScript
+                    | ModuleScript
+                    | Attachment
+                    | PointLight
+                    | SpotLight
+            ),
             StarterPlayer if child == Model => true,
             Player | StarterPlayer | Teams | SoundService => {
                 matches!(child, Folder | Script | LocalScript | ModuleScript)
@@ -602,7 +645,11 @@ impl ClassName {
                 const PROPS: &[PropDef] = &[p("Value", "Data", PropKind::Vector3([0.; 3]))];
                 PROPS
             }
-            ClassName::Part | ClassName::MeshPart => PART_PROPS,
+            ClassName::Part | ClassName::MeshPart | ClassName::Seat | ClassName::VehicleSeat => {
+                PART_PROPS
+            }
+            ClassName::Tool => TOOL_PROPS,
+            ClassName::Accessory => ACCESSORY_PROPS,
             ClassName::SpawnLocation => SPAWN_PROPS,
             ClassName::Humanoid => HUMANOID_PROPS,
             ClassName::Attachment => ATTACHMENT_PROPS,
@@ -809,6 +856,7 @@ const HUMANOID_PROPS: &[PropDef] = &[
     p("Jump", "Character", PropKind::Bool(false)),
     p("Sprinting", "Character", PropKind::Bool(false)),
     p("Crouching", "Character", PropKind::Bool(false)),
+    p("Sit", "Character", PropKind::Bool(false)),
     p("Health", "Character", PropKind::Number(100.)),
     p("WalkSpeed", "Character", PropKind::Number(16.)),
     p("JumpPower", "Character", PropKind::Number(32.)),
@@ -875,6 +923,32 @@ const PROMPT_PROPS: &[PropDef] = &[
     p("KeyboardKeyCode", "Behavior", PropKind::Text("E")),
     p("HoldDuration", "Behavior", PropKind::Number(0.)),
     p("MaxActivationDistance", "Behavior", PropKind::Number(10.)),
+];
+const SEAT_PROPS: &[PropDef] = &[p("Disabled", "Behavior", PropKind::Bool(false))];
+const VEHICLE_SEAT_PROPS: &[PropDef] = &[
+    p("Disabled", "Behavior", PropKind::Bool(false)),
+    p("MaxSpeed", "Vehicle", PropKind::Number(25.)),
+    p("Torque", "Vehicle", PropKind::Number(10.)),
+    p("TurnSpeed", "Vehicle", PropKind::Number(1.)),
+    p("HeadsUpDisplay", "Vehicle", PropKind::Bool(true)),
+    p("Throttle", "Vehicle", PropKind::Number(0.)),
+    p("Steer", "Vehicle", PropKind::Number(0.)),
+];
+const ACCESSORY_TYPES: &[&str] = &[
+    "Unknown", "Hat", "Hair", "Face", "Neck", "Shoulder", "Front", "Back", "Waist",
+];
+/// `Tool`s live in a Backpack folder or a character. `GripPos` offsets the Handle from the hand.
+const TOOL_PROPS: &[PropDef] = &[
+    p("Enabled", "Behavior", PropKind::Bool(true)),
+    p("CanBeDropped", "Behavior", PropKind::Bool(true)),
+    p("ManualActivationOnly", "Behavior", PropKind::Bool(false)),
+    p("RequiresHandle", "Behavior", PropKind::Bool(true)),
+    p("ToolTip", "Appearance", PropKind::Text("")),
+    p("GripPos", "Grip", PropKind::Vector3([0.; 3])),
+];
+const ACCESSORY_PROPS: &[PropDef] = &[
+    p("AccessoryType", "Data", PropKind::Enum(ACCESSORY_TYPES, 1)),
+    p("AttachmentPos", "Grip", PropKind::Vector3([0.; 3])),
 ];
 const VEHICLE_PROPS: &[PropDef] = &[
     p("Enabled", "Behavior", PropKind::Bool(true)),
