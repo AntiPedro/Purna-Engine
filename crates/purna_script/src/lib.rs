@@ -90,6 +90,10 @@ impl UserData for ContactSignal {
     }
 }
 mod object;
+/// A Luau-side helper (events, invoke callbacks) registered by `services::BOOT`.
+fn hook(lua: &Lua, name: &str) -> Result<Function> {
+    lua.named_registry_value::<mlua::Table>("hooks")?.get(name)
+}
 fn notify_property(lua: &Lua, id: InstanceId, key: String) -> Result<()> {
     let notify: Function = lua.named_registry_value("property_changed")?;
     notify.call((format!("{id:?}"), key))
@@ -304,13 +308,14 @@ impl Runtime {
                 l.create_sequence_from(d.tagged(key.trim()).into_iter().map(Object))
             })?,
         )?;
-        let (extra, advance, wait, signal, properties, changed): (
+        let (extra, advance, wait, signal, properties, changed, hooks): (
             mlua::Table,
             Function,
             Function,
             Function,
             Function,
             Function,
+            mlua::Table,
         ) = lua.load(services::BOOT).set_name("PurnaServices").eval()?;
         lua.globals().set("purnaTagged", L::Nil)?;
         lua.globals().set("purnaContext", L::Nil)?;
@@ -319,6 +324,7 @@ impl Runtime {
         lua.set_named_registry_value("wait_for_child", wait)?;
         lua.set_named_registry_value("humanoid_signal", signal)?;
         lua.set_named_registry_value("services", extra)?;
+        lua.set_named_registry_value("hooks", hooks)?;
         lua.globals()
             .set("require", lua.create_function(require)?)?;
         lua.sandbox(true)?;

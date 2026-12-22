@@ -1,3 +1,11 @@
+# Editor design v3 — flat Sentez + class batch 1
+
+Replaced the v2 floating-card chrome with a faithful port of the Sentez layout: the exact Sentez dark/light palette, chrome (menu, ribbon, dock tab strips, status bar) on the darker `side` tone, content on `bg`, panels edge to edge with 1 px hairline separators (also the resize handles), outline-free filled controls, 12 px controls / 16 px menus, round icon buttons, Inter typography. `theme.rs` is the single source; `kit.rs` widgets were already Sentez-shaped and are unchanged. Screenshots: `docs/screenshots/design-v3-*.png` (CPU raster harness, no 3D viewport; faint diagonal seams on translucent plates are a harness artefact).
+
+Class batch 1 (all backed by Luau tests in `crates/purna_script/src/tests.rs`, receivers listed in `parity.rs`): `IntValue` (whole numbers, now `full`), `ObjectValue` and `CFrameValue` (`Value`, destroyed targets read as nil; script-side, not serialized), `Changed` on every value object, `BindableEvent` (`Event`, `Fire`, `Wait`), `BindableFunction` (`OnInvoke`, `Invoke`) and the `Debris` service (`AddItem`). They are now insertable from Explorer and `Instance.new`. Fixed: comparing an instance with itself (`a == a`) raised a userdata borrow error. See `docs/CLASSES.md` for the plan of the next batches.
+
+`cargo fmt`, `cargo clippy --workspace --all-targets --locked -- -D warnings` and `cargo test --workspace` pass on Linux. No interactive desktop, Windows or GPU visual check.
+
 # Editor design v2 — floating cards
 
 Redesigned `purna_editor` chrome from the Sentez (Rust + egui) language: panels are rounded floating cards on a darker canvas with 6 px gutters, a card-shaped ribbon, canvas-coloured menu/status bars, a sliding segmented tab control, and one 140 ms ease for every hover, selection, toggle and chevron (`kit::ease`). The running indicator breathes while Play is active. The viewport texture follows the card's rounded corners.

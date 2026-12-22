@@ -174,7 +174,46 @@ function tween:Create(obj,info,goals)
  end
  return self
 end
-return {CollectionService=collection,RunService=run,TweenService=tween,UserInputService=input,InputService=input}, function(dt,postPhase)
+local debris={Name='Debris'}
+function debris:AddItem(item,lifetime)
+ assert(type(item)=='userdata','Debris:AddItem expects an Instance')
+ lifetime=lifetime or 10
+ assert(type(lifetime)=='number' and lifetime>=0 and lifetime<math.huge,'invalid lifetime')
+ task.delay(lifetime,function() pcall(function() item:Destroy() end) end)
+end
+local bindables,valueEvents,invokes={},{},{}
+local function bindable(id)
+ local b=bindables[id]
+ if not b then
+  local s,f=signal()
+  b={s,f}
+  bindables[id]=b
+ end
+ return b
+end
+local function valueChanged(id,obj)
+ local s=valueEvents[id]
+ if not s then
+  local fire
+  s,fire=signal()
+  valueEvents[id]=s
+  propertySignal(id,'Value'):Connect(function() fire(obj.Value) end)
+ end
+ return s
+end
+local hooks={
+ event=function(id) return bindable(id)[1] end,
+ fire=function(id,...) bindable(id)[2](...) end,
+ changed=valueChanged,
+ setInvoke=function(id,f) invokes[id]=f end,
+ getInvoke=function(id) return invokes[id] end,
+ invoke=function(id,...)
+  local f=invokes[id]
+  if not f then error('Attempted to call BindableFunction.Invoke with no OnInvoke callback') end
+  return f(...)
+ end,
+}
+return {CollectionService=collection,RunService=run,TweenService=tween,UserInputService=input,InputService=input,Debris=debris}, function(dt,postPhase)
  if postPhase then
   after(dt)
   beat(dt)
@@ -196,5 +235,5 @@ return {CollectionService=collection,RunService=run,TweenService=tween,UserInput
  end
  step(now,dt)
  before(dt)
-end,waitForChild,humanoidSignal,propertySignal,propertyChanged
+end,waitForChild,humanoidSignal,propertySignal,propertyChanged,hooks
 "#;

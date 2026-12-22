@@ -485,7 +485,6 @@ if ui.button(tr("Run Benchmark")).clicked(){match std::env::current_exe().and_th
                 ui.spacing_mut().item_spacing.x = 8.;
                 egui::Frame::new()
                     .fill(p.surface)
-                    .stroke(egui::Stroke::new(1.0_f32, p.line))
                     .corner_radius(kit::cr(18.))
                     .inner_margin(egui::Margin::symmetric(6, 3))
                     .show(ui, |ui| {
@@ -568,9 +567,9 @@ if ui.button(tr("Run Benchmark")).clicked(){match std::env::current_exe().and_th
             });
             ui.add_space(4.);
             egui::Frame::new()
-                .fill(p.bg)
+                .fill(egui::Color32::TRANSPARENT)
                 .corner_radius(kit::cr(theme::R_PANEL as f32))
-                .inner_margin(egui::Margin::symmetric(8, 5))
+                .inner_margin(egui::Margin::symmetric(2, 5))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     egui::ScrollArea::horizontal()

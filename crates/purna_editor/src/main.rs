@@ -150,7 +150,7 @@ impl Editor {
             }
         }
         self.viewport.size = None;
-        // Painted before any panel; the dock area is transparent: paint the canvas the floating cards rest on.
+        // Painted before any panel; the dock area is transparent: paint the chrome tone behind it.
         ctx.layer_painter(egui::LayerId::background()).rect_filled(
             ctx.screen_rect(),
             0.0,

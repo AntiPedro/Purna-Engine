@@ -10,7 +10,11 @@ impl UserData for Object {
         });
         m.add_method("GetPropertyChangedSignal", |lua, o, key: String| {
             let d = lua.app_data_ref::<DataModel>().unwrap();
-            if d.class(o.0).is_none() || (key != "Name" && d.property(o.0, &key).is_none()) {
+            let virtual_value =
+                key == "Value" && matches!(d.class(o.0), Some(C::ObjectValue | C::CFrameValue));
+            if d.class(o.0).is_none()
+                || (key != "Name" && !virtual_value && d.property(o.0, &key).is_none())
+            {
                 return Err(Error::runtime(format!("{key} is not a valid property")));
             }
             drop(d);
@@ -262,18 +266,72 @@ impl UserData for Object {
             };
             d.set_attribute(o.0, &key, next).map_err(Error::external)
         });
+        m.add_method("Fire", |lua, o, args: MultiValue| {
+            let class = lua.app_data_ref::<DataModel>().unwrap().class(o.0);
+            if class != Some(C::BindableEvent) {
+                return Err(Error::runtime("Fire requires a BindableEvent"));
+            }
+            hook(lua, "fire")?.call::<()>((format!("{:?}", o.0), args))
+        });
+        m.add_method("Invoke", |lua, o, args: MultiValue| {
+            let class = lua.app_data_ref::<DataModel>().unwrap().class(o.0);
+            if class != Some(C::BindableFunction) {
+                return Err(Error::runtime("Invoke requires a BindableFunction"));
+            }
+            hook(lua, "invoke")?.call::<MultiValue>((format!("{:?}", o.0), args))
+        });
         m.add_method("GetChildren", |lua, o, ()| {
             let d = lua.app_data_ref::<DataModel>().unwrap();
             lua.create_sequence_from(d.children(o.0).iter().copied().map(Object))
         });
-        m.add_meta_method(MetaMethod::Eq, |_, a, b: mlua::AnyUserData| {
-            Ok(a.0 == b.borrow::<Object>()?.0)
-        });
+        // A function, not a method: comparing an instance with itself would
+        // otherwise borrow the same userdata twice.
+        m.add_meta_function(
+            MetaMethod::Eq,
+            |_, (a, b): (mlua::AnyUserData, mlua::AnyUserData)| {
+                let left = a.borrow::<Object>()?.0;
+                let right = b.borrow::<Object>()?.0;
+                Ok(left == right)
+            },
+        );
         m.add_meta_method(MetaMethod::Index, |lua, o, key: String| {
             let d = lua.app_data_ref::<DataModel>().unwrap();
             let id = o.0;
             if key == "WaitForChild" {
                 return lua.named_registry_value("wait_for_child");
+            }
+            match (d.class(id), key.as_str()) {
+                (Some(C::BindableEvent), "Event") => {
+                    drop(d);
+                    return hook(lua, "event")?.call::<L>(format!("{id:?}"));
+                }
+                (Some(C::BindableFunction), "OnInvoke") => {
+                    drop(d);
+                    return hook(lua, "getInvoke")?.call::<L>(format!("{id:?}"));
+                }
+                (Some(c), "Changed") if c.is_value_object() => {
+                    drop(d);
+                    return hook(lua, "changed")?.call::<L>((format!("{id:?}"), Object(id)));
+                }
+                (Some(C::ObjectValue), "Value") => {
+                    let held: L = lua.named_registry_value(&format!("value:{id:?}"))?;
+                    // A destroyed target reads as nil, like Roblox.
+                    if let L::UserData(u) = &held {
+                        if u.borrow::<Object>().is_ok_and(|t| d.class(t.0).is_none()) {
+                            return Ok(L::Nil);
+                        }
+                    }
+                    return Ok(held);
+                }
+                (Some(C::CFrameValue), "Value") => {
+                    let held: L = lua.named_registry_value(&format!("value:{id:?}"))?;
+                    if held.is_nil() {
+                        let identity = cframe::Frame(glam::Vec3::ZERO, glam::Quat::IDENTITY);
+                        return Ok(L::UserData(lua.create_userdata(identity)?));
+                    }
+                    return Ok(held);
+                }
+                _ => {}
             }
             if d.class(id) == Some(C::Camera) && key == "CameraSubject" {
                 return lua.named_registry_value(&format!("subject:{id:?}"));
@@ -370,6 +428,44 @@ impl UserData for Object {
             if d.locked(id) || k == "Source" || k == "Locked" {
                 return Err(Error::runtime("read-only"));
             }
+            match (d.class(id), k.as_str()) {
+                (Some(C::BindableFunction), "OnInvoke") => {
+                    if !matches!(v, L::Function(_) | L::Nil) {
+                        return Err(Error::runtime("OnInvoke expects a function"));
+                    }
+                    drop(d);
+                    return hook(lua, "setInvoke")?.call::<()>((format!("{id:?}"), v));
+                }
+                (Some(C::ObjectValue), "Value") => {
+                    match &v {
+                        L::UserData(u) => drop(u.borrow::<Object>()?),
+                        L::Nil => {}
+                        _ => return Err(Error::runtime("expected Instance or nil")),
+                    }
+                    drop(d);
+                    lua.set_named_registry_value(&format!("value:{id:?}"), v)?;
+                    return notify_property(lua, id, k);
+                }
+                (Some(C::CFrameValue), "Value") => {
+                    match &v {
+                        L::UserData(u) => drop(u.borrow::<cframe::Frame>()?),
+                        _ => return Err(Error::runtime("expected CFrame")),
+                    }
+                    drop(d);
+                    lua.set_named_registry_value(&format!("value:{id:?}"), v)?;
+                    return notify_property(lua, id, k);
+                }
+                _ => {}
+            }
+            let v = match v {
+                // IntValue stores whole numbers only.
+                L::Number(n)
+                    if k == "Value" && d.class(id) == Some(C::IntValue) && n.is_finite() =>
+                {
+                    L::Number(n.round())
+                }
+                other => other,
+            };
             if k == "CameraSubject" && d.class(id) == Some(C::Camera) {
                 if let L::UserData(ref object) = v {
                     object.borrow::<Object>()?;

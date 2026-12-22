@@ -29,6 +29,8 @@ fn inventory() -> (usize, Vec<(String, bool)>) {
                     | "WorldRoot",
                     _,
                 ) => registrations.contains(&name),
+                ("BindableEvent" | "BindableFunction", _) => registrations.contains(&name),
+                ("Debris", _) => SERVICES.contains(&format!("function debris:{name}(")),
                 ("RunService", _) => SERVICES.contains(&format!("function run:{name}(")),
                 ("CollectionService", _) => {
                     SERVICES.contains(&format!("function collection:{name}("))

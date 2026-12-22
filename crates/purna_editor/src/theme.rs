@@ -1,11 +1,17 @@
-//! Purna visual identity, built on the Sentez design language (v2).
+//! Purna visual identity: the Sentez design language, v3 ("flat").
 //!
-//! * A strict black-and-white palette with a dark and a light variant. Colour is
-//!   reserved for meaning (warnings, errors, class icons).
-//! * Floating cards: every dock panel is a rounded card resting on a darker
-//!   `canvas`, separated by an 8 px gutter. No heavy borders anywhere.
+//! v3 replaces the v2 floating-card chrome. The layout now follows Sentez
+//! (Rust + egui) itself:
+//!
+//! * One flat black-and-white palette with the exact Sentez dark and light
+//!   values. Colour is reserved for meaning (warnings, errors, class icons).
+//! * Chrome (menu, ribbon, dock tab strips, status bar) sits on the darker
+//!   `side` tone; content (viewport, Explorer, Properties, code) sits on `bg`.
+//!   Panels are separated by 1 px hairlines, never by gutters or shadows.
+//! * Idle controls are quiet filled fields without outlines; hover brightens,
+//!   press adds the hairline tone. Primary actions use the inverted `ink` fill.
 //! * Inter typography in four faces (regular, medium, semibold, italic).
-//! * Generous corner radii: 10 px controls, 12 px menus, 14 px cards, 16 px windows.
+//! * 12 px controls, 16 px menus and windows, fully round icon buttons.
 //! * Soft motion: every hover / selection / toggle eases over ~140 ms.
 //!
 //! Every colour in the editor chrome comes from [`Pal`]; widgets never hard-code
@@ -20,27 +26,25 @@ use std::sync::Arc;
 
 static LIGHT: AtomicBool = AtomicBool::new(false);
 
-/// Corner radius of buttons, inputs and rows.
-pub const R_CONTROL: u8 = 10;
-/// Corner radius of menus and popups.
-pub const R_MENU: u8 = 12;
+/// Corner radius of buttons, inputs and rows (Sentez: 12).
+pub const R_CONTROL: u8 = 12;
+/// Corner radius of menus and popups (Sentez: 16).
+pub const R_MENU: u8 = 16;
 /// Corner radius of windows and modals.
 pub const R_CARD: u8 = 16;
-/// Corner radius of the floating dock panels.
-pub const R_PANEL: u8 = 14;
-/// Gutter between dock panels and around the dock area.
-pub const GUTTER: i8 = 6;
+/// Dock panels are flat and edge to edge.
+pub const R_PANEL: u8 = 0;
 
 /// Semantic colour palette. Fields are named after their role, not their value.
 #[derive(Clone, Copy)]
 pub struct Pal {
-    /// Window canvas: the surface the floating cards rest on, plus the chrome bars.
+    /// Chrome surface: menu, ribbon, tab strips and the status bar.
     pub canvas: Color32,
-    /// Docked panel (card) / window background.
+    /// Content surface: docked panels and windows.
     pub bg: Color32,
     /// Recessed surface: text inputs and the code well.
     pub side: Color32,
-    /// Raised control and card background.
+    /// Idle control and group background.
     pub surface: Color32,
     /// Hovered control background.
     pub hover: Color32,
@@ -72,13 +76,13 @@ impl Pal {
     pub const fn new(dark: bool) -> Pal {
         if dark {
             Pal {
-                canvas: rgb(0x11, 0x11, 0x11),
-                bg: rgb(0x1d, 0x1d, 0x1d),
-                side: rgb(0x15, 0x15, 0x15),
-                surface: rgb(0x27, 0x27, 0x27),
-                hover: rgb(0x31, 0x31, 0x31),
-                line: rgb(0x2f, 0x2f, 0x2f),
-                panel: rgb(0x25, 0x25, 0x25),
+                canvas: rgb(0x18, 0x18, 0x18),
+                bg: rgb(0x21, 0x21, 0x21),
+                side: rgb(0x18, 0x18, 0x18),
+                surface: rgb(0x2c, 0x2c, 0x2c),
+                hover: rgb(0x38, 0x38, 0x38),
+                line: rgb(0x3d, 0x3d, 0x3d),
+                panel: rgb(0x2b, 0x2b, 0x2b),
                 fg: rgb(0xf2, 0xf2, 0xf2),
                 muted: rgb(0xa3, 0xa3, 0xa3),
                 ink: rgb(0xf2, 0xf2, 0xf2),
@@ -89,12 +93,12 @@ impl Pal {
             }
         } else {
             Pal {
-                canvas: rgb(0xec, 0xec, 0xec),
+                canvas: rgb(0xf7, 0xf7, 0xf7),
                 bg: rgb(0xff, 0xff, 0xff),
-                side: rgb(0xf5, 0xf5, 0xf5),
-                surface: rgb(0xf3, 0xf3, 0xf3),
-                hover: rgb(0xe9, 0xe9, 0xe9),
-                line: rgb(0xe2, 0xe2, 0xe2),
+                side: rgb(0xf7, 0xf7, 0xf7),
+                surface: rgb(0xf4, 0xf4, 0xf4),
+                hover: rgb(0xec, 0xec, 0xec),
+                line: rgb(0xe5, 0xe5, 0xe5),
                 panel: rgb(0xff, 0xff, 0xff),
                 fg: rgb(0x0d, 0x0d, 0x0d),
                 muted: rgb(0x73, 0x73, 0x73),
@@ -245,7 +249,7 @@ pub fn apply(ctx: &egui::Context, light: bool) {
     } else {
         Visuals::dark()
     };
-    v.panel_fill = p.canvas;
+    v.panel_fill = p.bg;
     v.window_fill = p.panel;
     v.extreme_bg_color = p.side;
     v.faint_bg_color = Pal::alpha(p.fg, if light { 7 } else { 8 });
@@ -279,25 +283,26 @@ pub fn apply(ctx: &egui::Context, light: bool) {
         w.corner_radius = CornerRadius::same(R_CONTROL);
         w.expansion = 0.0;
     }
-    let hover_line = Pal::alpha(p.fg, if light { 70 } else { 90 });
-    let press_line = Pal::alpha(p.fg, if light { 130 } else { 150 });
-    let pressed = Pal::alpha(p.fg, if light { 40 } else { 64 });
+    // Sentez v3: idle controls are quiet filled fields with no outline; hover
+    // brightens them; press adds the hairline tone. Only inputs get an outline
+    // when focused.
+    let press_line = Pal::alpha(p.fg, if light { 60 } else { 80 });
     v.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, p.fg);
     v.widgets.inactive.bg_fill = p.surface;
     v.widgets.inactive.weak_bg_fill = p.surface;
-    v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, p.line);
+    v.widgets.inactive.bg_stroke = Stroke::NONE;
     v.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, p.fg);
     v.widgets.hovered.bg_fill = p.hover;
     v.widgets.hovered.weak_bg_fill = p.hover;
-    v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, hover_line);
+    v.widgets.hovered.bg_stroke = Stroke::NONE;
     v.widgets.active.fg_stroke = Stroke::new(1.0_f32, p.fg);
-    v.widgets.active.bg_fill = pressed;
-    v.widgets.active.weak_bg_fill = pressed;
+    v.widgets.active.bg_fill = p.line;
+    v.widgets.active.weak_bg_fill = p.line;
     v.widgets.active.bg_stroke = Stroke::new(1.0_f32, press_line);
     v.widgets.open.fg_stroke = Stroke::new(1.0_f32, p.fg);
     v.widgets.open.bg_fill = p.hover;
     v.widgets.open.weak_bg_fill = p.hover;
-    v.widgets.open.bg_stroke = Stroke::new(1.0_f32, hover_line);
+    v.widgets.open.bg_stroke = Stroke::NONE;
     v.window_shadow = egui::epaint::Shadow {
         offset: [0, 12],
         blur: 40,
@@ -348,43 +353,32 @@ pub fn apply(ctx: &egui::Context, light: bool) {
     });
 }
 
-/// Dock chrome: every leaf is a floating rounded card (tab strip on top, body
-/// below) resting on the canvas. Gutters between cards double as resize handles
-/// and only show a line while hovered or dragged.
+/// Dock chrome (Sentez v3): flat panels that touch edge to edge. The tab strip
+/// sits on the `side` tone with a hairline underneath, the body on `bg`. The
+/// 1 px separators between panels are the resize handles and brighten while
+/// hovered or dragged.
 pub fn dock_style(base: &egui::Style) -> egui_dock::Style {
     let p = pal();
     let mut style = egui_dock::Style::from_egui(base);
-    let top = CornerRadius {
-        nw: R_PANEL,
-        ne: R_PANEL,
-        sw: 0,
-        se: 0,
-    };
-    let bottom = CornerRadius {
-        nw: 0,
-        ne: 0,
-        sw: R_PANEL,
-        se: R_PANEL,
-    };
-    style.dock_area_padding = Some(Margin::same(GUTTER));
+    style.dock_area_padding = None;
     style.main_surface_border_stroke = Stroke::NONE;
     style.main_surface_border_rounding = CornerRadius::ZERO;
-    style.tab_bar.height = 34.;
+    style.tab_bar.height = 36.;
     style.tab_bar.show_scroll_bar_on_overflow = false;
-    style.tab_bar.bg_fill = p.bg;
+    style.tab_bar.bg_fill = p.side;
     style.tab_bar.hline_color = p.line;
-    style.tab_bar.corner_radius = top;
+    style.tab_bar.corner_radius = CornerRadius::ZERO;
     style.tab.hline_below_active_tab_name = false;
     style.tab.minimum_width = Some(56.);
     style.tab.tab_body.inner_margin = Margin::same(8);
     style.tab.tab_body.bg_fill = p.bg;
     style.tab.tab_body.stroke = Stroke::NONE;
-    style.tab.tab_body.corner_radius = bottom;
-    style.separator.width = (GUTTER as f32) * 2.;
-    style.separator.extra_interact_width = 2.;
-    style.separator.color_idle = Color32::TRANSPARENT;
-    style.separator.color_hovered = Pal::alpha(p.fg, 60);
-    style.separator.color_dragged = Pal::alpha(p.fg, 120);
+    style.tab.tab_body.corner_radius = CornerRadius::ZERO;
+    style.separator.width = 1.;
+    style.separator.extra_interact_width = 4.;
+    style.separator.color_idle = p.line;
+    style.separator.color_hovered = Pal::alpha(p.fg, 90);
+    style.separator.color_dragged = Pal::alpha(p.fg, 160);
     style.buttons.close_tab_color = p.muted;
     style.buttons.close_tab_active_color = p.fg;
     style.buttons.add_tab_color = p.muted;
@@ -396,12 +390,12 @@ pub fn dock_style(base: &egui::Style) -> egui_dock::Style {
     // Tabs are soft pills inside the strip: the active one gets a plate.
     let pill = CornerRadius::same(R_CONTROL);
     for (tab, text, fill) in [
-        (&mut style.tab.active, p.fg, p.surface),
-        (&mut style.tab.focused, p.fg, p.surface),
+        (&mut style.tab.active, p.fg, p.hover),
+        (&mut style.tab.focused, p.fg, p.hover),
         (&mut style.tab.inactive, p.muted, Color32::TRANSPARENT),
-        (&mut style.tab.hovered, p.fg, p.hover),
-        (&mut style.tab.active_with_kb_focus, p.fg, p.surface),
-        (&mut style.tab.focused_with_kb_focus, p.fg, p.surface),
+        (&mut style.tab.hovered, p.fg, p.surface),
+        (&mut style.tab.active_with_kb_focus, p.fg, p.hover),
+        (&mut style.tab.focused_with_kb_focus, p.fg, p.hover),
         (
             &mut style.tab.inactive_with_kb_focus,
             p.muted,

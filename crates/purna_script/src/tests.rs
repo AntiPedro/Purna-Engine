@@ -692,3 +692,101 @@ fn metadata_and_vm_context() {
     assert!(client.start_player(&mut d, None).0.is_some());
     assert!(client.run(&mut d,None,"local r=game:GetService('RunService');assert(r:IsClient() and not r:IsServer() and not r:IsEdit())").is_empty());
 }
+
+#[test]
+fn value_objects_fire_changed_and_round() {
+    let mut vm = Runtime::new().unwrap();
+    let mut d = DataModel::new();
+    let out = vm.run(
+        &mut d,
+        None,
+        r#"
+        local n = Instance.new('IntValue', workspace)
+        n.Value = 2.6
+        assert(n.Value == 3)
+        n.Changed:Connect(function(v)
+            workspace:SetAttribute('seen', v)
+            workspace:SetAttribute('count', (workspace:GetAttribute('count') or 0) + 1)
+        end)
+        n.Value = 7
+        n.Value = 7
+        local s = Instance.new('StringValue', workspace)
+        s.Value = 'hi'
+        assert(s.Value == 'hi')
+        local target = Instance.new('Part', workspace)
+        local o = Instance.new('ObjectValue', workspace)
+        assert(o.Value == nil)
+        o.Changed:Connect(function() workspace:SetAttribute('hits', (workspace:GetAttribute('hits') or 0) + 1) end)
+        o.Value = target
+        assert(o.Value == o.Value, 'an instance equals itself')
+        assert(o.Value == target)
+        target:Destroy()
+        assert(o.Value == nil, 'destroyed targets read as nil')
+        local c = Instance.new('CFrameValue', workspace)
+        assert(c.Value.Position == Vector3.zero)
+        c.Value = CFrame.new(1, 2, 3)
+        assert(c.Value.Position == Vector3.new(1, 2, 3))
+        print('ok')
+    "#,
+    );
+    assert_eq!(out, vec![Message::Print("ok".into())], "{out:?}");
+    assert!(vm.tick(&mut d, 0.1).is_empty());
+    assert!(vm.tick(&mut d, 0.1).is_empty());
+    let attrs = d.attributes(d.service(C::Workspace)).unwrap();
+    assert_eq!(attrs.get("seen"), Some(&Value::Number(7.)));
+    assert_eq!(attrs.get("count"), Some(&Value::Number(1.)));
+    assert_eq!(attrs.get("hits"), Some(&Value::Number(1.)));
+}
+
+#[test]
+fn bindables_connect_fire_and_invoke() {
+    let mut vm = Runtime::new().unwrap();
+    let mut d = DataModel::new();
+    let out = vm.run(
+        &mut d,
+        None,
+        r#"
+        local e = Instance.new('BindableEvent', workspace)
+        local got
+        e.Event:Connect(function(a, b) got = a + b end)
+        e:Fire(2, 5)
+        assert(got == 7)
+        local w = Instance.new('BindableEvent', workspace)
+        task.spawn(function() print(w.Event:Wait()) end)
+        w:Fire('waited')
+        local f = Instance.new('BindableFunction', workspace)
+        f.OnInvoke = function(x) return x * 2, 'done' end
+        local a, b = f:Invoke(21)
+        assert(a == 42 and b == 'done')
+        assert(not pcall(function() Instance.new('BindableFunction', workspace):Invoke() end))
+        assert(not pcall(function() e:Invoke() end))
+        print('ok')
+    "#,
+    );
+    assert_eq!(
+        out,
+        vec![Message::Print("waited".into()), Message::Print("ok".into())],
+        "{out:?}"
+    );
+}
+
+#[test]
+fn debris_removes_items_after_their_lifetime() {
+    let mut vm = Runtime::new().unwrap();
+    let mut d = DataModel::new();
+    let out = vm.run(
+        &mut d,
+        None,
+        r#"
+        local p = Instance.new('Part', workspace)
+        p.Name = 'Brief'
+        game:GetService('Debris'):AddItem(p, 0.5)
+        assert(workspace:FindFirstChild('Brief'))
+    "#,
+    );
+    assert!(out.is_empty(), "{out:?}");
+    vm.tick(&mut d, 0.25);
+    assert!(d.child(d.service(C::Workspace), "Brief").is_some());
+    vm.tick(&mut d, 0.5);
+    assert!(d.child(d.service(C::Workspace), "Brief").is_none());
+}

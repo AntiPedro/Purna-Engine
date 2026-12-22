@@ -43,6 +43,7 @@ fn blit(textures: &mut HashMap<egui::TextureId, Tex>, delta: &egui::TexturesDelt
     }
 }
 
+#[allow(clippy::chunks_exact_to_as_chunks)]
 fn raster(
     textures: &HashMap<egui::TextureId, Tex>,
     prims: &[egui::ClippedPrimitive],

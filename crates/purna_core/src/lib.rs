@@ -459,6 +459,13 @@ impl DataModel {
         if !def.accepts(&value) {
             return Err(CoreError::TypeMismatch(name.to_owned()));
         }
+        // IntValue stores whole numbers only, whoever writes it (editor, AI, Luau).
+        let value = match value {
+            Value::Number(n) if node.class == ClassName::IntValue && name == "Value" => {
+                Value::Number(n.round())
+            }
+            other => other,
+        };
         self.node_mut(id)?.props.insert(def.name, value);
         Ok(())
     }

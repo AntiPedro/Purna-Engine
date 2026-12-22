@@ -335,6 +335,22 @@ impl ClassName {
         }
     }
 
+    /// `ValueBase` descendants (IntValue, StringValue ...): one `Value` plus a `Changed` event.
+    pub fn is_value_object(self) -> bool {
+        use ClassName::*;
+        matches!(
+            self,
+            IntValue
+                | NumberValue
+                | StringValue
+                | BoolValue
+                | ObjectValue
+                | Color3Value
+                | Vector3Value
+                | CFrameValue
+        )
+    }
+
     /// Whether this class is a service (or the root) that cannot be destroyed.
     pub fn is_service(self) -> bool {
         matches!(
