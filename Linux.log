@@ -1,5 +1,141 @@
-rustc 1.100.1 (20ddd0171 2026-11-25)
-fmt exit=0
++                            C::Fire => {
++                                (1. - life * 0.6) * (num(id, "Size", 5.) * 1.4).clamp(3., 12.)
++                            }
+                             C::Sparkles => 2.5 + (t * 6. + seed).sin().abs() * 2.5,
+                             _ => (num(id, "Size", 0.45) * 9.).clamp(2.5, 10.),
+                         };
+Diff in /home/runner/work/Purna-Engine/Purna-Engine/crates/purna_editor/src/viewport.rs:335:
+             }
+             C::Beam | C::Trail => {
+                 let a0 = match m.property(id, "Attachment0") {
+-                    Some(Value::Text(p)) if !p.is_empty() => m.resolve_path(p).and_then(|x| world_pos_of(m, x)),
++                    Some(Value::Text(p)) if !p.is_empty() => {
++                        m.resolve_path(p).and_then(|x| world_pos_of(m, x))
++                    }
+                     _ => None,
+                 };
+                 let a1 = match m.property(id, "Attachment1") {
+Diff in /home/runner/work/Purna-Engine/Purna-Engine/crates/purna_editor/src/viewport.rs:342:
+-                    Some(Value::Text(p)) if !p.is_empty() => m.resolve_path(p).and_then(|x| world_pos_of(m, x)),
++                    Some(Value::Text(p)) if !p.is_empty() => {
++                        m.resolve_path(p).and_then(|x| world_pos_of(m, x))
++                    }
+                     _ => None,
+                 };
+                 if let (Some(p0), Some(p1)) = (a0, a1) {
+Diff in /home/runner/work/Purna-Engine/Purna-Engine/crates/purna_editor/src/viewport.rs:346:
+-                    if let (Some(s0), Some(s1)) = (project_world(vp, rect, p0), project_world(vp, rect, p1)) {
++                    if let (Some(s0), Some(s1)) =
++                        (project_world(vp, rect, p0), project_world(vp, rect, p1))
++                    {
+                         let col = color3_rgba(m, id, "Color", [0.35, 0.82, 1.], 220);
+                         let w = num(id, "Width0", 1.).clamp(0.5, 8.) * 3.0;
+                         painter.line_segment([s0, s1], egui::Stroke::new(w, col));
+Diff in /home/runner/work/Purna-Engine/Purna-Engine/crates/purna_editor/src/viewport.rs:388:
+                                 })
+                                 .unwrap_or_else(|| m.name(id).unwrap_or("BillboardGui").to_owned());
+                             let card = egui::Rect::from_center_size(sp, egui::vec2(130., 28.));
+-                            painter.rect_filled(card, 6.0, Color32::from_rgba_unmultiplied(18, 22, 34, 210));
+-                            painter.rect_stroke(card, 6.0, egui::Stroke::new(1., Color32::from_rgb(90, 145, 255)), egui::StrokeKind::Inside);
+-                            painter.text(card.center(), egui::Align2::CENTER_CENTER, label, egui::FontId::proportional(12.5), Color32::WHITE);
++                            painter.rect_filled(
++                                card,
++                                6.0,
++                                Color32::from_rgba_unmultiplied(18, 22, 34, 210),
++                            );
++                            painter.rect_stroke(
++                                card,
++                                6.0,
++                                egui::Stroke::new(1., Color32::from_rgb(90, 145, 255)),
++                                egui::StrokeKind::Inside,
++                            );
++                            painter.text(
++                                card.center(),
++                                egui::Align2::CENTER_CENTER,
++                                label,
++                                egui::FontId::proportional(12.5),
++                                Color32::WHITE,
++                            );
+                         }
+                     }
+                 }
+Diff in /home/runner/work/Purna-Engine/Purna-Engine/crates/purna_editor/src/viewport.rs:410:
+         {
+             continue;
+         }
+-        let has_list = m.children(gui_id).iter().any(|&c| m.class(c) == Some(C::UIListLayout));
++        let has_list = m
++            .children(gui_id)
++            .iter()
++            .any(|&c| m.class(c) == Some(C::UIListLayout));
+         let mut cursor_y = rect.top() + 54.;
+         for &cid in m.children(gui_id) {
+             let Some(cc) = m.class(cid) else { continue };
+Diff in /home/runner/work/Purna-Engine/Purna-Engine/crates/purna_editor/src/viewport.rs:417:
+             if !matches!(
+                 cc,
+-                C::Frame | C::TextLabel | C::TextButton | C::TextBox | C::ImageLabel | C::ImageButton | C::ScrollingFrame
++                C::Frame
++                    | C::TextLabel
++                    | C::TextButton
++                    | C::TextBox
++                    | C::ImageLabel
++                    | C::ImageButton
++                    | C::ScrollingFrame
+             ) {
+                 continue;
+             }
+Diff in /home/runner/work/Purna-Engine/Purna-Engine/crates/purna_editor/src/viewport.rs:447:
+                 .iter()
+                 .find(|&&x| m.class(x) == Some(C::UICorner))
+                 .map_or(4.0, |&x| num(x, "CornerRadius", 8.0));
+-            let bg_alpha = ((1.0 - num(cid, "BackgroundTransparency", 0.15).clamp(0., 1.)) * 255.) as u8;
++            let bg_alpha =
++                ((1.0 - num(cid, "BackgroundTransparency", 0.15).clamp(0., 1.)) * 255.) as u8;
+             let bg = color3_rgba(m, cid, "BackgroundColor3", [0.14, 0.17, 0.24], bg_alpha);
+             painter.rect_filled(elem_rect, corner, bg);
+-            if let Some(&stroke_id) = m.children(cid).iter().find(|&&x| m.class(x) == Some(C::UIStroke)) {
++            if let Some(&stroke_id) = m
++                .children(cid)
++                .iter()
++                .find(|&&x| m.class(x) == Some(C::UIStroke))
++            {
+                 if m.property(stroke_id, "Enabled") != Some(&Value::Bool(false)) {
+                     let scol = color3_rgba(m, stroke_id, "Color", [0.35, 0.56, 0.96], 230);
+                     painter.rect_stroke(
+Diff in /home/runner/work/Purna-Engine/Purna-Engine/crates/purna_renderer/src/lib.rs:6:
+ mod post;
+ mod skin;
+ mod spatial;
+-pub use glam::{Mat4, Vec3};
+ use glam::{EulerRot, Mat4, Quat};
++pub use glam::{Mat4, Vec3};
+ pub use gpu::Renderer;
+ use purna_core::Value::*;
+ use purna_core::{ClassName as C, DataModel, Geometry};
+Diff in /home/runner/work/Purna-Engine/Purna-Engine/crates/purna_renderer/src/lib.rs:171:
+         let mut stack = vec![model.service(C::Workspace)];
+         while let Some(id) = stack.pop() {
+             stack.extend_from_slice(model.children(id));
+-            if matches!(model.class(id), Some(C::PointLight | C::SpotLight | C::SurfaceLight))
+-                && out.local.len() < 8
++            if matches!(
++                model.class(id),
++                Some(C::PointLight | C::SpotLight | C::SurfaceLight)
++            ) && out.local.len() < 8
+                 && model.property(id, "Enabled") == Some(&Bool(true))
+             {
+                 if let Some(Color3([r, g, b])) = model.property(id, "Color") {
+error[E0765]: unterminated double quote string
+  --> /home/runner/work/Purna-Engine/Purna-Engine/crates/purna_script/src/diagnostics.rs:63:69
+   |
+63 |       assert!(syntax_error("CppBad", "void OnStart() { print("oops); }").is_some());
+   |  _____________________________________________________________________^
+64 | | }
+   | |__^
+
+Error writing files: failed to resolve mod `diagnostics`: cannot parse /home/runner/work/Purna-Engine/Purna-Engine/crates/purna_script/src/diagnostics.rs
+fmt exit=1
     Updating crates.io index
     Checking purna_core v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_core)
     Checking ring v0.17.14
@@ -15,115 +151,50 @@ fmt exit=0
     Checking base64 v0.22.1
     Checking smithay-client-toolkit v0.20.0
     Checking purna_script v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_script)
+error[E0765]: unterminated double quote string
+  --> crates/purna_script/src/diagnostics.rs:63:69
+   |
+63 |       assert!(syntax_error("CppBad", "void OnStart() { print("oops); }").is_some());
+   |  _____________________________________________________________________^
+64 | | }
+   | |__^
+
     Checking purna_renderer v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_renderer)
+error[E0252]: the name `Mat4` is defined multiple times
+  --> crates/purna_renderer/src/lib.rs:10:22
+   |
+ 9 | pub use glam::{Mat4, Vec3};
+   |                ---- previous import of the type `Mat4` here
+10 | use glam::{EulerRot, Mat4, Quat};
+   |                      ^^^^--
+   |                      |
+   |                      `Mat4` reimported here
+   |                      help: remove unnecessary import
+   |
+   = note: `Mat4` must be defined only once in the type namespace of this module
+
     Checking rustls-webpki v0.103.17
-    Checking webbrowser v1.2.8
-    Checking purna_runtime v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_runtime)
-    Checking egui-wgpu v0.31.1
-    Checking purna v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna)
-    Checking smithay-clipboard v0.7.3
-    Checking egui-winit v0.31.1
-    Checking tokio-rustls v0.26.6
-    Checking hyper-rustls v0.27.11
-    Checking reqwest v0.12.28
-    Checking purna_ai v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_ai)
-    Checking purna_editor v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_editor)
-    Finished `dev` profile [optimized + debuginfo] target(s) in 7.18s
-clippy exit=0
+For more information about this error, try `rustc --explain E0765`.
+For more information about this error, try `rustc --explain E0252`.
+error: could not compile `purna_renderer` (lib) due to 1 previous error
+warning: build failed, waiting for other jobs to finish...
+error: could not compile `purna_script` (lib) due to 1 previous error
+clippy exit=101
    Compiling purna_core v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_core)
    Compiling purna_gfx v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_gfx)
    Compiling purna_render v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_render)
    Compiling purna_ai v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_ai)
    Compiling purna_physics v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_physics)
    Compiling purna_script v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_script)
-   Compiling purna_renderer v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_renderer)
-   Compiling purna_runtime v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_runtime)
-   Compiling purna v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna)
-   Compiling purna_editor v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_editor)
-    Finished `test` profile [optimized + debuginfo] target(s) in 25.03s
-     Running unittests src/main.rs (target/debug/build/purna/84be335bb388b07a/out/purna-84be335bb388b07a)
+error[E0765]: unterminated double quote string
+  --> crates/purna_script/src/diagnostics.rs:63:69
+   |
+63 |       assert!(syntax_error("CppBad", "void OnStart() { print("oops); }").is_some());
+   |  _____________________________________________________________________^
+64 | | }
+   | |__^
 
-running 2 tests
-test package_boundaries ... ok
-test parity::distinguishes_class_owners ... ok
-
-test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
-
-     Running unittests src/lib.rs (target/debug/build/purna_ai/774e58db9e5f261d/out/purna_ai-774e58db9e5f261d)
-
-running 4 tests
-test tests::protocols ... ok
-test tests::split_arguments ... ok
-test tests::private_file ... ok
-test tests::local_retry_stream_models ... ok
-
-test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.25s
-
-     Running unittests src/lib.rs (target/debug/build/purna_core/c4c5f0ae0a645812/out/purna_core-c4c5f0ae0a645812)
-
-running 20 tests
-test journal_is_sparse_and_reversible ... ok
-test clipboard::clipboard_survives_source_deletion ... ok
-test live_count_matches_arena_scan ... ok
-test mesh_roundtrip ... ok
-test patch_roundtrip ... ok
-test revision_overflow_and_coalescing ... ok
-test project::legacy_starter_migration_is_idempotent ... ok
-test project::tests::roundtrip_preserves_edits_and_deleted_defaults ... ok
-test tests::default_workspace_content ... ok
-test tests::destroy_removes_descendants_and_protects_services ... ok
-test tests::invalid_parents_leave_tree_intact ... ok
-test tests::paths_round_trip_even_with_dots_in_names ... ok
-test tests::properties_are_validated_against_schema ... ok
-test tests::reparent_rejects_cycles ... ok
-test tests::services_exist_in_order ... ok
-test tests::session_copy_is_independent ... ok
-test tests::tags_are_unique_and_removed_with_descendants ... ok
-test tests::weld_prompt_and_click_classes_have_properties ... ok
-test templates::workspace_counts ... ok
-test schema::reflection ... ok
-
-test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
-
-     Running unittests src/main.rs (target/debug/build/purna_editor/84b59662321c508a/out/purna_editor-84b59662321c508a)
-
-running 22 tests
-test code::nested_brackets_and_folding ... ok
-test assistant::tools::tests::guarded_paths ... ok
-test interaction::history_restores_saved_revision ... ok
-test kit::tests::segmented_selects_and_ease_is_bounded ... ok
-test kit::tests::search_field_keeps_one_line_height ... ok
-test panels::interactions::explorer_lists_services_on_first_frame ... ok
-test panels::tests::child_names_are_scoped ... ok
-test panels::interactions::script_input_persists_without_output_spam ... ok
-test panels::tests::opens_existing_avatar_once ... ok
-test panels::tests::warn_dedup_preserves_context ... ok
-test ribbon::tests::group_duplicate_and_lock_preserve_model ... ok
-test session::tests::dirty_scene_defers_open_and_exit ... ok
-test session::tests::persisted_layout_omits_transient_documents ... ok
-test session::tests::saved_layout_replaces_previous_file ... ok
-test assistant::tools::tests::one_patch ... ok
-test panels::tests::insert_filters_and_orders ... ok
-test tests::initial_dock_has_all_panels ... ok
-test tests::inserted_parts_are_unique_and_selected ... ok
-test trace::idle_is_not_render_time ... ok
-test tests::nested_folders_survive_project_roundtrip ... ok
-test panels::interactions::insert_by_keyboard_then_rename ... ok
-test shot::screenshots ... FAILED
-
-failures:
-
----- shot::screenshots stdout ----
-
-thread 'shot::screenshots' (3952) panicked at crates/purna_editor/src/shot.rs:188:6:
-called `Result::unwrap()` on an `Err` value: IoError(Os { code: 2, kind: NotFound, message: "No such file or directory" })
-note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
-
-
-failures:
-    shot::screenshots
-
-test result: FAILED. 21 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.48s
-
-error: test failed, to rerun pass `-p purna_editor --bin purna_editor`
+For more information about this error, try `rustc --explain E0765`.
+error: could not compile `purna_script` (lib) due to 1 previous error
+warning: build failed, waiting for other jobs to finish...
 test exit=101
