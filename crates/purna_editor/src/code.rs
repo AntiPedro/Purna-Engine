@@ -8,19 +8,9 @@ fn highlight(ui: &Ui, buf: &str, _: f32) -> std::sync::Arc<egui::Galley> {
     while let Some(c) = rest.chars().next() {
         let mut len = c.len_utf8();
         let mut color = ui.visuals().text_color();
-        if rest.starts_with("//") || rest.starts_with("--") {
+        if rest.starts_with("--") {
             len = rest.find('\n').unwrap_or(rest.len());
             color = Color32::from_rgb(105, 158, 125)
-        } else if rest.starts_with("/*") {
-            len = rest.find("*/").map_or(rest.len(), |n| n + 2);
-            color = Color32::from_rgb(105, 158, 125)
-        } else if c == '#' {
-            len = rest.find('\n').unwrap_or(rest.len());
-            color = if light {
-                Color32::from_rgb(156, 75, 120)
-            } else {
-                Color32::from_rgb(235, 138, 182)
-            }
         } else if matches!(c, '\'' | '"' | '`') {
             let mut escaped = false;
             for ch in rest[len..].chars() {
@@ -40,31 +30,25 @@ fn highlight(ui: &Ui, buf: &str, _: f32) -> std::sync::Arc<egui::Galley> {
                 .find(|x: char| !x.is_alphanumeric() && x != '_')
                 .unwrap_or(rest.len());
             color = match &rest[..len] {
-                "void" | "auto" | "int" | "float" | "double" | "bool" | "const" | "static"
-                | "inline" | "using" | "namespace" | "struct" | "class" | "public" | "private"
-                | "return" | "if" | "else" | "do" | "while" | "for" | "switch" | "case"
-                | "default" | "nullptr" | "true" | "false" | "break" | "continue" => {
+                "local" | "function" | "end" | "return" | "if" | "then" | "else" | "elseif"
+                | "do" | "repeat" | "until" | "while" | "for" | "in" | "nil" | "true" | "false"
+                | "and" | "or" | "not" | "break" | "continue" | "type" => {
                     if light {
                         Color32::from_rgb(120, 50, 180)
                     } else {
                         Color32::from_rgb(205, 152, 255)
                     }
                 }
-                "Purna" | "std" | "game" | "script" | "workspace" | "Vector3" | "Color3"
-                | "print" | "warn" | "cout" | "cerr" | "endl" | "string" | "CFrame" | "Task"
-                | "require" | "TweenInfo" | "Instance" | "Enum" | "Dict" | "List"
-                | "OnStart" | "OnUpdate" | "OnHeartbeat" | "OnRenderStepped" => {
+                "game" | "script" | "workspace" | "Vector3" | "Color3" | "print" | "warn"
+                | "math" | "CFrame" | "task" | "require" | "TweenInfo" | "Instance" => {
                     if light {
                         Color32::DARK_BLUE
                     } else {
                         Color32::from_rgb(104, 189, 255)
                     }
                 }
-                "New" | "FromRGB" | "GetService" | "FindFirstChild" | "GetChildren" | "Clone"
-                | "Connect" | "Play" | "Stop" | "Emit" | "LoadAnimation" | "FireServer"
-                | "Magnitude" | "Normalize" | "TextFormat" | "to_string" => {
-                    Color32::from_rgb(86, 203, 192)
-                }
+                "new" | "fromRGB" | "GetService" | "FindFirstChild" | "GetChildren" | "Clone"
+                | "Connect" => Color32::from_rgb(86, 203, 192),
                 _ if c.is_numeric() => Color32::from_rgb(223, 147, 60),
                 _ => color,
             }
@@ -91,58 +75,37 @@ fn suggestions(src: &str, index: usize, force: bool) -> (usize, Vec<&'static str
         .next()
         .unwrap_or_default();
     let context = &before[..end - word.len()];
-    let options: &[&str] = if context.ends_with(r#"game->GetService(""#)
-        || context.ends_with(r#"game:GetService(""#)
-    {
+    let options: &[&str] = if context.ends_with(r#"game:GetService(""#) {
         &[
             "Players",
             "RunService",
             "UserInputService",
-            "TweenService",
             "Lighting",
             "Workspace",
             "ReplicatedStorage",
-            "SoundService",
         ]
-    } else if context.ends_with(r#"Instance::New(""#) || context.ends_with(r#"Instance.new(""#) {
+    } else if context.ends_with(r#"Instance.new(""#) {
         &[
             "Part",
-            "WedgePart",
             "Model",
             "Folder",
-            "Sound",
-            "ParticleEmitter",
-            "Fire",
-            "Smoke",
-            "Sparkles",
-            "Beam",
-            "Trail",
-            "Decal",
-            "Texture",
-            "SurfaceLight",
-            "Animator",
-            "Animation",
-            "TextBox",
-            "ImageButton",
-            "BillboardGui",
-            "SurfaceGui",
             "Attachment",
             "Humanoid",
             "SpawnLocation",
             "ScreenGui",
+            "Constraint",
+            "Vehicle",
         ]
-    } else if context.ends_with("workspace->") || context.ends_with("workspace.") {
+    } else if context.ends_with("workspace.") {
         &[
             "Camera",
             "SpawnLocation",
             "Baseplate",
             "Player",
-            "FindFirstChild",
-            "GetChildren",
             "Raycast",
             "GetPartBoundsInBox",
         ]
-    } else if context.ends_with("script->Parent->") || context.ends_with("script.Parent.") {
+    } else if context.ends_with("script.Parent.") {
         &[
             "Name",
             "ClassName",
@@ -150,11 +113,9 @@ fn suggestions(src: &str, index: usize, force: bool) -> (usize, Vec<&'static str
             "Position",
             "Size",
             "Color",
-            "Play",
-            "Emit",
             "Archivable",
         ]
-    } else if context.ends_with("->") || context.ends_with("::") || context.ends_with('.') {
+    } else if context.ends_with('.') || context.ends_with(':') {
         &[
             "Parent",
             "Name",
@@ -166,20 +127,11 @@ fn suggestions(src: &str, index: usize, force: bool) -> (usize, Vec<&'static str
             "GetChildren",
             "Clone",
             "Destroy",
-            "Play",
-            "Stop",
-            "Emit",
-            "LoadAnimation",
-            "Connect",
-            "New",
-            "FromRGB",
+            "new",
+            "fromRGB",
         ]
     } else if force || word.len() >= 2 {
         &[
-            "OnStart",
-            "OnUpdate",
-            "OnHeartbeat",
-            "OnRenderStepped",
             "game",
             "workspace",
             "script",
@@ -214,19 +166,15 @@ fn suggestions(src: &str, index: usize, force: bool) -> (usize, Vec<&'static str
             "Anchored",
             "Transparency",
             "Raycast",
-            "Play",
-            "Stop",
-            "Emit",
-            "LoadAnimation",
-            "std",
-            "cout",
-            "endl",
-            "auto",
-            "void",
-            "float",
-            "int",
-            "bool",
+            "task",
+            "delay",
+            "spawn",
+            "wait",
+            "defer",
+            "cancel",
+            "function",
             "return",
+            "local",
             "print",
             "warn",
         ]
@@ -258,25 +206,17 @@ fn closing(c: char) -> Option<char> {
         _ => return None,
     })
 }
-/// Match a bracket adjacent to the caret; ignore quoted text and comments.
+/// Match a bracket adjacent to the caret; ignore quoted text and line comments.
 fn matching_pair(source: &str, caret: usize) -> Option<(usize, usize)> {
     let mut stack = vec![];
     let mut quote = None;
     let mut escape = false;
-    let mut line_comment = false;
-    let mut block_comment = false;
+    let mut comment = false;
     let mut chars = source.chars().enumerate().peekable();
     while let Some((i, c)) = chars.next() {
-        if line_comment {
+        if comment {
             if c == '\n' {
-                line_comment = false;
-            }
-            continue;
-        }
-        if block_comment {
-            if c == '*' && chars.peek().is_some_and(|(_, ch)| *ch == '/') {
-                chars.next();
-                block_comment = false;
+                comment = false;
             }
             continue;
         }
@@ -290,17 +230,8 @@ fn matching_pair(source: &str, caret: usize) -> Option<(usize, usize)> {
             }
             continue;
         }
-        if c == '/' && chars.peek().is_some_and(|(_, ch)| *ch == '/') {
-            line_comment = true;
-            continue;
-        }
-        if c == '/' && chars.peek().is_some_and(|(_, ch)| *ch == '*') {
-            chars.next();
-            block_comment = true;
-            continue;
-        }
         if c == '-' && chars.peek().is_some_and(|(_, ch)| *ch == '-') {
-            line_comment = true;
+            comment = true;
             continue;
         }
         match c {
@@ -323,14 +254,7 @@ fn matching_pair(source: &str, caret: usize) -> Option<(usize, usize)> {
     None
 }
 fn block(line: &str) -> bool {
-    let code = line
-        .split("//")
-        .next()
-        .unwrap_or_default()
-        .split("--")
-        .next()
-        .unwrap_or_default()
-        .trim();
+    let code = line.split("--").next().unwrap_or_default().trim();
     code.ends_with('{')
         || code.ends_with(" then") && !code.starts_with("elseif ")
         || code.ends_with(" do")
@@ -814,7 +738,6 @@ pub fn editor(ui: &mut Ui, e: &mut Editor, id: InstanceId) {
 #[test]
 fn nested_brackets_and_folding() {
     assert_eq!(matching_pair(r#"f(")", {2})"#, 2), Some((1, 10)));
-    assert_eq!(fold_end(&["void OnStart() {", "if (true) {", "print(1);", "}", "}"], 0), Some(4));
     assert_eq!(
         fold_end(
             &["local function f()", "if a then", "print(a)", "end", "end"],

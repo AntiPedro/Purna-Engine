@@ -6,7 +6,7 @@ mod mesh;
 mod post;
 mod skin;
 mod spatial;
-pub use glam::{Mat4, Vec3};
+pub use glam::Vec3;
 use glam::{EulerRot, Mat4, Quat};
 pub use gpu::Renderer;
 use purna_core::Value::*;
@@ -171,22 +171,20 @@ impl World {
         let mut stack = vec![model.service(C::Workspace)];
         while let Some(id) = stack.pop() {
             stack.extend_from_slice(model.children(id));
-            if matches!(model.class(id), Some(C::PointLight | C::SpotLight | C::SurfaceLight))
+            if matches!(model.class(id), Some(C::PointLight | C::SpotLight))
                 && out.local.len() < 8
                 && model.property(id, "Enabled") == Some(&Bool(true))
             {
-                if let Some(Color3([r, g, b])) = model.property(id, "Color") {
-                    let pos = match model.property(id, "Position") {
-                        Some(Vector3(p)) => *p,
-                        _ => [0., 0., 0.],
-                    };
+                if let (Some(Vector3(pos)), Some(Color3([r, g, b]))) =
+                    (model.property(id, "Position"), model.property(id, "Color"))
+                {
                     let parent = model
                         .parent(id)
                         .and_then(|id| bounds(model, id))
                         .map_or(Vec3::ZERO, |(p, _)| p);
-                    let [x, y, z] = (parent + Vec3::from(pos)).to_array();
+                    let [x, y, z] = (parent + Vec3::from(*pos)).to_array();
                     let [dx, dy, dz] = (-axis(model, id, 2, true)).to_array();
-                    let cone = if matches!(model.class(id), Some(C::SpotLight | C::SurfaceLight)) {
+                    let cone = if model.class(id) == Some(C::SpotLight) {
                         (number(id, "Angle", 60.).clamp(2., 178.) * 0.5)
                             .to_radians()
                             .cos()
@@ -212,7 +210,7 @@ impl World {
             }
             if !matches!(
                 model.class(id),
-                Some(c) if c.is_base_part()
+                Some(C::Part | C::MeshPart | C::SpawnLocation | C::Seat | C::VehicleSeat)
             ) {
                 continue;
             }
@@ -256,7 +254,7 @@ impl World {
         if changes.iter().any(|&id| {
             matches!(
                 m.class(id),
-                Some(C::Lighting | C::PointLight | C::SpotLight | C::SurfaceLight)
+                Some(C::Lighting | C::PointLight | C::SpotLight)
             ) || self.light_owners.contains(&id)
                 || (structural
                     && id != ws

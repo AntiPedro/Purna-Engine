@@ -660,102 +660,6 @@ local function gameStep(dt)
  seatStep()
  follow()
 end
-
--- Audio, Animation, VFX, and UI runtime ------------------------------------------------
-local animTracks = {}
-local particleBursts = {}
-local function effectiveVolume(snd)
- local v = snd.Volume
- pcall(function()
-  local sg = snd.SoundGroup
-  if sg ~= nil then v = v * sg.Volume end
- end)
- return v
-end
-local function soundStep(dt)
- for _, item in ipairs(ofClass('Sound')) do
-  local snd, id = item[1], item[2]
-  pcall(function()
-   if snd.Playing then
-    local len = math.max(0.01, snd.TimeLength)
-    local nextPos = snd.TimePosition + dt * math.max(0, snd.PlaybackSpeed)
-    if nextPos >= len then
-     if snd.Looped then
-      snd.TimePosition = nextPos % len
-     else
-      snd.TimePosition = 0
-      snd.Playing = false
-      objectSignal(id, 'Ended')[2](snd.SoundId)
-     end
-    else
-     snd.TimePosition = nextPos
-    end
-   end
-  end)
- end
-end
-local function makeTrack(animatorId, anim)
- local stoppedSig, fireStopped = signal()
- local endedSig, fireEnded = signal()
- local keyframeSig, fireKeyframe = signal()
- local track = {
-  Name = anim.Name .. 'Track',
-  Animation = anim,
-  IsPlaying = false,
-  Length = 1.0,
-  TimePosition = 0.0,
-  Speed = 1.0,
-  Looped = false,
-  WeightCurrent = 1.0,
-  Priority = 'Action',
-  Stopped = stoppedSig,
-  Ended = endedSig,
-  KeyframeReached = keyframeSig,
-  _fireStopped = fireStopped,
-  _fireEnded = fireEnded,
- }
- function track:Play(fadeTime, weight, speed)
-  if speed ~= nil then self.Speed = speed end
-  if weight ~= nil then self.WeightCurrent = weight end
-  self.TimePosition = 0
-  self.IsPlaying = true
- end
- function track:Stop(fadeTime)
-  if self.IsPlaying then
-   self.IsPlaying = false
-   fireStopped()
-  end
- end
- function track:AdjustSpeed(speed) self.Speed = speed or 1 end
- function track:AdjustWeight(weight) self.WeightCurrent = weight or 1 end
- local list = animTracks[animatorId]
- if not list then list = {} animTracks[animatorId] = list end
- table.insert(list, track)
- return track
-end
-local function animStep(dt)
- for animatorId, list in pairs(animTracks) do
-  for _, trk in ipairs(list) do
-   if trk.IsPlaying then
-    local len = math.max(0.01, trk.Length)
-    local nxt = trk.TimePosition + dt * trk.Speed
-    if nxt >= len then
-     if trk.Looped then
-      trk.TimePosition = nxt % len
-     else
-      trk.TimePosition = len
-      trk.IsPlaying = false
-      trk._fireEnded()
-      trk._fireStopped()
-     end
-    else
-     trk.TimePosition = nxt
-    end
-   end
-  end
- end
-end
-
 -- Members the Rust bindings ask for when a key is not a property or child.
 local members={
  Tool={
@@ -792,73 +696,6 @@ members.VehicleSeat={
  ThrottleFloat=function(id,obj) return obj.Throttle end,
  SteerFloat=function(id,obj) return obj.Steer end,
 }
-members.Sound={
- IsPlaying=function(id,obj) return obj.Playing end,
- Played=function(id) return objectSignal(id,'Played')[1] end,
- Stopped=function(id) return objectSignal(id,'Stopped')[1] end,
- Ended=function(id) return objectSignal(id,'Ended')[1] end,
- Paused=function(id) return objectSignal(id,'Paused')[1] end,
- Resumed=function(id) return objectSignal(id,'Resumed')[1] end,
- Play=function(id,obj) return function()
-  obj.TimePosition=0
-  obj.Playing=true
-  local _v=effectiveVolume(obj)
-  objectSignal(id,'Played')[2](obj.SoundId)
- end end,
- Stop=function(id,obj) return function()
-  obj.Playing=false
-  obj.TimePosition=0
-  objectSignal(id,'Stopped')[2](obj.SoundId)
- end end,
- Pause=function(id,obj) return function()
-  obj.Playing=false
-  objectSignal(id,'Paused')[2](obj.SoundId)
- end end,
- Resume=function(id,obj) return function()
-  obj.Playing=true
-  objectSignal(id,'Resumed')[2](obj.SoundId)
- end end,
-}
-members.Animator={
- LoadAnimation=function(id,obj) return function(_,anim)
-  assert(anim ~= nil and anim.ClassName == 'Animation', 'LoadAnimation expects an Animation')
-  return makeTrack(id,anim)
- end end,
- GetPlayingAnimationTracks=function(id,obj) return function()
-  local out={}
-  for _,trk in ipairs(animTracks[id] or {}) do
-   if trk.IsPlaying then table.insert(out,trk) end
-  end
-  return out
- end end,
-}
-members.AnimationController=members.Animator
-members.ParticleEmitter={
- Emit=function(id,obj) return function(_,count)
-  local n = math.max(0, math.floor(count or 16))
-  particleBursts[id] = (particleBursts[id] or 0) + n
- end end,
- Clear=function(id,obj) return function()
-  particleBursts[id] = 0
- end end,
-}
-members.Trail={
- Clear=function(id,obj) return function() end end,
-}
-members.TextBox={
- Focused=function(id) return objectSignal(id,'Focused')[1] end,
- FocusLost=function(id) return objectSignal(id,'FocusLost')[1] end,
- CaptureFocus=function(id,obj) return function() objectSignal(id,'Focused')[2]() end end,
- ReleaseFocus=function(id,obj) return function(_,submitted) objectSignal(id,'FocusLost')[2](submitted == true) end end,
-}
-members.ImageButton={
- MouseButton1Click=function(id) return objectSignal(id,'MouseButton1Click')[1] end,
- MouseButton1Down=function(id) return objectSignal(id,'MouseButton1Down')[1] end,
- MouseButton1Up=function(id) return objectSignal(id,'MouseButton1Up')[1] end,
- MouseEnter=function(id) return objectSignal(id,'MouseEnter')[1] end,
- MouseLeave=function(id) return objectSignal(id,'MouseLeave')[1] end,
-}
-members.TextButton=members.ImageButton
 local function member(id,obj,class,key)
  local group=members[class]
  local make=group and group[key]
@@ -934,8 +771,6 @@ return {CollectionService=collection,RunService=run,TweenService=tween,UserInput
   after(dt)
   beat(dt)
   draw(dt)
-  soundStep(dt)
-  animStep(dt)
   promptStep(dt)
   gameStep(dt)
   return

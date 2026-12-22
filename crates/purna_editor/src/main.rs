@@ -72,34 +72,17 @@ struct Editor {
 }
 impl Editor {
     fn insert(&mut self, class: C) -> Result<()> {
-        let selected_accepts = self
-            .selection
-            .filter(|id| self.model.class(*id).is_some_and(|c| c.accepts_child(class)));
         let parent = match class {
             C::Script => self.model.service(C::ServerScriptService),
             C::ModuleScript => self.model.service(C::ReplicatedStorage),
             C::LocalScript => self.model.service(C::StarterPlayer),
             C::ScreenGui => self.model.service(C::StarterGui),
-            C::Sound | C::SoundGroup => selected_accepts.unwrap_or_else(|| self.model.service(C::SoundService)),
-            C::Sky | C::Atmosphere | C::BloomEffect | C::ColorCorrectionEffect => {
-                self.model.service(C::Lighting)
-            }
-            C::BillboardGui | C::SurfaceGui => {
-                selected_accepts.unwrap_or_else(|| self.model.service(C::StarterGui))
-            }
-            C::Frame
-            | C::TextButton
-            | C::TextLabel
-            | C::ImageLabel
-            | C::TextBox
-            | C::ImageButton
-            | C::ScrollingFrame
-            | C::UIListLayout
-            | C::UIGridLayout
-            | C::UICorner
-            | C::UIStroke
-            | C::UIPadding => {
-                if let Some(id) = selected_accepts {
+            C::Frame | C::TextButton | C::TextLabel | C::ImageLabel => {
+                if let Some(id) = self.selection.filter(|id| {
+                    self.model
+                        .class(*id)
+                        .is_some_and(|c| c.accepts_child(class))
+                }) {
                     id
                 } else {
                     let gui = self.model.service(C::StarterGui);
@@ -117,37 +100,7 @@ impl Editor {
                     }
                 }
             }
-            C::ParticleEmitter
-            | C::Fire
-            | C::Smoke
-            | C::Sparkles
-            | C::Beam
-            | C::Trail
-            | C::Decal
-            | C::Texture
-            | C::SurfaceAppearance
-            | C::SurfaceLight
-            | C::ClickDetector
-            | C::ProximityPrompt => {
-                if let Some(id) = selected_accepts {
-                    id
-                } else {
-                    let ws = self.model.service(C::Workspace);
-                    if let Some(id) = self
-                        .model
-                        .children(ws)
-                        .iter()
-                        .copied()
-                        .find(|&id| self.model.class(id).is_some_and(C::is_base_part))
-                    {
-                        id
-                    } else {
-                        self.add(ws, C::Part)?;
-                        self.selection.ok_or("Part unavailable")?
-                    }
-                }
-            }
-            _ => selected_accepts.unwrap_or_else(|| self.model.service(C::Workspace)),
+            _ => self.model.service(C::Workspace),
         };
         self.add(parent, class)
     }

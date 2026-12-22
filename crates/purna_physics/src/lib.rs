@@ -222,7 +222,7 @@ fn parts(d: &DataModel) -> Vec<InstanceId> {
         stack.extend(d.children(i));
         if matches!(
             d.class(i),
-            Some(c) if c.is_base_part()
+            Some(C::Part | C::MeshPart | C::SpawnLocation | C::Seat | C::VehicleSeat)
         ) {
             ids.push(i)
         }

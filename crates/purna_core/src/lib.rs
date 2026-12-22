@@ -56,9 +56,6 @@ pub enum CoreError {
 /// Handle to an instance inside a [`DataModel`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct InstanceId(usize);
-impl InstanceId {
-    pub fn index(self) -> usize { self.0 }
-}
 
 mod classes;
 pub use classes::{ClassName, PropDef, PropKind, Value, MATERIALS};
@@ -739,7 +736,7 @@ impl DataModel {
     pub fn place_new(&mut self, id: InstanceId) {
         if !matches!(
             self.class(id),
-            Some(c) if c.is_base_part()
+            Some(ClassName::Part | ClassName::MeshPart | ClassName::Seat | ClassName::VehicleSeat)
         ) {
             return;
         }

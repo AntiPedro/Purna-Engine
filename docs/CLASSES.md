@@ -7,9 +7,9 @@
 | 0 | Part, MeshPart, Model, Folder, Humanoid, lights, scripts, GUI basics, Camera, services | existing |
 | 1 | IntValue, NumberValue, StringValue, BoolValue, Color3Value, Vector3Value, ObjectValue, CFrameValue, BindableEvent, BindableFunction, Debris | done |
 | 2 | WeldConstraint, Weld (physics joints); ClickDetector, ProximityPrompt (Play picking and the E key) | done (`partial`) |
-| 3 | Sound, SoundGroup, Decal, Texture, SurfaceAppearance, SurfaceLight | done (`partial`) |
-| 4 | Animator, Animation, AnimationController, AnimationTrack, ParticleEmitter, Beam, Trail, Fire, Smoke, Sparkles | done (`partial`/`full`) |
-| 5 | TextBox, ImageButton, ScrollingFrame, UIListLayout, UIGridLayout, UICorner, UIStroke, UIPadding, BillboardGui, SurfaceGui | done (`partial`/`full`) |
+| 3 | Sound, SoundGroup (needs an audio backend); Decal, Texture, SurfaceAppearance (needs renderer slots) | planned |
+| 4 | Animator, Animation, AnimationTrack; ParticleEmitter, Beam, Trail, Fire, Smoke, Sparkles | planned |
+| 5 | TextBox, ImageButton, ScrollingFrame, UI layout/modifier objects, BillboardGui, SurfaceGui | planned |
 | 6a | RemoteEvent, RemoteFunction (cross-VM during Play) | done (`partial`) |
 | 6b | Tool, Accessory, Seat, VehicleSeat | done (`partial`) |
 
@@ -28,11 +28,3 @@ Rules: never reorder persisted class IDs, add a Luau assertion per method, and o
 - `Seat` and `VehicleSeat` are base parts (rendered, simulated, weldable; `ClassName::is_base_part`). A player touching an enabled seat sits down after a 1.5 s exit cool-down; a fresh Space press, `Humanoid.Sit = false`, death or `Disabled` stands up. `Seat:Sit(humanoid)`, `Seat.Occupant`, `Humanoid.SeatPart` and `Humanoid.Seated` work. `VehicleSeat.Throttle/Steer` follow W/S and A/D while seated; driving constraints is up to scripts, like Roblox. The seated character is pinned (anchored) to the seat; no sit animation yet.
 - `Tool`: lives in `Player.Backpack` (a Folder filled from `StarterPack` on spawn) or in a character. `Equipped(mouse)`, `Unequipped`, `Activated`, `Deactivated`, `Tool:Activate()`, `Humanoid:EquipTool/UnequipTools`. In Play, keys 1-9 equip, left mouse activates, Backspace drops (`CanBeDropped`), and a tool lying in Workspace is picked up when its Handle is within 5 studs. The Handle follows the right hand (`GripPos` offsets it). `mouse` is a stub (`Hit`, `X`, `Y`, `Button1Down/Up`). No hotbar GUI yet.
 - `Accessory`: `Humanoid:AddAccessory/GetAccessories/RemoveAccessories`, or parent it to a character. The Handle follows Head/UpperTorso/LowerTorso by `AccessoryType`; `AttachmentPos` offsets it.
-
-## Batch 3, 4, 5, Lighting & C++ Scripting notes
-
-- **Game scripting language (C++)**: `Script`, `LocalScript`, `ModuleScript`, and the Command Bar now default to C++ (`#include <Purna.hpp>`, `using namespace Purna;`, `OnStart()`, `OnUpdate(float dt)`, `OnHeartbeat(float dt)`, `OnRenderStepped(float dt)`), transpiled into the sandboxed VM via `purna_script::cpp` with C++ syntax highlighting, autocomplete, and line diagnostics.
-- **Audio (`Sound`, `SoundGroup`)**: `Play()`, `Stop()`, `Pause()`, `Resume()`, `IsPlaying`, `Played/Stopped/Ended/Paused/Resumed`, `SoundGroup` volume scaling, `Looped` and `TimePosition` advancement during simulation.
-- **Animation (`Animator`, `Animation`, `AnimationController`, `AnimationTrack`)**: `LoadAnimation(anim)` returns a live `AnimationTrack` supporting `Play`, `Stop`, `AdjustSpeed`, `AdjustWeight`, `GetPlayingAnimationTracks`, `Ended`, and `Stopped`.
-- **VFX & Surfaces (`ParticleEmitter`, `Fire`, `Smoke`, `Sparkles`, `Beam`, `Trail`, `Decal`, `Texture`, `SurfaceAppearance`, `SurfaceLight`)**: Property schemas, `Emit`/`Clear`, `Attachment0`/`Attachment1` Instance references, viewport particle/beam/decal rendering, and `SurfaceLight` GPU lighting.
-- **GUI & Lighting (`TextBox`, `ImageButton`, `ScrollingFrame`, `UIListLayout`, `UIGridLayout`, `UICorner`, `UIStroke`, `UIPadding`, `BillboardGui`, `SurfaceGui`, `Sky`, `Atmosphere`, `BloomEffect`, `ColorCorrectionEffect`, `WedgePart`, `CornerWedgePart`)**: Live HUD & 3D Billboard/Surface UI rendering, `Adornee` resolution, `FocusLost`/`CaptureFocus`, and full `BasePart` physics/rendering for wedges.

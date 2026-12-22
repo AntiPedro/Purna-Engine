@@ -7,10 +7,6 @@ pub fn icon(ui: &Ui, key: &str, size: f32) -> egui::Image<'static> {
             [255, 203, 80],
         )),
         "SpotLight" => Some(("M4 4L10 2L13 7L7 10ZM8 11L10 21L22 15L14 8", [255, 188, 68])),
-        "SurfaceLight" => Some((
-            "M3 4H21V8H3ZM6 11L4 20M12 11V21M18 11L20 20",
-            [255, 205, 92],
-        )),
         "Model" => Some((
             "M2 11H10V20H2ZM14 11H22V20H14ZM8 2H16V8H8Z",
             [172, 203, 243],
@@ -32,31 +28,18 @@ pub fn icon(ui: &Ui, key: &str, size: f32) -> egui::Image<'static> {
             "M2 6L12 1L22 6V18L12 23L2 18ZM2 6L12 12L22 6M12 12V23M2 18L12 12L22 18",
             [183, 143, 238],
         )),
-        "WedgePart" => Some(("M3 19H21L21 5ZM3 19L12 12", [168, 138, 245])),
-        "CornerWedgePart" => Some(("M4 19H20L14 5ZM4 19L14 13L20 19", [168, 138, 245])),
-        "TrussPart" => Some((
-            "M5 3H19V21H5ZM5 9H19M5 15H19M5 3L19 9M19 3L5 9M5 9L19 15M19 9L5 15",
-            [168, 138, 245],
-        )),
-        "Constraint" | "HingeConstraint" | "BallSocketConstraint" | "PrismaticConstraint"
-        | "SpringConstraint" | "RopeConstraint" | "RodConstraint" | "Motor6D" => {
-            Some(("M8 8H4V16H8M16 8H20V16H16M7 12H17", [235, 165, 62]))
-        }
+        "Constraint" => Some(("M8 8H4V16H8M16 8H20V16H16M7 12H17", [235, 165, 62])),
         "Vehicle" => Some((
             "M3 17V11L7 5H17L21 11V17H3ZM3 11H21M5 17V20M19 17V20",
             [155, 197, 245],
         )),
         "Attachment" => Some(("M12 2V22M2 12H22M6 6H18V18H6Z", [255, 184, 88])),
-        "SoundService" | "SoundGroup" => Some((
+        "SoundService" => Some((
             "M3 10H7L12 5V19L7 14H3ZM16 9Q19 12 16 15M19 5Q25 12 19 19",
             [78, 172, 225],
         )),
-        "Sound" => Some((
-            "M4 10H8L13 5V19L8 14H4ZM16 9Q19 12 16 15",
-            [92, 194, 248],
-        )),
         "Teams" => Some(("M4 21V4Q8 1 13 5T21 5V15Q17 18 12 14T4 14", [224, 109, 139])),
-        "StarterPlayer" | "Rig" | "HumanoidDescription" => Some((
+        "StarterPlayer" | "Rig" => Some((
             "M9 3H15V8H9ZM4 11H20V16H16V21H8V16H4ZM12 17V21",
             [237, 182, 72],
         )),
@@ -67,97 +50,9 @@ pub fn icon(ui: &Ui, key: &str, size: f32) -> egui::Image<'static> {
         "Frame" => Some(("M5 2V22M19 2V22M2 5H22M2 19H22", [236, 132, 173])),
         "TextLabel" => Some(("M4 8V4H20V8M12 4V20M8 20H16", [222, 134, 193])),
         "TextButton" => Some(("M3 6H21V18H3ZM9 9H15M12 9V15", [222, 134, 193])),
-        "TextBox" => Some(("M3 5H21V19H3ZM7 9V15M10 9H17", [244, 146, 210])),
         "ImageLabel" => Some((
             "M3 4H21V20H3ZM4 18L10 11L14 15L17 12L21 16M15 8H16",
             [222, 134, 193],
-        )),
-        "ImageButton" => Some((
-            "M3 4H21V20H3ZM4 17L10 10L14 14L17 11L21 15M15 7H16",
-            [244, 146, 210],
-        )),
-        "ScrollingFrame" => Some((
-            "M3 4H17V20H3ZM20 5V19M19 8H21V14H19Z",
-            [236, 132, 173],
-        )),
-        "UIListLayout" => Some(("M4 6H20M4 12H20M4 18H20", [214, 154, 240])),
-        "UIGridLayout" => Some((
-            "M4 4H10V10H4ZM14 4H20V10H14ZM4 14H10V20H4ZM14 14H20V20H14Z",
-            [214, 154, 240],
-        )),
-        "UICorner" => Some(("M4 18V10Q4 4 10 4H18", [214, 154, 240])),
-        "UIStroke" => Some(("M4 4H20V20H4ZM7 7H17V17H7Z", [214, 154, 240])),
-        "UIPadding" => Some(("M3 3H21V21H3ZM7 7H17V17H7ZM3 12H7M17 12H21", [214, 154, 240])),
-        "UIScale" | "UIAspectRatioConstraint" | "UIGradient" => {
-            Some(("M4 20L20 4M14 4H20V10M10 20H4V14", [214, 154, 240]))
-        }
-        "BillboardGui" => Some((
-            "M3 4H21V15H3ZM12 15V21M8 21H16",
-            [245, 140, 185],
-        )),
-        "SurfaceGui" => Some((
-            "M4 6L18 3V17L4 20ZM8 9L14 8M8 13L14 12",
-            [245, 140, 185],
-        )),
-        "Decal" => Some((
-            "M4 4H16L20 8V20H4ZM15 4V9H20M8 14L12 10L16 14",
-            [115, 210, 175],
-        )),
-        "Texture" => Some((
-            "M3 3H21V21H3ZM9 3V21M15 3V21M3 9H21M3 15H21",
-            [115, 210, 175],
-        )),
-        "SurfaceAppearance" => Some((
-            "M12 3L21 8V16L12 21L3 16V8ZM12 3V21",
-            [115, 210, 175],
-        )),
-        "ParticleEmitter" => Some((
-            "M12 18V12M12 8V4M6 14L3 11M18 14L21 11M7 7L5 5M17 7L19 5",
-            [255, 154, 92],
-        )),
-        "Fire" => Some((
-            "M12 2C15 6 18 9 18 14A6 6 0 0 1 6 14C6 10 8 8 10 6C10 9 12 10 12 10C14 8 12 4 12 2Z",
-            [255, 118, 66],
-        )),
-        "Smoke" => Some((
-            "M7 18H17A4 4 0 0 0 18 10A5 5 0 0 0 8 9A4 4 0 0 0 7 18Z",
-            [178, 188, 202],
-        )),
-        "Sparkles" => Some((
-            "M12 2L14 9L21 11L14 13L12 20L10 13L3 11L10 9Z",
-            [255, 225, 102],
-        )),
-        "Beam" => Some((
-            "M3 16Q12 4 21 16M3 19Q12 7 21 19",
-            [118, 214, 255],
-        )),
-        "Trail" => Some((
-            "M3 17C8 17 10 7 15 7C18 7 19 10 21 10M3 20C9 20 11 11 16 11",
-            [142, 224, 255],
-        )),
-        "Animator" | "AnimationController" => Some((
-            "M5 5V19L12 14L19 19V5L12 10Z",
-            [132, 214, 168],
-        )),
-        "Animation" => Some((
-            "M6 4H18V20H6ZM10 9L16 12L10 15Z",
-            [132, 214, 168],
-        )),
-        "Sky" | "Clouds" => Some((
-            "M6 17H18A4 4 0 0 0 18 9A5 5 0 0 0 8 9A4 4 0 0 0 6 17Z",
-            [135, 202, 255],
-        )),
-        "Atmosphere" => Some((
-            "M3 8H21M5 13H19M7 18H17",
-            [155, 212, 255],
-        )),
-        "BloomEffect" | "SunRaysEffect" => Some((
-            "M12 6A6 6 0 1 0 12 18A6 6 0 1 0 12 6ZM12 1V4M12 20V23M1 12H4M20 12H23",
-            [255, 214, 118],
-        )),
-        "ColorCorrectionEffect" | "DepthOfFieldEffect" | "BlurEffect" => Some((
-            "M8 14A5 5 0 1 0 12 6A5 5 0 1 0 16 14A5 5 0 1 0 8 14Z",
-            [196, 152, 255],
         )),
         "Tool" => Some((
             "M3 21L12 12M11 4L15 2L22 9L20 13L17 11L13 7Z",
@@ -253,7 +148,9 @@ pub fn icon(ui: &Ui, key: &str, size: f32) -> egui::Image<'static> {
         "Lighting" => egui::include_image!("../../../assets/icons/Lighting.svg"),
         "Terrain" => egui::include_image!("../../../assets/icons/Terrain.svg"),
         "SpawnLocation" => egui::include_image!("../../../assets/icons/SpawnLocation.svg"),
-        "Players" => egui::include_image!("../../../assets/icons/Players.svg"),
+        "Players" => {
+            egui::include_image!("../../../assets/icons/Players.svg")
+        }
         "ServerStorage" | "ReplicatedStorage" | "ReplicatedFirst" => {
             egui::include_image!("../../../assets/icons/ServerStorage.svg")
         }

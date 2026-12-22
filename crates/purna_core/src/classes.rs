@@ -420,8 +420,6 @@ impl ClassName {
             self,
             ClassName::Part
                 | ClassName::MeshPart
-                | ClassName::WedgePart
-                | ClassName::CornerWedgePart
                 | ClassName::SpawnLocation
                 | ClassName::Seat
                 | ClassName::VehicleSeat
@@ -438,13 +436,7 @@ impl ClassName {
     /// Public mutations cannot add services, or insert objects into leaf instances.
     pub fn accepts_child(self, child: Self) -> bool {
         // Seats are parts: they take whatever a part takes.
-        let base = if matches!(
-            self,
-            ClassName::Seat
-                | ClassName::VehicleSeat
-                | ClassName::WedgePart
-                | ClassName::CornerWedgePart
-        ) {
+        let base = if matches!(self, ClassName::Seat | ClassName::VehicleSeat) {
             ClassName::Part
         } else {
             self
@@ -461,16 +453,7 @@ impl ClassName {
                 )
             }
             HumanoidDescription | Animator | Animation | AnimationController => {
-                return matches!(
-                    self,
-                    Model
-                        | Humanoid
-                        | AnimationController
-                        | Folder
-                        | ReplicatedStorage
-                        | Workspace
-                        | ServerStorage
-                )
+                return matches!(self, Model | Humanoid | Folder | ReplicatedStorage)
             }
             Sky
             | Atmosphere
@@ -552,19 +535,7 @@ impl ClassName {
                 return matches!(self, Part | MeshPart | Attachment | SpawnLocation)
             }
             Sound | SoundGroup => {
-                return matches!(
-                    self,
-                    SoundService
-                        | SoundGroup
-                        | Part
-                        | MeshPart
-                        | SpawnLocation
-                        | Model
-                        | Tool
-                        | Folder
-                        | Workspace
-                        | Attachment
-                )
+                return matches!(self, SoundService | Part | MeshPart | Folder | Workspace)
             }
             _ => {}
         }
@@ -593,14 +564,6 @@ impl ClassName {
                     | TextLabel
                     | TextButton
                     | ImageLabel
-                    | TextBox
-                    | ImageButton
-                    | ScrollingFrame
-                    | UIListLayout
-                    | UIGridLayout
-                    | UICorner
-                    | UIStroke
-                    | UIPadding
                     | Folder
                     | Script
                     | LocalScript
@@ -648,10 +611,7 @@ impl ClassName {
                 Script | LocalScript | ModuleScript | Attachment | Humanoid | Vehicle
             ),
             SpawnLocation => matches!(child, Script | LocalScript | ModuleScript | Attachment),
-            Attachment => matches!(
-                child,
-                Constraint | PointLight | SpotLight | SurfaceLight | ParticleEmitter | Fire | Smoke | Sparkles | Sound
-            ),
+            Attachment => child == Constraint,
             Humanoid | Constraint | Vehicle | PointLight | SpotLight => false,
             DataModel | Camera | Terrain | Script | LocalScript | ModuleScript | Lighting => false,
             _ => false,
@@ -734,36 +694,6 @@ impl ClassName {
             ClassName::Constraint => CONSTRAINT_PROPS,
             ClassName::Vehicle => VEHICLE_PROPS,
             ClassName::Lighting => LIGHTING_PROPS,
-            ClassName::WedgePart => WEDGE_PROPS,
-            ClassName::CornerWedgePart => CORNER_WEDGE_PROPS,
-            ClassName::Sound => SOUND_PROPS,
-            ClassName::SoundGroup => SOUND_GROUP_PROPS,
-            ClassName::Decal => DECAL_PROPS,
-            ClassName::Texture => TEXTURE_PROPS,
-            ClassName::SurfaceAppearance => SURFACE_APPEARANCE_PROPS,
-            ClassName::SurfaceLight => SURFACE_LIGHT_PROPS,
-            ClassName::Animation => ANIMATION_PROPS,
-            ClassName::Animator | ClassName::AnimationController => ANIMATOR_PROPS,
-            ClassName::ParticleEmitter => PARTICLE_EMITTER_PROPS,
-            ClassName::Fire => FIRE_PROPS,
-            ClassName::Smoke => SMOKE_PROPS,
-            ClassName::Sparkles => SPARKLES_PROPS,
-            ClassName::Beam => BEAM_PROPS,
-            ClassName::Trail => TRAIL_PROPS,
-            ClassName::TextBox => TEXTBOX_PROPS,
-            ClassName::ImageButton => IMAGEBUTTON_PROPS,
-            ClassName::ScrollingFrame => SCROLLINGFRAME_PROPS,
-            ClassName::UIListLayout => UI_LIST_LAYOUT_PROPS,
-            ClassName::UIGridLayout => UI_GRID_LAYOUT_PROPS,
-            ClassName::UICorner => UI_CORNER_PROPS,
-            ClassName::UIStroke => UI_STROKE_PROPS,
-            ClassName::UIPadding => UI_PADDING_PROPS,
-            ClassName::BillboardGui => BILLBOARD_GUI_PROPS,
-            ClassName::SurfaceGui => SURFACE_GUI_PROPS,
-            ClassName::Sky => SKY_PROPS,
-            ClassName::Atmosphere => ATMOSPHERE_PROPS,
-            ClassName::BloomEffect => BLOOM_EFFECT_PROPS,
-            ClassName::ColorCorrectionEffect => COLOR_CORRECTION_PROPS,
             ClassName::PointLight | ClassName::SpotLight => LOCAL_LIGHT,
             ClassName::StarterPlayer => RIG_PROPS,
             _ => &[],
@@ -947,19 +877,6 @@ const CAMERA_PROPS: &[PropDef] = &[
 const GUI_PROPS: &[PropDef] = &[
     p("Text", "Appearance", PropKind::Text("")),
     p("Enabled", "Behavior", PropKind::Bool(true)),
-    p("Visible", "Appearance", PropKind::Bool(true)),
-    p("Position", "Data", PropKind::Vector3([0.05, 0.05, 0.])),
-    p("Size", "Data", PropKind::Vector3([0.24, 0.08, 0.])),
-    p(
-        "BackgroundColor3",
-        "Appearance",
-        PropKind::Color3([0.14, 0.17, 0.24]),
-    ),
-    p("BackgroundTransparency", "Appearance", PropKind::Number(0.15)),
-    p("TextColor3", "Appearance", PropKind::Color3([0.96, 0.97, 0.99])),
-    p("TextSize", "Appearance", PropKind::Number(16.)),
-    p("LayoutOrder", "Data", PropKind::Number(0.)),
-    p("Image", "Appearance", PropKind::Text("")),
 ];
 const CONSTRAINT_PROPS: &[PropDef] = &[
     p("Enabled", "Behavior", PropKind::Bool(true)),
@@ -1041,11 +958,7 @@ const VEHICLE_PROPS: &[PropDef] = &[
     p("Steer", "Drive", PropKind::Number(0.)),
     p("Brake", "Drive", PropKind::Number(0.)),
 ];
-const MODULE_PROPS: &[PropDef] = &[p(
-    "Source",
-    "Data",
-    PropKind::Text("#include <Purna.hpp>\nusing namespace Purna;\n\nauto Module = Dict{};\nreturn Module;\n"),
-)];
+const MODULE_PROPS: &[PropDef] = &[p("Source", "Data", PropKind::Text("return {}"))];
 const RIG_PROPS: &[PropDef] = &[
     p("WalkSpeed", "Character", PropKind::Number(16.)),
     p("JumpPower", "Character", PropKind::Number(32.)),
@@ -1057,11 +970,7 @@ const SCRIPT_PROPS: &[PropDef] = &[
         "Behavior",
         PropKind::Enum(&["Automatic", "Server", "Client"], 0),
     ),
-    p(
-        "Source",
-        "Data",
-        PropKind::Text("#include <Purna.hpp>\nusing namespace Purna;\n\nvoid OnStart() {\n    print(\"Hello, Purna C++!\");\n}\n"),
-    ),
+    p("Source", "Data", PropKind::Text("print(\"Hello, Purna!\")")),
 ];
 const LOCAL_LIGHT: &[PropDef] = &[
     p("Enabled", "Behavior", PropKind::Bool(true)),
@@ -1082,276 +991,4 @@ const LIGHTING_PROPS: &[PropDef] = &[
         PropKind::Color3([0.27, 0.27, 0.27]),
     ),
     p("FogEnd", "Appearance", PropKind::Number(100_000.0)),
-];
-
-const FACES: &[&str] = &["Front", "Back", "Top", "Bottom", "Left", "Right"];
-const FILL_DIRECTIONS: &[&str] = &["Vertical", "Horizontal"];
-const H_ALIGNS: &[&str] = &["Left", "Center", "Right"];
-const V_ALIGNS: &[&str] = &["Top", "Center", "Bottom"];
-const SORT_ORDERS: &[&str] = &["LayoutOrder", "Name"];
-const ALPHA_MODES: &[&str] = &["Overlay", "Transparency"];
-
-const WEDGE_PROPS: &[PropDef] = &[
-    p("CastShadow", "Appearance", PropKind::Bool(true)),
-    p("Color", "Appearance", PropKind::Color3([0.63, 0.65, 0.68])),
-    p("Material", "Appearance", PropKind::Enum(MATERIALS, 0)),
-    p("Transparency", "Appearance", PropKind::Number(0.0)),
-    p("Position", "Transform", PropKind::Vector3([0.0, 0.6, 0.0])),
-    p("Rotation", "Transform", PropKind::Vector3([0.0, 0.0, 0.0])),
-    p("Size", "Transform", PropKind::Vector3([4.0, 2.0, 4.0])),
-    p("Shape", "Data", PropKind::Enum(SHAPES, 3)),
-    p("Visible", "Appearance", PropKind::Bool(true)),
-    p("Locked", "Behavior", PropKind::Bool(false)),
-    p("Anchored", "Behavior", PropKind::Bool(false)),
-    p("CanCollide", "Behavior", PropKind::Bool(true)),
-    p("CanTouch", "Behavior", PropKind::Bool(true)),
-    p("CollisionGroup", "Collision", PropKind::Text("Default")),
-    p("CanQuery", "Collision", PropKind::Bool(true)),
-    p("UseMaterialPhysics", "Physics", PropKind::Bool(false)),
-    p("Massless", "Physics", PropKind::Bool(false)),
-    p("Density", "Physics", PropKind::Number(1.0)),
-    p("Friction", "Physics", PropKind::Number(0.5)),
-    p("Elasticity", "Physics", PropKind::Number(0.0)),
-    p("AssemblyLinearVelocity", "Physics", PropKind::Vector3([0.0; 3])),
-    p("AssemblyAngularVelocity", "Physics", PropKind::Vector3([0.0; 3])),
-];
-const CORNER_WEDGE_PROPS: &[PropDef] = &[
-    p("CastShadow", "Appearance", PropKind::Bool(true)),
-    p("Color", "Appearance", PropKind::Color3([0.63, 0.65, 0.68])),
-    p("Material", "Appearance", PropKind::Enum(MATERIALS, 0)),
-    p("Transparency", "Appearance", PropKind::Number(0.0)),
-    p("Position", "Transform", PropKind::Vector3([0.0, 0.6, 0.0])),
-    p("Rotation", "Transform", PropKind::Vector3([0.0, 0.0, 0.0])),
-    p("Size", "Transform", PropKind::Vector3([4.0, 2.0, 4.0])),
-    p("Shape", "Data", PropKind::Enum(SHAPES, 4)),
-    p("Visible", "Appearance", PropKind::Bool(true)),
-    p("Locked", "Behavior", PropKind::Bool(false)),
-    p("Anchored", "Behavior", PropKind::Bool(false)),
-    p("CanCollide", "Behavior", PropKind::Bool(true)),
-    p("CanTouch", "Behavior", PropKind::Bool(true)),
-    p("CollisionGroup", "Collision", PropKind::Text("Default")),
-    p("CanQuery", "Collision", PropKind::Bool(true)),
-    p("UseMaterialPhysics", "Physics", PropKind::Bool(false)),
-    p("Massless", "Physics", PropKind::Bool(false)),
-    p("Density", "Physics", PropKind::Number(1.0)),
-    p("Friction", "Physics", PropKind::Number(0.5)),
-    p("Elasticity", "Physics", PropKind::Number(0.0)),
-    p("AssemblyLinearVelocity", "Physics", PropKind::Vector3([0.0; 3])),
-    p("AssemblyAngularVelocity", "Physics", PropKind::Vector3([0.0; 3])),
-];
-const SOUND_PROPS: &[PropDef] = &[
-    p("SoundId", "Data", PropKind::Text("")),
-    p("Volume", "Sound", PropKind::Number(0.5)),
-    p("PlaybackSpeed", "Sound", PropKind::Number(1.0)),
-    p("Looped", "Behavior", PropKind::Bool(false)),
-    p("Playing", "Behavior", PropKind::Bool(false)),
-    p("TimePosition", "Playback", PropKind::Number(0.0)),
-    p("TimeLength", "Playback", PropKind::Number(1.0)),
-    p("RollOffMaxDistance", "Emitter", PropKind::Number(100.0)),
-    p("RollOffMinDistance", "Emitter", PropKind::Number(10.0)),
-    p("SoundGroup", "Data", PropKind::Text("")),
-];
-const SOUND_GROUP_PROPS: &[PropDef] = &[p("Volume", "Sound", PropKind::Number(0.5))];
-const DECAL_PROPS: &[PropDef] = &[
-    p("Color3", "Appearance", PropKind::Color3([1., 1., 1.])),
-    p("Texture", "Appearance", PropKind::Text("")),
-    p("Transparency", "Appearance", PropKind::Number(0.0)),
-    p("Face", "Data", PropKind::Enum(FACES, 2)),
-    p("ZIndex", "Appearance", PropKind::Number(1.0)),
-];
-const TEXTURE_PROPS: &[PropDef] = &[
-    p("Color3", "Appearance", PropKind::Color3([1., 1., 1.])),
-    p("Texture", "Appearance", PropKind::Text("")),
-    p("Transparency", "Appearance", PropKind::Number(0.0)),
-    p("Face", "Data", PropKind::Enum(FACES, 2)),
-    p("StudsPerTileU", "Appearance", PropKind::Number(2.0)),
-    p("StudsPerTileV", "Appearance", PropKind::Number(2.0)),
-    p("OffsetStudsU", "Appearance", PropKind::Number(0.0)),
-    p("OffsetStudsV", "Appearance", PropKind::Number(0.0)),
-];
-const SURFACE_APPEARANCE_PROPS: &[PropDef] = &[
-    p("ColorMap", "Appearance", PropKind::Text("")),
-    p("MetalnessMap", "Appearance", PropKind::Text("")),
-    p("NormalMap", "Appearance", PropKind::Text("")),
-    p("RoughnessMap", "Appearance", PropKind::Text("")),
-    p("AlphaMode", "Appearance", PropKind::Enum(ALPHA_MODES, 0)),
-];
-const SURFACE_LIGHT_PROPS: &[PropDef] = &[
-    p("Enabled", "Behavior", PropKind::Bool(true)),
-    p("Color", "Light", PropKind::Color3([1., 0.94, 0.82])),
-    p("Brightness", "Light", PropKind::Number(2.0)),
-    p("Range", "Light", PropKind::Number(16.0)),
-    p("Angle", "Light", PropKind::Number(90.0)),
-    p("Face", "Data", PropKind::Enum(FACES, 0)),
-    p("Shadows", "Light", PropKind::Bool(false)),
-];
-const ANIMATION_PROPS: &[PropDef] = &[p("AnimationId", "Data", PropKind::Text("rbxassetid://idle"))];
-const ANIMATOR_PROPS: &[PropDef] = &[p("PreferLodEnabled", "Behavior", PropKind::Bool(true))];
-const PARTICLE_EMITTER_PROPS: &[PropDef] = &[
-    p("Enabled", "Behavior", PropKind::Bool(true)),
-    p("Rate", "Emission", PropKind::Number(20.0)),
-    p("Lifetime", "Emission", PropKind::Number(1.8)),
-    p("Speed", "Emission", PropKind::Number(5.0)),
-    p("SpreadAngle", "Emission", PropKind::Number(35.0)),
-    p("Color", "Appearance", PropKind::Color3([0.35, 0.72, 1.0])),
-    p("Size", "Appearance", PropKind::Number(0.45)),
-    p("Transparency", "Appearance", PropKind::Number(0.1)),
-    p("Acceleration", "Motion", PropKind::Vector3([0.0, 2.0, 0.0])),
-    p("LightEmission", "Appearance", PropKind::Number(0.5)),
-    p("Drag", "Motion", PropKind::Number(0.0)),
-    p("ZOffset", "Appearance", PropKind::Number(0.0)),
-];
-const FIRE_PROPS: &[PropDef] = &[
-    p("Enabled", "Behavior", PropKind::Bool(true)),
-    p("Color", "Appearance", PropKind::Color3([1.0, 0.48, 0.1])),
-    p("SecondaryColor", "Appearance", PropKind::Color3([1.0, 0.88, 0.35])),
-    p("Heat", "Emission", PropKind::Number(9.0)),
-    p("Size", "Appearance", PropKind::Number(5.0)),
-];
-const SMOKE_PROPS: &[PropDef] = &[
-    p("Enabled", "Behavior", PropKind::Bool(true)),
-    p("Color", "Appearance", PropKind::Color3([0.75, 0.77, 0.82])),
-    p("Opacity", "Appearance", PropKind::Number(0.5)),
-    p("RiseVelocity", "Motion", PropKind::Number(2.0)),
-    p("Size", "Appearance", PropKind::Number(1.2)),
-];
-const SPARKLES_PROPS: &[PropDef] = &[
-    p("Enabled", "Behavior", PropKind::Bool(true)),
-    p("SparkleColor", "Appearance", PropKind::Color3([1.0, 0.85, 0.25])),
-];
-const BEAM_PROPS: &[PropDef] = &[
-    p("Enabled", "Behavior", PropKind::Bool(true)),
-    p("Attachment0", "Data", PropKind::Text("")),
-    p("Attachment1", "Data", PropKind::Text("")),
-    p("Color", "Appearance", PropKind::Color3([0.35, 0.82, 1.0])),
-    p("Width0", "Appearance", PropKind::Number(1.0)),
-    p("Width1", "Appearance", PropKind::Number(1.0)),
-    p("CurveSize0", "Shape", PropKind::Number(0.0)),
-    p("CurveSize1", "Shape", PropKind::Number(0.0)),
-    p("Segments", "Shape", PropKind::Number(12.0)),
-    p("Transparency", "Appearance", PropKind::Number(0.0)),
-    p("FaceCamera", "Appearance", PropKind::Bool(true)),
-];
-const TRAIL_PROPS: &[PropDef] = &[
-    p("Enabled", "Behavior", PropKind::Bool(true)),
-    p("Attachment0", "Data", PropKind::Text("")),
-    p("Attachment1", "Data", PropKind::Text("")),
-    p("Color", "Appearance", PropKind::Color3([0.45, 0.88, 1.0])),
-    p("Lifetime", "Appearance", PropKind::Number(1.2)),
-    p("MinLength", "Shape", PropKind::Number(0.1)),
-    p("WidthScale", "Appearance", PropKind::Number(1.0)),
-    p("Transparency", "Appearance", PropKind::Number(0.15)),
-];
-const TEXTBOX_PROPS: &[PropDef] = &[
-    p("Text", "Appearance", PropKind::Text("")),
-    p("PlaceholderText", "Appearance", PropKind::Text("Type here...")),
-    p("Visible", "Appearance", PropKind::Bool(true)),
-    p("Position", "Data", PropKind::Vector3([0.05, 0.16, 0.])),
-    p("Size", "Data", PropKind::Vector3([0.26, 0.06, 0.])),
-    p("BackgroundColor3", "Appearance", PropKind::Color3([0.1, 0.12, 0.18])),
-    p("BackgroundTransparency", "Appearance", PropKind::Number(0.1)),
-    p("TextColor3", "Appearance", PropKind::Color3([0.95, 0.96, 1.0])),
-    p("TextSize", "Appearance", PropKind::Number(15.)),
-    p("ClearTextOnFocus", "Behavior", PropKind::Bool(true)),
-    p("MultiLine", "Behavior", PropKind::Bool(false)),
-    p("TextEditable", "Behavior", PropKind::Bool(true)),
-    p("LayoutOrder", "Data", PropKind::Number(0.)),
-];
-const IMAGEBUTTON_PROPS: &[PropDef] = &[
-    p("Image", "Appearance", PropKind::Text("")),
-    p("ImageColor3", "Appearance", PropKind::Color3([1., 1., 1.])),
-    p("Visible", "Appearance", PropKind::Bool(true)),
-    p("Position", "Data", PropKind::Vector3([0.05, 0.25, 0.])),
-    p("Size", "Data", PropKind::Vector3([0.12, 0.12, 0.])),
-    p("BackgroundColor3", "Appearance", PropKind::Color3([0.16, 0.2, 0.3])),
-    p("BackgroundTransparency", "Appearance", PropKind::Number(0.1)),
-    p("AutoButtonColor", "Behavior", PropKind::Bool(true)),
-    p("LayoutOrder", "Data", PropKind::Number(0.)),
-];
-const SCROLLINGFRAME_PROPS: &[PropDef] = &[
-    p("Visible", "Appearance", PropKind::Bool(true)),
-    p("Position", "Data", PropKind::Vector3([0.04, 0.2, 0.])),
-    p("Size", "Data", PropKind::Vector3([0.28, 0.35, 0.])),
-    p("CanvasSize", "Data", PropKind::Vector3([0.28, 0.8, 0.])),
-    p("CanvasPosition", "Data", PropKind::Vector3([0., 0., 0.])),
-    p("ScrollBarThickness", "Appearance", PropKind::Number(8.)),
-    p("ScrollingEnabled", "Behavior", PropKind::Bool(true)),
-    p("BackgroundColor3", "Appearance", PropKind::Color3([0.11, 0.13, 0.19])),
-    p("BackgroundTransparency", "Appearance", PropKind::Number(0.15)),
-    p("LayoutOrder", "Data", PropKind::Number(0.)),
-];
-const UI_LIST_LAYOUT_PROPS: &[PropDef] = &[
-    p("FillDirection", "Behavior", PropKind::Enum(FILL_DIRECTIONS, 0)),
-    p("HorizontalAlignment", "Alignment", PropKind::Enum(H_ALIGNS, 0)),
-    p("VerticalAlignment", "Alignment", PropKind::Enum(V_ALIGNS, 0)),
-    p("Padding", "Data", PropKind::Number(6.0)),
-    p("SortOrder", "Behavior", PropKind::Enum(SORT_ORDERS, 0)),
-];
-const UI_GRID_LAYOUT_PROPS: &[PropDef] = &[
-    p("CellSize", "Data", PropKind::Vector3([80., 80., 0.])),
-    p("CellPadding", "Data", PropKind::Vector3([8., 8., 0.])),
-    p("FillDirection", "Behavior", PropKind::Enum(FILL_DIRECTIONS, 1)),
-    p("SortOrder", "Behavior", PropKind::Enum(SORT_ORDERS, 0)),
-];
-const UI_CORNER_PROPS: &[PropDef] = &[p("CornerRadius", "Data", PropKind::Number(10.0))];
-const UI_STROKE_PROPS: &[PropDef] = &[
-    p("Enabled", "Behavior", PropKind::Bool(true)),
-    p("Color", "Appearance", PropKind::Color3([0.35, 0.56, 0.96])),
-    p("Thickness", "Appearance", PropKind::Number(1.5)),
-    p("Transparency", "Appearance", PropKind::Number(0.0)),
-];
-const UI_PADDING_PROPS: &[PropDef] = &[
-    p("PaddingTop", "Data", PropKind::Number(8.0)),
-    p("PaddingBottom", "Data", PropKind::Number(8.0)),
-    p("PaddingLeft", "Data", PropKind::Number(10.0)),
-    p("PaddingRight", "Data", PropKind::Number(10.0)),
-];
-const BILLBOARD_GUI_PROPS: &[PropDef] = &[
-    p("Enabled", "Behavior", PropKind::Bool(true)),
-    p("Adornee", "Data", PropKind::Text("")),
-    p("AlwaysOnTop", "Behavior", PropKind::Bool(true)),
-    p("MaxDistance", "Behavior", PropKind::Number(120.0)),
-    p("Size", "Data", PropKind::Vector3([140., 44., 0.])),
-    p("StudsOffset", "Transform", PropKind::Vector3([0., 2.5, 0.])),
-    p("ExtentsOffset", "Transform", PropKind::Vector3([0., 0., 0.])),
-];
-const SURFACE_GUI_PROPS: &[PropDef] = &[
-    p("Enabled", "Behavior", PropKind::Bool(true)),
-    p("Adornee", "Data", PropKind::Text("")),
-    p("Face", "Data", PropKind::Enum(FACES, 0)),
-    p("AlwaysOnTop", "Behavior", PropKind::Bool(false)),
-    p("CanvasSize", "Data", PropKind::Vector3([240., 120., 0.])),
-];
-const SKY_PROPS: &[PropDef] = &[
-    p("CelestialBodiesShown", "Appearance", PropKind::Bool(true)),
-    p("SunAngularSize", "Appearance", PropKind::Number(21.0)),
-    p("MoonAngularSize", "Appearance", PropKind::Number(11.0)),
-    p("StarCount", "Appearance", PropKind::Number(3000.0)),
-    p("SkyboxBk", "Appearance", PropKind::Text("")),
-    p("SkyboxDn", "Appearance", PropKind::Text("")),
-    p("SkyboxFt", "Appearance", PropKind::Text("")),
-    p("SkyboxLf", "Appearance", PropKind::Text("")),
-    p("SkyboxRt", "Appearance", PropKind::Text("")),
-    p("SkyboxUp", "Appearance", PropKind::Text("")),
-];
-const ATMOSPHERE_PROPS: &[PropDef] = &[
-    p("Density", "Appearance", PropKind::Number(0.3)),
-    p("Offset", "Appearance", PropKind::Number(0.25)),
-    p("Color", "Appearance", PropKind::Color3([0.78, 0.87, 0.98])),
-    p("Decay", "Appearance", PropKind::Color3([0.42, 0.5, 0.65])),
-    p("Glare", "Appearance", PropKind::Number(0.0)),
-    p("Haze", "Appearance", PropKind::Number(0.0)),
-];
-const BLOOM_EFFECT_PROPS: &[PropDef] = &[
-    p("Enabled", "Behavior", PropKind::Bool(true)),
-    p("Intensity", "Appearance", PropKind::Number(1.0)),
-    p("Size", "Appearance", PropKind::Number(24.0)),
-    p("Threshold", "Appearance", PropKind::Number(2.0)),
-];
-const COLOR_CORRECTION_PROPS: &[PropDef] = &[
-    p("Enabled", "Behavior", PropKind::Bool(true)),
-    p("Brightness", "Appearance", PropKind::Number(0.0)),
-    p("Contrast", "Appearance", PropKind::Number(0.0)),
-    p("Saturation", "Appearance", PropKind::Number(0.0)),
-    p("TintColor", "Appearance", PropKind::Color3([1., 1., 1.])),
 ];

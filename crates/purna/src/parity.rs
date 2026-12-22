@@ -38,22 +38,7 @@ fn inventory() -> (usize, Vec<(String, bool)>) {
                         || (matches!(name, "InvokeServer" | "InvokeClient")
                             && OBJECT.contains("\"remoteInvokeFn\""))
                 }
-                (
-                    "Tool"
-                    | "Seat"
-                    | "VehicleSeat"
-                    | "Accessory"
-                    | "Humanoid"
-                    | "Sound"
-                    | "Animator"
-                    | "AnimationController"
-                    | "ParticleEmitter"
-                    | "Trail"
-                    | "TextBox"
-                    | "ImageButton"
-                    | "TextButton",
-                    _,
-                ) => {
+                ("Tool" | "Seat" | "VehicleSeat" | "Accessory" | "Humanoid", _) => {
                     SERVICES.contains(&format!("{name}=function(id"))
                 }
                 ("Debris", _) => SERVICES.contains(&format!("function debris:{name}(")),

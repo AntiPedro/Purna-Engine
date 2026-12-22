@@ -226,18 +226,14 @@ impl Editor {
             );
         }
         let classes: &[C] = match tab {
-            "Model" => &[C::Model, C::Folder, C::WedgePart, C::Sound, C::ParticleEmitter],
+            "Model" => &[C::Model, C::Folder],
             "Home" => &[C::ScreenGui, C::Script],
             "UI" => &[
                 C::ScreenGui,
                 C::Frame,
                 C::TextLabel,
                 C::TextButton,
-                C::TextBox,
                 C::ImageLabel,
-                C::ImageButton,
-                C::ScrollingFrame,
-                C::BillboardGui,
             ],
             "Script" => &[C::Script, C::LocalScript, C::ModuleScript],
             _ => &[],
@@ -707,7 +703,7 @@ fn parts(m: &DataModel, id: InstanceId) -> usize {
         .map(|&child| {
             usize::from(matches!(
                 m.class(child),
-                Some(c) if c.is_base_part()
+                Some(C::Part | C::MeshPart | C::SpawnLocation | C::Seat | C::VehicleSeat)
             )) + parts(m, child)
         })
         .sum()
