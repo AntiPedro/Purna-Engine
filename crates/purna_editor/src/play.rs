@@ -58,6 +58,30 @@ impl Editor {
         }
         Ok(())
     }
+    /// ClickDetectors: hover and click under the cursor while the scene is playing.
+    pub(super) fn play_pointer(&mut self, rect: egui::Rect, r: &egui::Response) {
+        if !self.play.as_ref().is_some_and(|p| p.sim.detectors) {
+            return;
+        }
+        let cam = self.viewport.camera;
+        let vp = cam.matrix(rect.aspect_ratio());
+        let part = r.hover_pos().and_then(|p| {
+            let xy = (p - rect.center()) / rect.size() * 2.;
+            let dir =
+                (vp.inverse().project_point3(Vec3::new(xy.x, -xy.y, 0.5)) - cam.eye).normalize();
+            self.viewport
+                .pick(&self.model, cam.eye, dir)
+                .map(|(id, _)| id)
+        });
+        let (left, right) = (r.clicked(), r.secondary_clicked());
+        let Some(state) = self.play.as_mut() else {
+            return;
+        };
+        state.sim.hover(&mut self.model, part);
+        if let Some(id) = part.filter(|_| left || right) {
+            state.sim.click(&mut self.model, id, right);
+        }
+    }
     pub(super) fn simulate(&mut self, ctx: &egui::Context) {
         let Some(state) = self.play.as_mut() else {
             return;
@@ -77,6 +101,9 @@ impl Editor {
                     (ArrowLeft, "Left"),
                     (ArrowRight, "Right"),
                     (Space, "Space"),
+                    (E, "E"),
+                    (F, "F"),
+                    (R, "R"),
                 ] {
                     if i.key_down(key) {
                         input.keys.push(name)

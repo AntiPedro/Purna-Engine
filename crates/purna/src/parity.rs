@@ -29,7 +29,15 @@ fn inventory() -> (usize, Vec<(String, bool)>) {
                     | "WorldRoot",
                     _,
                 ) => registrations.contains(&name),
-                ("BindableEvent" | "BindableFunction", _) => registrations.contains(&name),
+                (
+                    "BindableEvent" | "BindableFunction" | "RemoteEvent" | "RemoteFunction"
+                    | "ProximityPrompt",
+                    _,
+                ) => {
+                    registrations.contains(&name)
+                        || (matches!(name, "InvokeServer" | "InvokeClient")
+                            && OBJECT.contains("\"remoteInvokeFn\""))
+                }
                 ("Debris", _) => SERVICES.contains(&format!("function debris:{name}(")),
                 ("RunService", _) => SERVICES.contains(&format!("function run:{name}(")),
                 ("CollectionService", _) => {

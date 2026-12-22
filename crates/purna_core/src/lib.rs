@@ -281,6 +281,44 @@ impl DataModel {
         Ok(())
     }
 
+    /// Dotted full name below the root (`Workspace.Door.Hinge`), or `None` for the root itself
+    /// and removed instances. Names may contain dots; see [`DataModel::resolve_path`].
+    pub fn path_of(&self, id: InstanceId) -> Option<String> {
+        let mut names = Vec::new();
+        let mut cur = id;
+        while cur != self.root() {
+            names.push(self.node(cur).ok()?.name.as_str());
+            cur = self.node(cur).ok()?.parent?;
+        }
+        names.reverse();
+        (!names.is_empty()).then(|| names.join("."))
+    }
+
+    /// Finds the instance a [`DataModel::path_of`] string names. The first match wins when
+    /// siblings share a name; dots inside names are matched by backtracking.
+    pub fn resolve_path(&self, path: &str) -> Option<InstanceId> {
+        fn walk(d: &DataModel, at: InstanceId, rest: &str) -> Option<InstanceId> {
+            for &child in d.children(at) {
+                let Some(name) = d.name(child) else { continue };
+                let Some(tail) = rest.strip_prefix(name) else {
+                    continue;
+                };
+                if tail.is_empty() {
+                    return Some(child);
+                }
+                if let Some(tail) = tail.strip_prefix('.') {
+                    if let Some(found) = walk(d, child, tail) {
+                        return Some(found);
+                    }
+                }
+            }
+            None
+        }
+        (!path.is_empty())
+            .then(|| walk(self, self.root(), path))
+            .flatten()
+    }
+
     pub fn child(&self, id: InstanceId, name: &str) -> Option<InstanceId> {
         self.children(id)
             .iter()
@@ -497,6 +535,45 @@ impl DataModel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn paths_round_trip_even_with_dots_in_names() {
+        let mut d = DataModel::new();
+        let ws = d.service(ClassName::Workspace);
+        let model = d.create(ClassName::Model, ws).unwrap();
+        d.set_name(model, "Door.Frame").unwrap();
+        let part = d.create(ClassName::Part, model).unwrap();
+        d.set_name(part, "Hinge").unwrap();
+        let path = d.path_of(part).unwrap();
+        assert_eq!(path, "Workspace.Door.Frame.Hinge");
+        assert_eq!(d.resolve_path(&path), Some(part));
+        assert_eq!(d.resolve_path("Workspace.Nope"), None);
+        assert_eq!(d.resolve_path(""), None);
+        assert_eq!(d.path_of(d.root()), None);
+        d.destroy(part).unwrap();
+        assert_eq!(d.path_of(part), None);
+        assert_eq!(d.resolve_path(&path), None);
+    }
+
+    #[test]
+    fn weld_prompt_and_click_classes_have_properties() {
+        let mut d = DataModel::new();
+        let ws = d.service(ClassName::Workspace);
+        let part = d.create(ClassName::Part, ws).unwrap();
+        let weld = d.create(ClassName::WeldConstraint, part).unwrap();
+        d.set_property(weld, "Part0", Value::Text("Workspace.Part".into()))
+            .unwrap();
+        let prompt = d.create(ClassName::ProximityPrompt, part).unwrap();
+        assert_eq!(
+            d.property(prompt, "MaxActivationDistance"),
+            Some(&Value::Number(10.))
+        );
+        let click = d.create(ClassName::ClickDetector, part).unwrap();
+        assert_eq!(
+            d.property(click, "MaxActivationDistance"),
+            Some(&Value::Number(32.))
+        );
+    }
 
     #[test]
     fn services_exist_in_order() {
