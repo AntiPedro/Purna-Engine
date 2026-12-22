@@ -1,101 +1,5 @@
 rustc 1.100.1 (20ddd0171 2026-11-25)
-Diff in /home/runner/work/Purna-Engine/Purna-Engine/crates/purna_editor/src/main.rs:7:
- mod icons;
- mod interaction;
- mod kit;
--#[cfg(test)]
--mod shot;
- mod panels;
- mod play;
- mod ribbon;
-Diff in /home/runner/work/Purna-Engine/Purna-Engine/crates/purna_editor/src/main.rs:15:
- mod session;
-+#[cfg(test)]
-+mod shot;
- mod theme;
- mod trace;
- mod viewport;
-Diff in /home/runner/work/Purna-Engine/Purna-Engine/crates/purna_editor/src/shot.rs:100:
-                         let yy = (yy.max(0.) as usize).min(tex.h - 1);
-                         tex.px[yy * tex.w + xx]
-                     };
--                    let (p00, p10, p01, p11) =
--                        (get(ix, iy), get(ix + 1., iy), get(ix, iy + 1.), get(ix + 1., iy + 1.));
-+                    let (p00, p10, p01, p11) = (
-+                        get(ix, iy),
-+                        get(ix + 1., iy),
-+                        get(ix, iy + 1.),
-+                        get(ix + 1., iy + 1.),
-+                    );
-                     let mut t = [0f32; 4];
-                     for k in 0..4 {
-                         t[k] = (p00[k] * (1. - tx) + p10[k] * tx) * (1. - ty)
-Diff in /home/runner/work/Purna-Engine/Purna-Engine/crates/purna_editor/src/shot.rs:131:
-         .collect()
- }
- 
--fn shot(name: &str, light: bool, setup: impl FnOnce(&mut Editor, &mut DockState<Panel>, &egui::Context)) {
-+fn shot(
-+    name: &str,
-+    light: bool,
-+    setup: impl FnOnce(&mut Editor, &mut DockState<Panel>, &egui::Context),
-+) {
-     let (w, h) = (1440usize, 810usize);
-     let ctx = egui::Context::default();
-     theme::apply(&ctx, light);
-Diff in /home/runner/work/Purna-Engine/Purna-Engine/crates/purna_editor/src/shot.rs:144:
-     for frame in 0..6 {
-         let out = ctx.run(
-             egui::RawInput {
--                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(w as f32, h as f32))),
-+                screen_rect: Some(egui::Rect::from_min_size(
-+                    egui::Pos2::ZERO,
-+                    egui::vec2(w as f32, h as f32),
-+                )),
-                 time: Some(frame as f64 * 0.1),
-                 ..Default::default()
-             },
-Diff in /home/runner/work/Purna-Engine/Purna-Engine/crates/purna_editor/src/shot.rs:155:
-         std::thread::sleep(std::time::Duration::from_millis(60));
-     }
-     let p = theme::Pal::new(!light);
--    let rgb = raster(&textures, &last.unwrap(), w, h, [p.bg.r() as f32 / 255., p.bg.g() as f32 / 255., p.bg.b() as f32 / 255.]);
--    image::save_buffer(format!("/tmp/engine/shots/{name}.png"), &rgb, w as u32, h as u32, image::ColorType::Rgb8).unwrap();
-+    let rgb = raster(
-+        &textures,
-+        &last.unwrap(),
-+        w,
-+        h,
-+        [
-+            p.bg.r() as f32 / 255.,
-+            p.bg.g() as f32 / 255.,
-+            p.bg.b() as f32 / 255.,
-+        ],
-+    );
-+    image::save_buffer(
-+        format!("/tmp/engine/shots/{name}.png"),
-+        &rgb,
-+        w as u32,
-+        h as u32,
-+        image::ColorType::Rgb8,
-+    )
-+    .unwrap();
- }
- 
- #[test]
-Diff in /home/runner/work/Purna-Engine/Purna-Engine/crates/purna_editor/src/shot.rs:183:
-         e.sync_tabs(d);
-     });
-     shot("light-insert", true, |e, _, _| {
--        e.insert_at(e.model.service(C::ServerScriptService), egui::pos2(1175., 350.));
-+        e.insert_at(
-+            e.model.service(C::ServerScriptService),
-+            egui::pos2(1175., 350.),
-+        );
-     });
- }
- 
-fmt exit=1
+fmt exit=0
     Updating crates.io index
     Checking purna_core v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_core)
     Checking ring v0.17.14
@@ -104,34 +8,36 @@ fmt exit=1
     Checking purna_render v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_render)
     Checking ryu v1.0.23
     Checking serde_urlencoded v0.7.1
-    Checking rustls-webpki v0.103.17
     Checking calloop-wayland-source v0.4.2
     Checking tower-http v0.6.11
+    Checking purna_physics v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_physics)
     Checking http-body-util v0.1.5
     Checking base64 v0.22.1
+    Checking rustls-webpki v0.103.17
     Checking smithay-client-toolkit v0.20.0
-    Checking purna_physics v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_physics)
-    Checking purna_renderer v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_renderer)
-    Checking webbrowser v1.2.8
     Checking purna_script v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_script)
-    Checking egui-wgpu v0.31.1
+    Checking purna_renderer v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_renderer)
     Checking purna_runtime v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_runtime)
+    Checking webbrowser v1.2.8
+    Checking egui-wgpu v0.31.1
+    Checking purna v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna)
     Checking smithay-clipboard v0.7.3
     Checking egui-winit v0.31.1
-    Checking purna v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna)
     Checking tokio-rustls v0.26.6
     Checking hyper-rustls v0.27.11
     Checking reqwest v0.12.28
     Checking purna_ai v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_ai)
     Checking purna_editor v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_editor)
-error: couldn't read `crates/purna_editor/src/../../../assets/fonts/Inter-Italic.ttf`: No such file or directory (os error 2)
-   --> crates/purna_editor/src/theme.rs:196:13
-    |
-196 |             include_bytes!("../../../assets/fonts/Inter-Italic.ttf"),
-    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+error: using `chunks_exact` with a constant chunk size
+  --> crates/purna_editor/src/shot.rs:62:33
+   |
+62 |         for tri in mesh.indices.chunks_exact(3) {
+   |                                 ^^^^^^^^^^^^^^^ help: consider using `as_chunks` instead: `as_chunks::<3>().0`
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#chunks_exact_to_as_chunks
+   = note: `-D clippy::chunks-exact-to-as-chunks` implied by `-D warnings`
+   = help: to override `-D warnings` add `#[allow(clippy::chunks_exact_to_as_chunks)]`
 
-error: could not compile `purna_editor` (bin "purna_editor") due to 1 previous error
-warning: build failed, waiting for other jobs to finish...
 error: could not compile `purna_editor` (bin "purna_editor" test) due to 1 previous error
 clippy exit=101
    Compiling purna_core v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_core)
@@ -140,16 +46,95 @@ clippy exit=101
    Compiling purna_ai v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_ai)
    Compiling purna_physics v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_physics)
    Compiling purna_script v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_script)
-   Compiling purna_runtime v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_runtime)
    Compiling purna_renderer v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_renderer)
+   Compiling purna_runtime v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_runtime)
    Compiling purna v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna)
    Compiling purna_editor v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_editor)
-error: couldn't read `crates/purna_editor/src/../../../assets/fonts/Inter-Italic.ttf`: No such file or directory (os error 2)
-   --> crates/purna_editor/src/theme.rs:196:13
-    |
-196 |             include_bytes!("../../../assets/fonts/Inter-Italic.ttf"),
-    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    Finished `test` profile [optimized + debuginfo] target(s) in 30.51s
+     Running unittests src/main.rs (target/debug/build/purna/84be335bb388b07a/out/purna-84be335bb388b07a)
 
-error: could not compile `purna_editor` (bin "purna_editor" test) due to 1 previous error
-warning: build failed, waiting for other jobs to finish...
+running 2 tests
+test package_boundaries ... ok
+test parity::distinguishes_class_owners ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running unittests src/lib.rs (target/debug/build/purna_ai/774e58db9e5f261d/out/purna_ai-774e58db9e5f261d)
+
+running 4 tests
+test tests::protocols ... ok
+test tests::split_arguments ... ok
+test tests::private_file ... ok
+test tests::local_retry_stream_models ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.25s
+
+     Running unittests src/lib.rs (target/debug/build/purna_core/c4c5f0ae0a645812/out/purna_core-c4c5f0ae0a645812)
+
+running 18 tests
+test clipboard::clipboard_survives_source_deletion ... ok
+test journal_is_sparse_and_reversible ... ok
+test live_count_matches_arena_scan ... ok
+test mesh_roundtrip ... ok
+test patch_roundtrip ... ok
+test revision_overflow_and_coalescing ... ok
+test project::tests::roundtrip_preserves_edits_and_deleted_defaults ... ok
+test tests::default_workspace_content ... ok
+test tests::destroy_removes_descendants_and_protects_services ... ok
+test tests::invalid_parents_leave_tree_intact ... ok
+test tests::properties_are_validated_against_schema ... ok
+test tests::reparent_rejects_cycles ... ok
+test tests::services_exist_in_order ... ok
+test tests::session_copy_is_independent ... ok
+test templates::workspace_counts ... ok
+test project::legacy_starter_migration_is_idempotent ... ok
+test tests::tags_are_unique_and_removed_with_descendants ... ok
+test schema::reflection ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running unittests src/main.rs (target/debug/build/purna_editor/84b59662321c508a/out/purna_editor-84b59662321c508a)
+
+running 19 tests
+test code::nested_brackets_and_folding ... ok
+test assistant::tools::tests::guarded_paths ... ok
+test interaction::history_restores_saved_revision ... ok
+test panels::tests::child_names_are_scoped ... ok
+test panels::interactions::script_input_persists_without_output_spam ... FAILED
+test panels::tests::opens_existing_avatar_once ... ok
+test panels::tests::warn_dedup_preserves_context ... ok
+test ribbon::tests::group_duplicate_and_lock_preserve_model ... ok
+test session::tests::dirty_scene_defers_open_and_exit ... ok
+test session::tests::persisted_layout_omits_transient_documents ... ok
+test session::tests::saved_layout_replaces_previous_file ... ok
+test assistant::tools::tests::one_patch ... ok
+test panels::tests::insert_filters_and_orders ... ok
+test tests::initial_dock_has_all_panels ... ok
+test tests::inserted_parts_are_unique_and_selected ... ok
+test trace::idle_is_not_render_time ... ok
+test tests::nested_folders_survive_project_roundtrip ... ok
+test panels::interactions::insert_by_keyboard_then_rename ... ok
+test shot::screenshots ... FAILED
+
+failures:
+
+---- panels::interactions::script_input_persists_without_output_spam stdout ----
+
+thread 'panels::interactions::script_input_persists_without_output_spam' (3699) panicked at crates/purna_editor/src/panels.rs:532:9:
+assertion failed: e.session.dirty
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- shot::screenshots stdout ----
+
+thread 'shot::screenshots' (3708) panicked at crates/purna_editor/src/shot.rs:187:6:
+called `Result::unwrap()` on an `Err` value: IoError(Os { code: 2, kind: NotFound, message: "No such file or directory" })
+
+
+failures:
+    panels::interactions::script_input_persists_without_output_spam
+    shot::screenshots
+
+test result: FAILED. 17 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.54s
+
+error: test failed, to rerun pass `-p purna_editor --bin purna_editor`
 test exit=101
