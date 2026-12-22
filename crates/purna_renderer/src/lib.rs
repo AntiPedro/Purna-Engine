@@ -210,7 +210,7 @@ impl World {
             }
             if !matches!(
                 model.class(id),
-                Some(C::Part | C::MeshPart | C::SpawnLocation)
+                Some(C::Part | C::MeshPart | C::SpawnLocation | C::Seat | C::VehicleSeat)
             ) {
                 continue;
             }

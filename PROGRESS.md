@@ -1,3 +1,9 @@
+# Class batch 6b - Tool, Accessory, Seat, VehicleSeat + icons and logo
+
+`Tool`, `Accessory`, `Seat` and `VehicleSeat` are `partial` and work in Play (see `docs/CLASSES.md`, Batch 6b): backpack and hotbar (keys 1-9, left mouse, Backspace), pickup by walking into a loose tool, `Humanoid:EquipTool/UnequipTools/AddAccessory`, seating with `Occupant`/`SeatPart`/`Seated`, `VehicleSeat` throttle and steer. Seats are real base parts now (`ClassName::is_base_part`). New Luau tests cover each path and `parity.rs` checks that the new methods are bound and called. Explorer icons were added for every working class that used the generic fallback (Tool, Seat, VehicleSeat, Accessory, welds, click/prompt, remotes, bindables, value objects). The brand logo is now tightly cropped (512 px, transparent) and `logo.svg` matches it.
+
+`cargo fmt`, `cargo clippy --workspace --all-targets --locked -- -D warnings` and `cargo test --workspace` pass on Linux. No interactive desktop, GPU or Windows check: the editor wiring (digit keys, mouse button, icons) compiles but was not driven by hand.
+
 # Class batches 2 and 6a — welds, remotes, prompts, click detectors
 
 `WeldConstraint` and `Weld` build Rapier fixed joints from `Part0`/`Part1` (stored as dotted full names, exposed to Luau as Instances); `RemoteEvent` and `RemoteFunction` now cross between the server and client VMs during Play (new `purna_script::{Packet, Wire}` plus a pump in `purna_runtime`; a lone VM loops back); `ProximityPrompt` (distance, key, hold duration, all signals, `InputHoldBegin/End`) and `ClickDetector` (hover, left and right click picked in the Play viewport). All six are `partial` in `classes.json`, creatable with `Instance.new`, and covered by Luau and physics tests plus an end-to-end Play test (`remote_events_and_prompts_cross_the_server_client_boundary`). Details and limits in `docs/CLASSES.md`.

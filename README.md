@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/brand/logo.png" alt="Purna Engine logo" width="120"></p>
+
 # Purna Engine Studio
 
 > **Status: no longer actively developed.** The source is published as-is, in the state described below.

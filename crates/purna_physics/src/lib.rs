@@ -220,7 +220,10 @@ fn parts(d: &DataModel) -> Vec<InstanceId> {
     let mut stack = vec![d.service(C::Workspace)];
     while let Some(i) = stack.pop() {
         stack.extend(d.children(i));
-        if matches!(d.class(i), Some(C::Part | C::MeshPart | C::SpawnLocation)) {
+        if matches!(
+            d.class(i),
+            Some(C::Part | C::MeshPart | C::SpawnLocation | C::Seat | C::VehicleSeat)
+        ) {
             ids.push(i)
         }
     }

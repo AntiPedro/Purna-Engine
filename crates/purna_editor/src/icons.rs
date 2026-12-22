@@ -54,6 +54,48 @@ pub fn icon(ui: &Ui, key: &str, size: f32) -> egui::Image<'static> {
             "M3 4H21V20H3ZM4 18L10 11L14 15L17 12L21 16M15 8H16",
             [222, 134, 193],
         )),
+        "Tool" => Some((
+            "M3 21L12 12M11 4L15 2L22 9L20 13L17 11L13 7Z",
+            [255, 170, 70],
+        )),
+        "Seat" => Some(("M6 3V14H18V21M6 14V21M18 14V10", [150, 200, 255])),
+        "VehicleSeat" => Some((
+            "M4 3V13H10V20M4 13V20M13 14A4 4 0 1 0 21 14A4 4 0 1 0 13 14Z",
+            [150, 200, 255],
+        )),
+        "Accessory" => Some(("M4 17H20M6 17V12Q6 5 12 5T18 12V17M12 5V3", [240, 160, 200])),
+        "WeldConstraint" | "Weld" => Some((
+            "M10 14L14 10M7 11L4.5 13.5A3.5 3.5 0 0 0 9.5 18.5L12 16M17 13L19.5 10.5A3.5 3.5 0 0 0 14.5 5.5L12 8",
+            [235, 165, 62],
+        )),
+        "ClickDetector" => Some(("M5 3L19 11L12 13L16 20L13 21.5L9 14.5L5 18Z", [255, 184, 88])),
+        "ProximityPrompt" => Some((
+            "M3 5H21V19H3ZM15 9H10V15H15M10 12H14",
+            [255, 184, 88],
+        )),
+        "RemoteEvent" => Some(("M13 2L5 13H12L11 22L19 11H12Z", [255, 214, 90])),
+        "RemoteFunction" => Some(("M4 8H17L14 5M20 16H7L10 19", [255, 214, 90])),
+        "BindableEvent" => Some(("M13 2L5 13H12L11 22L19 11H12Z", [120, 210, 140])),
+        "BindableFunction" => Some(("M4 8H17L14 5M20 16H7L10 19", [120, 210, 140])),
+        "IntValue" | "NumberValue" => Some((
+            "M9 3L7 21M17 3L15 21M4 9H20M3 15H19",
+            [138, 198, 106],
+        )),
+        "StringValue" => Some(("M4 8V4H20V8M12 4V20M8 20H16", [138, 198, 106])),
+        "BoolValue" => Some((
+            "M7 6H17A6 6 0 0 1 17 18H7A6 6 0 0 1 7 6ZM17 9A3 3 0 1 0 17.01 9",
+            [138, 198, 106],
+        )),
+        "ObjectValue" => Some((
+            "M12 2L21 7V17L12 22L3 17V7ZM3 7L12 12L21 7M12 12V22",
+            [138, 198, 106],
+        )),
+        "Color3Value" => Some((
+            "M12 3C16 8 19 11 19 15A7 7 0 0 1 5 15C5 11 8 8 12 3Z",
+            [138, 198, 106],
+        )),
+        "Vector3Value" => Some(("M12 12V3M12 12L20 17M12 12L4 17", [138, 198, 106])),
+        "CFrameValue" => Some(("M12 12V3M12 12L20 17M12 12L4 17M3 3H7M3 3V7", [138, 198, 106])),
         "Duplicate" => Some(("M9 9H21V21H9ZM5 15H3V3H15V5", [204, 212, 223])),
         "Group" => Some((
             "M2 2H22V22H2ZM6 6H12V12H6ZM13 13H18V18H13Z",

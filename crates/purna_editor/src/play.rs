@@ -8,6 +8,8 @@ pub(super) struct Running {
     dirty: bool,
     selection: Option<InstanceId>,
     extra: Vec<InstanceId>,
+    /// Left button held over the viewport (Tool activation).
+    pointer_down: bool,
 }
 impl Editor {
     pub(super) fn control(&mut self, label: &str) -> Result<()> {
@@ -52,6 +54,7 @@ impl Editor {
                     dirty: self.session.dirty,
                     selection: self.selection,
                     extra: std::mem::take(&mut self.history.extra),
+                    pointer_down: false,
                 });
                 self.selection = None;
             }
@@ -60,6 +63,10 @@ impl Editor {
     }
     /// ClickDetectors: hover and click under the cursor while the scene is playing.
     pub(super) fn play_pointer(&mut self, rect: egui::Rect, r: &egui::Response) {
+        if let Some(state) = self.play.as_mut() {
+            state.pointer_down =
+                r.is_pointer_button_down_on() && r.ctx.input(|i| i.pointer.primary_down());
+        }
         if !self.play.as_ref().is_some_and(|p| p.sim.detectors) {
             return;
         }
@@ -88,6 +95,8 @@ impl Editor {
         };
         ctx.request_repaint();
         let mut input = Input::default();
+        // Left button held over the viewport activates the equipped Tool.
+        let mouse_down = state.pointer_down;
         if !ctx.wants_keyboard_input() {
             ctx.input(|i| {
                 use egui::Key::*;
@@ -104,6 +113,16 @@ impl Editor {
                     (E, "E"),
                     (F, "F"),
                     (R, "R"),
+                    (Num1, "1"),
+                    (Num2, "2"),
+                    (Num3, "3"),
+                    (Num4, "4"),
+                    (Num5, "5"),
+                    (Num6, "6"),
+                    (Num7, "7"),
+                    (Num8, "8"),
+                    (Num9, "9"),
+                    (Backspace, "Backspace"),
                 ] {
                     if i.key_down(key) {
                         input.keys.push(name)
@@ -114,6 +133,9 @@ impl Editor {
                 }
                 if i.modifiers.ctrl {
                     input.keys.push("LeftControl")
+                }
+                if mouse_down {
+                    input.keys.push("MouseButton1")
                 }
                 if i.pointer.secondary_down() {
                     input.mouse = [i.pointer.delta().x, i.pointer.delta().y];

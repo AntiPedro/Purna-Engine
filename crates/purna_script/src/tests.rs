@@ -1084,3 +1084,247 @@ fn click_detectors_fire_for_a_player_in_range() {
         .collect();
     assert_eq!(texts, ["enter", "click Player", "right", "leave"]);
 }
+
+fn hero(d: &mut DataModel, vm: &mut Runtime, at: [f32; 3]) -> (InstanceId, InstanceId, InstanceId) {
+    let ws = d.service(C::Workspace);
+    let model = d.create(C::Model, ws).unwrap();
+    d.set_name(model, "Hero").unwrap();
+    let root = d.create(C::Part, model).unwrap();
+    d.set_name(root, "HumanoidRootPart").unwrap();
+    d.set_property(root, "Position", Value::Vector3(at))
+        .unwrap();
+    d.set_property(root, "Size", Value::Vector3([2., 4., 2.]))
+        .unwrap();
+    let humanoid = d.create(C::Humanoid, model).unwrap();
+    vm.set_character(model).unwrap();
+    (model, root, humanoid)
+}
+fn run_to_ok(vm: &mut Runtime, d: &mut DataModel, source: &str, ticks: usize) {
+    let out = vm.run(d, None, source);
+    let mut seen = out.contains(&Message::Print("ok".into()));
+    assert!(
+        out.iter().all(|m| !matches!(m, Message::Error(_))),
+        "{out:?}"
+    );
+    for _ in 0..ticks {
+        for log in vm.tick(d, 0.05) {
+            match log {
+                Message::Print(t) if t == "ok" => seen = true,
+                other => panic!("{other:?}"),
+            }
+        }
+    }
+    assert!(seen, "script never reached its final print");
+}
+
+#[test]
+fn tools_equip_activate_and_unequip() {
+    let mut vm = Runtime::new().unwrap();
+    let mut d = DataModel::new();
+    hero(&mut d, &mut vm, [0., 3., 0.]);
+    run_to_ok(
+        &mut vm,
+        &mut d,
+        r#"
+        local hero = workspace.Hero
+        local h = hero.Humanoid
+        local pack = Instance.new('Folder', hero)
+        pack.Name = 'Backpack'
+        local tool = Instance.new('Tool', pack)
+        tool.Name = 'Sword'
+        assert(tool.Enabled and tool.CanBeDropped and tool.RequiresHandle and tool.ToolTip == '')
+        local handle = Instance.new('Part', tool)
+        handle.Name = 'Handle'
+        handle.Position = Vector3.new(80, 1, 80)
+        local log = {}
+        tool.Equipped:Connect(function(mouse) table.insert(log, 'equipped:' .. mouse.Name) end)
+        tool.Unequipped:Connect(function() table.insert(log, 'unequipped') end)
+        tool.Activated:Connect(function() table.insert(log, 'activated') end)
+        tool:Activate()
+        task.wait()
+        assert(#log == 0, 'not equipped yet: ' .. table.concat(log, ','))
+        h:EquipTool(tool)
+        assert(tool.Parent == hero, 'tool moves into the character')
+        assert(handle.Anchored and not handle.CanCollide, 'handle is held')
+        tool:Activate()
+        tool.Enabled = false
+        tool:Activate()
+        tool.Enabled = true
+        task.wait()
+        assert(table.concat(log, ',') == 'equipped:Mouse,activated', table.concat(log, ','))
+        h:UnequipTools()
+        task.wait()
+        assert(tool.Parent == pack, 'tool returns to the backpack')
+        assert(not handle.Anchored and handle.CanCollide, 'handle is released')
+        assert(log[3] == 'unequipped', table.concat(log, ','))
+        assert(not pcall(function() return tool.Nope end))
+        print('ok')
+    "#,
+        10,
+    );
+}
+
+#[test]
+fn tools_are_picked_up_hotbar_equipped_and_dropped() {
+    let mut vm = Runtime::new().unwrap();
+    let mut d = DataModel::new();
+    let (model, _, _) = hero(&mut d, &mut vm, [0., 3., 0.]);
+    let pack = d.create(C::Folder, model).unwrap();
+    d.set_name(pack, "Backpack").unwrap();
+    run_to_ok(
+        &mut vm,
+        &mut d,
+        r#"
+        local tool = Instance.new('Tool', workspace)
+        local handle = Instance.new('Part', tool)
+        handle.Name = 'Handle'
+        handle.Position = Vector3.new(2, 1, 0)
+        task.wait(0.3)
+        assert(tool.Parent == workspace.Hero.Backpack, 'picked up when walked into')
+        print('ok')
+    "#,
+        8,
+    );
+    let tool = d.child(pack, "Tool").expect("tool is in the backpack");
+    let hold = |vm: &mut Runtime, d: &mut DataModel, keys: &[&str]| {
+        vm.input(keys, [0.; 2]).unwrap();
+        for _ in 0..2 {
+            assert!(vm.tick(d, 0.05).is_empty());
+        }
+    };
+    hold(&mut vm, &mut d, &["1"]);
+    assert_eq!(d.parent(tool), Some(model), "key 1 equips the first tool");
+    hold(&mut vm, &mut d, &[]);
+    hold(&mut vm, &mut d, &["1"]);
+    assert_eq!(d.parent(tool), Some(pack), "key 1 again puts it away");
+    hold(&mut vm, &mut d, &[]);
+    hold(&mut vm, &mut d, &["1"]);
+    hold(&mut vm, &mut d, &[]);
+    hold(&mut vm, &mut d, &["Backspace"]);
+    assert_eq!(d.parent(tool), Some(d.service(C::Workspace)), "dropped");
+}
+
+#[test]
+fn accessories_follow_the_head() {
+    let mut vm = Runtime::new().unwrap();
+    let mut d = DataModel::new();
+    let (model, _, _) = hero(&mut d, &mut vm, [0., 3., 0.]);
+    let head = d.create(C::Part, model).unwrap();
+    d.set_name(head, "Head").unwrap();
+    d.set_property(head, "Position", Value::Vector3([0., 6., 0.]))
+        .unwrap();
+    d.set_property(head, "Size", Value::Vector3([1., 1., 1.]))
+        .unwrap();
+    run_to_ok(
+        &mut vm,
+        &mut d,
+        r#"
+        local hero = workspace.Hero
+        local hat = Instance.new('Accessory')
+        local handle = Instance.new('Part', hat)
+        handle.Name = 'Handle'
+        handle.Size = Vector3.new(1, 1, 1)
+        assert(hat.AccessoryType == 1, 'Hat is the default type')
+        hero.Humanoid:AddAccessory(hat)
+        task.wait(0.2)
+        assert(#hero.Humanoid:GetAccessories() == 1)
+        local y = handle.Position.Y
+        assert(math.abs(y - 7) < 0.1, 'hat sits on top of the head: ' .. y)
+        hero.Head.Position = Vector3.new(0, 10, 0)
+        task.wait(0.2)
+        assert(math.abs(handle.Position.Y - 11) < 0.1, 'hat follows the head')
+        hero.Humanoid:RemoveAccessories()
+        assert(#hero.Humanoid:GetAccessories() == 0)
+        print('ok')
+    "#,
+        10,
+    );
+}
+
+#[test]
+fn seats_seat_the_player_and_release_on_jump() {
+    let mut vm = Runtime::new().unwrap();
+    let mut d = DataModel::new();
+    let ws = d.service(C::Workspace);
+    let (_, root, humanoid) = hero(&mut d, &mut vm, [0., 3., 0.]);
+    let seat = d.create(C::Seat, ws).unwrap();
+    d.set_property(seat, "Position", Value::Vector3([30., 0.5, 0.]))
+        .unwrap();
+    run_to_ok(
+        &mut vm,
+        &mut d,
+        r#"
+        local seat = workspace.Seat
+        local h = workspace.Hero.Humanoid
+        assert(seat.Occupant == nil and seat.Disabled == false and h.SeatPart == nil)
+        local log = {}
+        h.Seated:Connect(function(active, part) table.insert(log, tostring(active) .. ':' .. tostring(part == seat)) end)
+        seat.Disabled = true
+        assert(seat:Sit(h) == false, 'disabled seats refuse')
+        seat.Disabled = false
+        assert(seat:Sit(h) == true)
+        task.wait(0.1)
+        assert(seat.Occupant == h and h.SeatPart == seat and h.Sit)
+        local root = workspace.Hero.HumanoidRootPart
+        assert(root.Anchored and math.abs(root.Position.X - 30) < 0.01 and math.abs(root.Position.Y - 2.6) < 0.01, tostring(root.Position))
+        h.Sit = false
+        task.wait(0.1)
+        assert(seat.Occupant == nil and h.SeatPart == nil and not root.Anchored)
+        assert(table.concat(log, ',') == 'true:true,false:false', table.concat(log, ','))
+        print('ok')
+    "#,
+        10,
+    );
+    // Standing next to the seat again sits down once the exit cool-down is over;
+    // standing up needs a fresh jump press.
+    let tick = |vm: &mut Runtime, d: &mut DataModel, keys: &[&str], n: usize| {
+        vm.input(keys, [0.; 2]).unwrap();
+        for _ in 0..n {
+            assert!(vm.tick(d, 0.05).is_empty());
+        }
+    };
+    d.set_property(root, "Position", Value::Vector3([30., 3., 0.]))
+        .unwrap();
+    tick(&mut vm, &mut d, &[], 4);
+    assert_eq!(
+        d.property(humanoid, "Sit"),
+        Some(&Value::Bool(false)),
+        "the exit cool-down stops an instant re-seat"
+    );
+    tick(&mut vm, &mut d, &[], 40);
+    assert_eq!(d.property(humanoid, "Sit"), Some(&Value::Bool(true)));
+    tick(&mut vm, &mut d, &["Space"], 2);
+    assert_eq!(d.property(humanoid, "Sit"), Some(&Value::Bool(false)));
+}
+
+#[test]
+fn vehicle_seats_report_throttle_and_steer() {
+    let mut vm = Runtime::new().unwrap();
+    let mut d = DataModel::new();
+    let ws = d.service(C::Workspace);
+    let (_, root, humanoid) = hero(&mut d, &mut vm, [0., 3., 0.]);
+    let seat = d.create(C::VehicleSeat, ws).unwrap();
+    d.set_property(seat, "Position", Value::Vector3([20., 0.5, 0.]))
+        .unwrap();
+    assert_eq!(d.property(seat, "MaxSpeed"), Some(&Value::Number(25.)));
+    d.set_property(root, "Position", Value::Vector3([20., 3., 0.]))
+        .unwrap();
+    for _ in 0..4 {
+        assert!(vm.tick(&mut d, 0.05).is_empty());
+    }
+    assert_eq!(d.property(humanoid, "Sit"), Some(&Value::Bool(true)));
+    vm.input(&["W", "D"], [0.; 2]).unwrap();
+    assert!(vm.tick(&mut d, 0.05).is_empty());
+    assert_eq!(d.property(seat, "Throttle"), Some(&Value::Number(1.)));
+    assert_eq!(d.property(seat, "Steer"), Some(&Value::Number(1.)));
+    vm.input(&["S", "A"], [0.; 2]).unwrap();
+    assert!(vm.tick(&mut d, 0.05).is_empty());
+    assert_eq!(d.property(seat, "Throttle"), Some(&Value::Number(-1.)));
+    assert_eq!(d.property(seat, "Steer"), Some(&Value::Number(-1.)));
+    let out = vm.run(
+        &mut d,
+        None,
+        "local s = workspace.VehicleSeat assert(s.ThrottleFloat == -1 and s.Occupant ~= nil) print('ok')",
+    );
+    assert_eq!(out, vec![Message::Print("ok".into())]);
+}

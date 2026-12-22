@@ -145,6 +145,12 @@ return function(spawn)
     end
     local body=Avatar.build(spawn or Vector3.new(0,4,0))
     Avatar.copy('StarterPlayerScripts',player)
+    -- Like Roblox, every spawn fills the Backpack from StarterPack.
+    local pack=Instance.new('Folder',player)
+    pack.Name='Backpack'
+    for _,item in ipairs(game:GetService('StarterPack'):GetChildren()) do
+        if item.ClassName=='Tool' then item:Clone().Parent=pack end
+    end
     return body
 end"#;
 const INPUT: &str = r#"local input=game:GetService('UserInputService')

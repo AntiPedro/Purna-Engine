@@ -49,9 +49,12 @@ fn euler(d: &DataModel, id: InstanceId) -> Rotation {
 }
 fn weld_parts(d: &DataModel, id: InstanceId) -> Option<(InstanceId, InstanceId)> {
     let part = |key| match d.property(id, key) {
-        Some(Value::Text(path)) => d
-            .resolve_path(path)
-            .filter(|&p| matches!(d.class(p), Some(C::Part | C::MeshPart | C::SpawnLocation))),
+        Some(Value::Text(path)) => d.resolve_path(path).filter(|&p| {
+            matches!(
+                d.class(p),
+                Some(C::Part | C::MeshPart | C::SpawnLocation | C::Seat | C::VehicleSeat)
+            )
+        }),
         _ => None,
     };
     Some((part("Part0")?, part("Part1")?)).filter(|(a, b)| a != b)
