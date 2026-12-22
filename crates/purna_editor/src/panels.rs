@@ -11,7 +11,9 @@ use std::collections::HashSet;
 pub(super) struct Panes {
     open: HashSet<InstanceId>,
     rows: Vec<(InstanceId, usize)>,
-    row_key: (u64, String, bool, HashSet<InstanceId>),
+    /// Cache key of `rows`; `None` forces the first build (a fresh scene has
+    /// revision 0, which used to equal the default key and left Explorer empty).
+    row_key: Option<(u64, String, bool, HashSet<InstanceId>)>,
     reveal: Option<InstanceId>,
     closed_ws: bool,
     pub rename: Option<(InstanceId, String, bool)>,
@@ -506,7 +508,7 @@ mod interactions {
         for _ in 0..3 {
             input(&ctx, &mut e, &mut dock, vec![])
         }
-        let pos = egui::pos2(85., 170.);
+        let pos = egui::pos2(85., 235.);
         for pressed in [true, false] {
             input(
                 &ctx,
@@ -548,5 +550,27 @@ mod interactions {
             matches!(restored.model.property(restored.selection.ok_or("script missing")?,"Source"),Some(Value::Text(s)) if s.contains("@@@"))
         );
         Ok(())
+    }
+
+    /// Regression: a fresh scene has tree revision 0, which equalled the default
+    /// cache key, so the Explorer never built its rows and looked empty.
+    #[test]
+    fn explorer_lists_services_on_first_frame() {
+        let ctx = egui::Context::default();
+        theme::apply(&ctx, false);
+        let mut editor = Editor::default();
+        let raw = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(300., 500.),
+            )),
+            ..Default::default()
+        };
+        let _ = ctx.run(raw, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| editor.explorer(ui));
+        });
+        assert!(!editor.panes.rows.is_empty(), "Explorer built no rows");
+        let ws = editor.model.service(C::Workspace);
+        assert!(editor.panes.rows.iter().any(|r| r.0 == ws));
     }
 }

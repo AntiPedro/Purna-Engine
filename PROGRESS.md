@@ -1,3 +1,9 @@
+# Editor design v2 — floating cards
+
+Redesigned `purna_editor` chrome from the Sentez (Rust + egui) language: panels are rounded floating cards on a darker canvas with 6 px gutters, a card-shaped ribbon, canvas-coloured menu/status bars, a sliding segmented tab control, and one 140 ms ease for every hover, selection, toggle and chevron (`kit::ease`). The running indicator breathes while Play is active. The viewport texture follows the card's rounded corners.
+
+Fixed: `kit::search_field` used `with_layout`, which claimed the whole remaining panel height, so Explorer and Properties looked empty; Explorer rows were never built for a revision-0 scene (`row_key` is now an `Option`). Both have regression tests. Screenshots (`docs/screenshots/design-v2-*.png`) come from the CPU raster harness in `shot.rs` — they exclude the 3D viewport, and the faint diagonal seams on translucent plates are harness artefacts. `cargo clippy -p purna_editor -- -D warnings` clean, 22 editor tests pass on Linux. No interactive desktop, Windows or GPU check.
+
 # Sentez design applied to the editor
 
 Ported the Sentez (Rust + egui) visual language to `purna_editor`: black-and-white dark/light palettes (`theme::Pal`), Inter typography embedded from `assets/fonts`, 8–14 px corner radii, thin floating scroll bars, soft popup shadows, rounded flat dock tabs (`theme::dock_style`) and a chat-style AI Assistant (right-aligned user bubbles, pill composer with round send/stop button, collapsed tool results, inline error notice). View ▸ Appearance switches Dark/Light and persists to `theme.txt` beside `language.txt` (EN/TR). Logic, panel layout and persisted IDs unchanged. `cargo clippy -p purna_editor --all-targets --locked -- -D warnings` clean on Linux; no interactive desktop, Windows or GPU visual check performed.

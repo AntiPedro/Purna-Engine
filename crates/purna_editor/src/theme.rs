@@ -1,11 +1,12 @@
-//! Purna visual identity, built on the Sentez design language.
+//! Purna visual identity, built on the Sentez design language (v2).
 //!
 //! * A strict black-and-white palette with a dark and a light variant. Colour is
 //!   reserved for meaning (warnings, errors, class icons).
+//! * Floating cards: every dock panel is a rounded card resting on a darker
+//!   `canvas`, separated by an 8 px gutter. No heavy borders anywhere.
 //! * Inter typography in four faces (regular, medium, semibold, italic).
-//! * Generous corner radii: 10 px controls, 12 px menus, 16 px windows.
-//! * Hairline borders instead of heavy fills, thin floating scroll bars and soft
-//!   popup shadows.
+//! * Generous corner radii: 10 px controls, 12 px menus, 14 px cards, 16 px windows.
+//! * Soft motion: every hover / selection / toggle eases over ~140 ms.
 //!
 //! Every colour in the editor chrome comes from [`Pal`]; widgets never hard-code
 //! their own greys, so switching theme restyles the whole application. The
@@ -23,15 +24,21 @@ static LIGHT: AtomicBool = AtomicBool::new(false);
 pub const R_CONTROL: u8 = 10;
 /// Corner radius of menus and popups.
 pub const R_MENU: u8 = 12;
-/// Corner radius of windows, modals and cards.
+/// Corner radius of windows and modals.
 pub const R_CARD: u8 = 16;
+/// Corner radius of the floating dock panels.
+pub const R_PANEL: u8 = 14;
+/// Gutter between dock panels and around the dock area.
+pub const GUTTER: i8 = 6;
 
 /// Semantic colour palette. Fields are named after their role, not their value.
 #[derive(Clone, Copy)]
 pub struct Pal {
-    /// Docked panel / window background.
+    /// Window canvas: the surface the floating cards rest on, plus the chrome bars.
+    pub canvas: Color32,
+    /// Docked panel (card) / window background.
     pub bg: Color32,
-    /// Deepest surface: chrome bars, tab strip, text inputs.
+    /// Recessed surface: text inputs and the code well.
     pub side: Color32,
     /// Raised control and card background.
     pub surface: Color32,
@@ -65,12 +72,13 @@ impl Pal {
     pub const fn new(dark: bool) -> Pal {
         if dark {
             Pal {
-                bg: rgb(0x21, 0x21, 0x21),
-                side: rgb(0x18, 0x18, 0x18),
-                surface: rgb(0x2c, 0x2c, 0x2c),
-                hover: rgb(0x38, 0x38, 0x38),
-                line: rgb(0x3d, 0x3d, 0x3d),
-                panel: rgb(0x2b, 0x2b, 0x2b),
+                canvas: rgb(0x11, 0x11, 0x11),
+                bg: rgb(0x1d, 0x1d, 0x1d),
+                side: rgb(0x15, 0x15, 0x15),
+                surface: rgb(0x27, 0x27, 0x27),
+                hover: rgb(0x31, 0x31, 0x31),
+                line: rgb(0x2f, 0x2f, 0x2f),
+                panel: rgb(0x25, 0x25, 0x25),
                 fg: rgb(0xf2, 0xf2, 0xf2),
                 muted: rgb(0xa3, 0xa3, 0xa3),
                 ink: rgb(0xf2, 0xf2, 0xf2),
@@ -81,11 +89,12 @@ impl Pal {
             }
         } else {
             Pal {
+                canvas: rgb(0xec, 0xec, 0xec),
                 bg: rgb(0xff, 0xff, 0xff),
-                side: rgb(0xf7, 0xf7, 0xf7),
-                surface: rgb(0xf4, 0xf4, 0xf4),
-                hover: rgb(0xec, 0xec, 0xec),
-                line: rgb(0xe5, 0xe5, 0xe5),
+                side: rgb(0xf5, 0xf5, 0xf5),
+                surface: rgb(0xf3, 0xf3, 0xf3),
+                hover: rgb(0xe9, 0xe9, 0xe9),
+                line: rgb(0xe2, 0xe2, 0xe2),
                 panel: rgb(0xff, 0xff, 0xff),
                 fg: rgb(0x0d, 0x0d, 0x0d),
                 muted: rgb(0x73, 0x73, 0x73),
@@ -236,7 +245,7 @@ pub fn apply(ctx: &egui::Context, light: bool) {
     } else {
         Visuals::dark()
     };
-    v.panel_fill = p.bg;
+    v.panel_fill = p.canvas;
     v.window_fill = p.panel;
     v.extreme_bg_color = p.side;
     v.faint_bg_color = Pal::alpha(p.fg, if light { 7 } else { 8 });
@@ -329,7 +338,7 @@ pub fn apply(ctx: &egui::Context, light: bool) {
             interact_handle_opacity: 0.7,
             ..egui::style::ScrollStyle::floating()
         };
-        s.animation_time = 0.1;
+        s.animation_time = 0.14;
         use egui::TextStyle::{Body, Button, Heading, Monospace, Small};
         s.text_styles.insert(Body, font(13.0));
         s.text_styles.insert(Button, font_m(13.0));
@@ -339,46 +348,60 @@ pub fn apply(ctx: &egui::Context, light: bool) {
     });
 }
 
-/// Dock chrome: a flat tab strip with merged, top-rounded tabs and hairline
-/// separators.
+/// Dock chrome: every leaf is a floating rounded card (tab strip on top, body
+/// below) resting on the canvas. Gutters between cards double as resize handles
+/// and only show a line while hovered or dragged.
 pub fn dock_style(base: &egui::Style) -> egui_dock::Style {
     let p = pal();
     let mut style = egui_dock::Style::from_egui(base);
-    style.dock_area_padding = Some(Margin::ZERO);
-    style.main_surface_border_stroke = Stroke::NONE;
-    style.tab_bar.height = 32.;
-    style.tab_bar.show_scroll_bar_on_overflow = false;
-    style.tab_bar.bg_fill = p.side;
-    style.tab_bar.hline_color = p.line;
-    style.tab_bar.corner_radius = CornerRadius::ZERO;
-    style.tab.hline_below_active_tab_name = false;
-    style.tab.minimum_width = Some(54.);
-    style.tab.tab_body.inner_margin = Margin::same(6);
-    style.tab.tab_body.bg_fill = p.bg;
-    style.tab.tab_body.stroke = Stroke::NONE;
-    style.tab.tab_body.corner_radius = CornerRadius::ZERO;
-    style.separator.width = 1.;
-    style.separator.color_idle = p.line;
-    style.separator.color_hovered = p.muted;
-    style.separator.color_dragged = p.fg;
-    style.buttons.close_tab_color = p.muted;
-    style.buttons.add_tab_color = p.muted;
-    style.buttons.add_tab_bg_fill = Color32::TRANSPARENT;
-    style.buttons.close_tab_bg_fill = p.hover;
-    style.overlay.selection_color = Pal::alpha(p.fg, 40);
     let top = CornerRadius {
-        nw: R_CONTROL,
-        ne: R_CONTROL,
+        nw: R_PANEL,
+        ne: R_PANEL,
         sw: 0,
         se: 0,
     };
+    let bottom = CornerRadius {
+        nw: 0,
+        ne: 0,
+        sw: R_PANEL,
+        se: R_PANEL,
+    };
+    style.dock_area_padding = Some(Margin::same(GUTTER));
+    style.main_surface_border_stroke = Stroke::NONE;
+    style.main_surface_border_rounding = CornerRadius::ZERO;
+    style.tab_bar.height = 34.;
+    style.tab_bar.show_scroll_bar_on_overflow = false;
+    style.tab_bar.bg_fill = p.bg;
+    style.tab_bar.hline_color = p.line;
+    style.tab_bar.corner_radius = top;
+    style.tab.hline_below_active_tab_name = false;
+    style.tab.minimum_width = Some(56.);
+    style.tab.tab_body.inner_margin = Margin::same(8);
+    style.tab.tab_body.bg_fill = p.bg;
+    style.tab.tab_body.stroke = Stroke::NONE;
+    style.tab.tab_body.corner_radius = bottom;
+    style.separator.width = (GUTTER as f32) * 2.;
+    style.separator.extra_interact_width = 2.;
+    style.separator.color_idle = Color32::TRANSPARENT;
+    style.separator.color_hovered = Pal::alpha(p.fg, 60);
+    style.separator.color_dragged = Pal::alpha(p.fg, 120);
+    style.buttons.close_tab_color = p.muted;
+    style.buttons.close_tab_active_color = p.fg;
+    style.buttons.add_tab_color = p.muted;
+    style.buttons.add_tab_active_color = p.fg;
+    style.buttons.add_tab_bg_fill = Color32::TRANSPARENT;
+    style.buttons.add_tab_border_color = Color32::TRANSPARENT;
+    style.buttons.close_tab_bg_fill = p.hover;
+    style.overlay.selection_color = Pal::alpha(p.fg, 36);
+    // Tabs are soft pills inside the strip: the active one gets a plate.
+    let pill = CornerRadius::same(R_CONTROL);
     for (tab, text, fill) in [
-        (&mut style.tab.active, p.fg, p.bg),
-        (&mut style.tab.focused, p.fg, p.bg),
+        (&mut style.tab.active, p.fg, p.surface),
+        (&mut style.tab.focused, p.fg, p.surface),
         (&mut style.tab.inactive, p.muted, Color32::TRANSPARENT),
         (&mut style.tab.hovered, p.fg, p.hover),
-        (&mut style.tab.active_with_kb_focus, p.fg, p.bg),
-        (&mut style.tab.focused_with_kb_focus, p.fg, p.bg),
+        (&mut style.tab.active_with_kb_focus, p.fg, p.surface),
+        (&mut style.tab.focused_with_kb_focus, p.fg, p.surface),
         (
             &mut style.tab.inactive_with_kb_focus,
             p.muted,
@@ -388,7 +411,7 @@ pub fn dock_style(base: &egui::Style) -> egui_dock::Style {
         tab.bg_fill = fill;
         tab.text_color = text;
         tab.outline_color = Color32::TRANSPARENT;
-        tab.corner_radius = top;
+        tab.corner_radius = pill;
     }
     style
 }

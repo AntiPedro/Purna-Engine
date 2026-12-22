@@ -42,30 +42,46 @@ fn choose(ui: &mut Ui, id: &str, x: &mut &'static str, all: &[&'static str]) {
             }
         });
 }
-/// A ribbon command: icon above a caption, soft plate on hover / selection.
+/// A ribbon command: icon above a caption. The plate fades in on hover, the
+/// icon lifts a little and a toggled command keeps a stronger plate.
 fn ribbon_button(ui: &mut Ui, label: &str, selected: bool) -> bool {
     let p = theme::pal();
     let caption = ui
         .painter()
         .layout_no_wrap(tr(label).to_owned(), theme::font_m(11.5), p.fg);
-    let width = (caption.size().x + 16.).max(52.);
+    let width = (caption.size().x + 16.).max(54.);
     let (rect, r) = ui.allocate_exact_size(egui::vec2(width, 54.), egui::Sense::click());
     let hot = r.hovered() && ui.is_enabled();
-    if selected || hot {
+    let t = kit::ease(ui.ctx(), r.id.with("hot"), hot);
+    let on = kit::ease(ui.ctx(), r.id.with("on"), selected);
+    let down = kit::ease(
+        ui.ctx(),
+        r.id.with("down"),
+        r.is_pointer_button_down_on() && ui.is_enabled(),
+    );
+    let plate = rect.shrink2(egui::vec2(0., 1.)).shrink(down * 1.5);
+    let alpha = |a: f32| (a * 255.) as u8;
+    if t > 0.01 {
+        ui.painter()
+            .rect_filled(plate, kit::cr(11.), theme::Pal::alpha(p.hover, alpha(t)));
+    }
+    if on > 0.01 {
         ui.painter().rect_filled(
-            rect.shrink2(egui::vec2(0., 1.)),
-            kit::cr(10.),
-            if selected {
-                theme::Pal::alpha(p.fg, 24)
-            } else {
-                p.hover
-            },
+            plate,
+            kit::cr(11.),
+            theme::Pal::alpha(p.fg, alpha(on * if theme::is_light() { 0.1 } else { 0.13 })),
+        );
+        ui.painter().rect_stroke(
+            plate,
+            kit::cr(11.),
+            egui::Stroke::new(1.0_f32, theme::Pal::alpha(p.fg, alpha(on * 0.22))),
+            egui::StrokeKind::Inside,
         );
     }
     icon(ui, label, 20.).paint_at(
         ui,
         egui::Rect::from_center_size(
-            rect.center_top() + egui::vec2(0., 18.),
+            rect.center_top() + egui::vec2(0., 18. - 1.5 * t),
             egui::Vec2::splat(20.),
         ),
     );
@@ -74,7 +90,7 @@ fn ribbon_button(ui: &mut Ui, label: &str, selected: bool) -> bool {
         egui::Align2::CENTER_CENTER,
         tr(label),
         theme::font_m(11.5),
-        if selected || hot { p.fg } else { p.muted },
+        kit::mix(p.muted, p.fg, t.max(on)),
     );
     r.clicked()
 }
@@ -327,12 +343,12 @@ impl Editor {
         egui::TopBottomPanel::top("menu")
             .frame(
                 egui::Frame::new()
-                    .fill(p.side)
+                    .fill(p.canvas)
                     .inner_margin(egui::Margin {
-                        left: 12,
-                        right: 12,
-                        top: 6,
-                        bottom: 4,
+                        left: 14,
+                        right: 14,
+                        top: 8,
+                        bottom: 0,
                     }),
             )
             .show(ctx, |ui| {
@@ -550,19 +566,34 @@ if ui.button(tr("Run Benchmark")).clicked(){match std::env::current_exe().and_th
                     .on_hover_text(tr("Window"));
                 });
             });
-            ui.add_space(2.);
-            egui::ScrollArea::horizontal().show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.set_height(54.);
-                    self.ribbon(ui, d)
+            ui.add_space(4.);
+            egui::Frame::new()
+                .fill(p.bg)
+                .corner_radius(kit::cr(theme::R_PANEL as f32))
+                .inner_margin(egui::Margin::symmetric(8, 5))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    egui::ScrollArea::horizontal()
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.set_height(54.);
+                                self.ribbon(ui, d)
+                            });
+                        });
                 });
-            });
+            ui.add_space(2.);
         });
         egui::TopBottomPanel::bottom("status")
             .frame(
                 egui::Frame::new()
-                    .fill(p.side)
-                    .inner_margin(egui::Margin::symmetric(14, 5)),
+                    .fill(p.canvas)
+                    .inner_margin(egui::Margin {
+                        left: 16,
+                        right: 16,
+                        top: 3,
+                        bottom: 6,
+                    }),
             )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
@@ -632,7 +663,19 @@ if ui.button(tr("Run Benchmark")).clicked(){match std::env::current_exe().and_th
                                 .color(if running { p.ok } else { p.muted }),
                         );
                         let (rect, _) =
-                            ui.allocate_exact_size(egui::vec2(8., 8.), egui::Sense::hover());
+                            ui.allocate_exact_size(egui::vec2(10., 10.), egui::Sense::hover());
+                        if running {
+                            // Soft breathing halo while Play is active.
+                            let t = ui.input(|i| i.time) as f32;
+                            let pulse = (t * 2.4).sin() * 0.5 + 0.5;
+                            ui.painter().circle_filled(
+                                rect.center(),
+                                3.5 + 1.5 * pulse,
+                                theme::Pal::alpha(p.ok, (70. * (1. - pulse)) as u8),
+                            );
+                            ui.ctx()
+                                .request_repaint_after(std::time::Duration::from_millis(33));
+                        }
                         ui.painter().circle_filled(
                             rect.center(),
                             3.5,

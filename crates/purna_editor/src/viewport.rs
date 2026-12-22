@@ -122,12 +122,16 @@ impl Editor {
             }
         });
         let painter = ui.painter_at(rect);
-        painter.image(
-            *id,
-            rect,
-            egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)),
-            Color32::WHITE,
-        );
+        // The scene texture follows the card's rounded bottom corners.
+        let r = theme::R_PANEL;
+        egui::Image::new(egui::load::SizedTexture::new(*id, rect.size()))
+            .corner_radius(egui::CornerRadius {
+                nw: 0,
+                ne: 0,
+                sw: r,
+                se: r,
+            })
+            .paint_at(ui, rect);
         let vp = v.camera.matrix(rect.aspect_ratio());
         for &id in &v.markers {
             let class = self.model.class(id);
@@ -179,10 +183,15 @@ impl Editor {
             );
             let galley = painter.layout(text, theme::mono(12.), p.fg, f32::INFINITY);
             let card = egui::Rect::from_min_size(
-                egui::pos2(rect.right() - 10. - galley.size().x - 24., rect.top() + 10.),
+                egui::pos2(rect.right() - 12. - galley.size().x - 24., rect.top() + 12.),
                 galley.size() + egui::vec2(24., 18.),
             );
-            painter.rect_filled(card, kit::cr(12.), theme::Pal::alpha(p.panel, 225));
+            painter.rect_filled(
+                card.translate(egui::vec2(0., 2.)),
+                kit::cr(12.),
+                Color32::from_black_alpha(if theme::is_light() { 14 } else { 50 }),
+            );
+            painter.rect_filled(card, kit::cr(12.), theme::Pal::alpha(p.panel, 232));
             painter.rect_stroke(
                 card,
                 kit::cr(12.),

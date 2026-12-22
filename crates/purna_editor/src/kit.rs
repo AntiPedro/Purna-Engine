@@ -1,4 +1,4 @@
-//! Hand-drawn widgets of the Purna design system (ported from Sentez).
+//! Hand-drawn widgets of the Purna design system (Sentez v2).
 //!
 //! Everything here reads colours from [`theme::pal`], uses the shared corner
 //! radii and Lucide line icons, and gives the pointing-hand cursor through the
@@ -65,7 +65,19 @@ pub fn paint_icon(ui: &Ui, rect: Rect, name: &str, color: Color32) {
         .paint_at(ui, rect);
 }
 
-fn paint_icon_rot(ui: &Ui, rect: Rect, name: &str, color: Color32, angle: f32) {
+/// Eases a boolean state over the design system's standard 140 ms. Returns
+/// 0.0..=1.0 and keeps the UI repainting only while the value is moving.
+pub fn ease(ctx: &egui::Context, id: egui::Id, on: bool) -> f32 {
+    ctx.animate_bool_with_time_and_easing(id, on, 0.14, egui::emath::easing::cubic_out)
+}
+
+/// Linear blend of two colours (`t` = 0 gives `a`, 1 gives `b`).
+pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
+    a.lerp_to_gamma(b, t.clamp(0.0, 1.0))
+}
+
+/// Same as [`paint_icon`] but rotated around its centre (radians).
+pub fn paint_icon_rot(ui: &Ui, rect: Rect, name: &str, color: Color32, angle: f32) {
     Image::from_bytes(format!("bytes://lucide/{name}.svg"), lucide(name))
         .tint(color)
         .rotate(angle, Vec2::splat(0.5))
@@ -103,13 +115,20 @@ pub fn icon_btn_c(
     let p = theme::pal();
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(box_sz), Sense::click());
     let hot = resp.hovered() && ui.is_enabled();
-    if active || hot {
-        ui.painter().rect_filled(rect, cr(box_sz * 0.32), p.hover);
+    let t = ease(ui.ctx(), resp.id.with("hot"), hot);
+    let on = ease(ui.ctx(), resp.id.with("on"), active);
+    let plate = t.max(on);
+    if plate > 0.01 {
+        ui.painter().rect_filled(
+            rect,
+            cr(box_sz * 0.32),
+            Pal::alpha(p.hover, (plate * 255.0) as u8),
+        );
     }
-    let color = tint.unwrap_or(if hot || active { p.fg } else { p.muted });
+    let color = tint.unwrap_or_else(|| mix(p.muted, p.fg, plate));
     paint_icon(
         ui,
-        Rect::from_center_size(rect.center(), Vec2::splat(icon_sz)),
+        Rect::from_center_size(rect.center(), Vec2::splat(icon_sz * (1.0 + 0.06 * t))),
         name,
         color,
     );
@@ -121,10 +140,22 @@ pub fn ink_disc(ui: &mut Ui, name: &str, size: f32) -> Response {
     let p = theme::pal();
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
     let hot = resp.hovered() && ui.is_enabled();
+    let t = ease(ui.ctx(), resp.id.with("hot"), hot);
+    let down = ease(
+        ui.ctx(),
+        resp.id.with("down"),
+        resp.is_pointer_button_down_on() && ui.is_enabled(),
+    );
+    let radius = size / 2.0 * (1.0 + 0.05 * t - 0.06 * down);
+    let fill = mix(p.ink, Pal::alpha(p.ink, 215), t);
     ui.painter().circle_filled(
         rect.center(),
-        size / 2.0,
-        if hot { Pal::alpha(p.ink, 225) } else { p.ink },
+        radius,
+        if ui.is_enabled() {
+            fill
+        } else {
+            Pal::alpha(p.ink, 70)
+        },
     );
     paint_icon(
         ui,
@@ -167,18 +198,15 @@ pub fn button(ui: &mut Ui, label: &str, icon_name: Option<&str>, kind: Kind) -> 
     }
     let (rect, resp) = ui.allocate_exact_size(vec2(w, h), Sense::click());
     let hot = resp.hovered() && ui.is_enabled();
+    let t = ease(ui.ctx(), resp.id.with("hot"), hot);
     let (bg, fg, border) = match kind {
-        Kind::Primary => (
-            if hot { Pal::alpha(p.ink, 225) } else { p.ink },
-            p.ink_fg,
-            None,
-        ),
+        Kind::Primary => (mix(p.ink, Pal::alpha(p.ink, 220), t), p.ink_fg, None),
         Kind::Outline => (
-            if hot { p.surface } else { Color32::TRANSPARENT },
+            mix(Color32::TRANSPARENT, p.surface, t),
             p.fg,
-            Some(p.line),
+            Some(mix(p.line, Pal::alpha(p.fg, 90), t)),
         ),
-        Kind::Ghost => (if hot { p.hover } else { Color32::TRANSPARENT }, p.fg, None),
+        Kind::Ghost => (mix(Color32::TRANSPARENT, p.hover, t), p.fg, None),
     };
     ui.painter().rect_filled(rect, cr(h / 2.0), bg);
     if let Some(b) = border {
@@ -216,22 +244,22 @@ pub fn search_field(ui: &mut Ui, text: &mut String, hint: &str) -> Response {
     let p = theme::pal();
     let id = ui.id().with(("kit-search", hint));
     let focused = ui.memory(|m| m.has_focus(id));
+    let glow = ease(ui.ctx(), id.with("focus"), focused);
     let mut out = None;
     Frame::new()
         .fill(p.side)
         .stroke(Stroke::new(
             1.0_f32,
-            if focused {
-                Pal::alpha(p.fg, 110)
-            } else {
-                p.line
-            },
+            mix(p.line, Pal::alpha(p.fg, 130), glow),
         ))
         .corner_radius(cr(theme::R_CONTROL as f32))
-        .inner_margin(Margin::symmetric(10, 4))
+        .inner_margin(Margin::symmetric(10, 2))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            ui.spacing_mut().interact_size.y = 22.0;
+            // `horizontal`, not `with_layout`: a layout call would claim the whole
+            // remaining height of the panel and push every row below it out of view.
+            ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 7.0;
                 icon(ui, "search", 14.0, p.muted);
                 let clearable = !text.is_empty();
@@ -255,7 +283,7 @@ pub fn search_field(ui: &mut Ui, text: &mut String, hint: &str) -> Response {
     out.expect("search field always renders its text edit")
 }
 
-/// Compact on/off switch.
+/// Compact on/off switch with a sliding knob.
 pub fn switch(ui: &mut Ui, on: &mut bool) -> Response {
     let p = theme::pal();
     let (rect, mut resp) = ui.allocate_exact_size(vec2(34.0, 20.0), Sense::click());
@@ -263,22 +291,28 @@ pub fn switch(ui: &mut Ui, on: &mut bool) -> Response {
         *on = !*on;
         resp.mark_changed();
     }
-    let t = ui.ctx().animate_bool_with_time(resp.id, *on, 0.12);
+    let t = ease(ui.ctx(), resp.id, *on);
+    let hot = ease(ui.ctx(), resp.id.with("hot"), resp.hovered());
     ui.painter()
-        .rect_filled(rect, cr(10.0), if *on { p.ink } else { p.hover });
-    if !*on {
-        ui.painter().rect_stroke(
-            rect,
-            cr(10.0),
-            Stroke::new(1.0_f32, p.line),
-            StrokeKind::Inside,
-        );
-    }
+        .rect_filled(rect, cr(10.0), mix(mix(p.hover, p.surface, 0.0), p.ink, t));
+    ui.painter().rect_stroke(
+        rect,
+        cr(10.0),
+        Stroke::new(
+            1.0_f32,
+            mix(
+                mix(p.line, Pal::alpha(p.fg, 90), hot),
+                Color32::TRANSPARENT,
+                t,
+            ),
+        ),
+        StrokeKind::Inside,
+    );
     let x = egui::lerp((rect.left() + 10.0)..=(rect.right() - 10.0), t);
     ui.painter().circle_filled(
         egui::pos2(x, rect.center().y),
-        7.0,
-        if *on { p.ink_fg } else { p.muted },
+        7.0 - 0.6 * (1.0 - t),
+        mix(p.muted, p.ink_fg, t),
     );
     resp
 }
@@ -296,7 +330,8 @@ fn segment_width(ui: &Ui, label: &str) -> f32 {
         + 26.0
 }
 
-/// Segmented pill selector. Returns `true` when the value changed.
+/// Segmented pill selector with a sliding indicator. Returns `true` when the
+/// value changed.
 pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, cur: &mut T, opts: &[(T, &str)]) -> bool {
     let p = theme::pal();
     let h = 26.0;
@@ -310,41 +345,59 @@ pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, cur: &mut T, opts: &[(T, &str
         Stroke::new(1.0_f32, p.line),
         StrokeKind::Inside,
     );
-    let mut changed = false;
+    // Lay the segments out first so the indicator can glide to the active one.
     let mut x = rect.left() + 2.0;
-    for (value, label) in opts {
+    let mut cells = Vec::with_capacity(opts.len());
+    for (_, label) in opts {
         let w = segment_width(ui, label);
-        let r = Rect::from_min_size(egui::pos2(x, rect.top() + 2.0), vec2(w, h));
-        let resp = ui.interact(r, ui.id().with(("seg", *label)), Sense::click());
+        cells.push(Rect::from_min_size(
+            egui::pos2(x, rect.top() + 2.0),
+            vec2(w, h),
+        ));
+        x += w;
+    }
+    let host = ui.id().with("segmented");
+    let active_idx = opts.iter().position(|(v, _)| *v == *cur).unwrap_or(0);
+    if let Some(target) = cells.get(active_idx) {
+        let gx = ui
+            .ctx()
+            .animate_value_with_time(host.with("x"), target.left(), 0.18);
+        let gw = ui
+            .ctx()
+            .animate_value_with_time(host.with("w"), target.width(), 0.18);
+        let pill = Rect::from_min_size(egui::pos2(gx, target.top()), vec2(gw, h));
+        ui.painter().rect_filled(pill, cr(h / 2.0), p.bg);
+        ui.painter().rect_stroke(
+            pill,
+            cr(h / 2.0),
+            Stroke::new(1.0_f32, Pal::alpha(p.line, 220)),
+            StrokeKind::Inside,
+        );
+    }
+    let mut changed = false;
+    for (i, ((value, label), cell)) in opts.iter().zip(&cells).enumerate() {
+        let resp = ui.interact(*cell, host.with(("seg", i)), Sense::click());
         let active = *cur == *value;
-        if active {
-            ui.painter().rect_filled(r, cr(h / 2.0), p.bg);
-            ui.painter().rect_stroke(
-                r,
-                cr(h / 2.0),
-                Stroke::new(1.0_f32, Pal::alpha(p.line, 200)),
-                StrokeKind::Inside,
-            );
-        } else if resp.hovered() {
+        let hot = ease(ui.ctx(), host.with(("hot", i)), resp.hovered() && !active);
+        if hot > 0.01 {
             ui.painter()
-                .rect_filled(r, cr(h / 2.0), Pal::alpha(p.hover, 140));
+                .rect_filled(*cell, cr(h / 2.0), Pal::alpha(p.hover, (hot * 140.0) as u8));
         }
         ui.painter().text(
-            r.center(),
+            cell.center(),
             Align2::CENTER_CENTER,
             *label,
             theme::font_m(12.5),
-            if active || resp.hovered() {
+            if active {
                 p.fg
             } else {
-                p.muted
+                mix(p.muted, p.fg, hot)
             },
         );
         if resp.clicked() && !active {
             *cur = *value;
             changed = true;
         }
-        x += w;
     }
     changed
 }
@@ -429,4 +482,52 @@ pub fn card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
             add(ui)
         })
         .inner
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run(ctx: &egui::Context, add: impl FnOnce(&mut Ui)) {
+        let raw = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(400., 600.))),
+            ..Default::default()
+        };
+        let mut add = Some(add);
+        let _ = ctx.run(raw, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                if let Some(add) = add.take() {
+                    add(ui)
+                }
+            });
+        });
+    }
+
+    /// Regression: the search field used `with_layout`, which claimed the whole
+    /// remaining panel height, so Explorer / Properties rows were pushed away.
+    #[test]
+    fn search_field_keeps_one_line_height() {
+        let ctx = egui::Context::default();
+        theme::apply(&ctx, false);
+        let mut text = String::new();
+        run(&ctx, |ui| {
+            let top = ui.cursor().top();
+            search_field(ui, &mut text, "Search");
+            let used = ui.cursor().top() - top;
+            assert!(used < 36.0, "search field consumed {used}px");
+        });
+    }
+
+    #[test]
+    fn segmented_selects_and_ease_is_bounded() {
+        let ctx = egui::Context::default();
+        theme::apply(&ctx, true);
+        let mut cur = 0u8;
+        run(&ctx, |ui| {
+            assert!(!segmented(ui, &mut cur, &[(0, "A"), (1, "B")]));
+            let t = ease(ui.ctx(), egui::Id::new("t"), true);
+            assert!((0.0..=1.0).contains(&t));
+        });
+        assert_eq!(cur, 0);
+    }
 }

@@ -150,6 +150,12 @@ impl Editor {
             }
         }
         self.viewport.size = None;
+        // Painted before any panel; the dock area is transparent: paint the canvas the floating cards rest on.
+        ctx.layer_painter(egui::LayerId::background()).rect_filled(
+            ctx.screen_rect(),
+            0.0,
+            theme::pal().canvas,
+        );
         self.menu(ctx, dock);
         self.simulate(ctx);
         self.sync_tabs(dock);

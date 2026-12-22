@@ -13,8 +13,8 @@ impl Editor {
             self.panes.closed_ws,
             self.panes.open.clone(),
         );
-        if self.panes.row_key != key {
-            self.panes.row_key = key;
+        if self.panes.row_key.as_ref() != Some(&key) {
+            self.panes.row_key = Some(key);
             self.panes.rows.clear();
             let q = self.query.to_lowercase();
             let mut stack: Vec<_> = self
@@ -99,30 +99,54 @@ impl Editor {
                         self.panes.reveal = None;
                     }
                     let hovered = ui.rect_contains_pointer(row);
-                    if self.selection == Some(id) || self.history.extra.contains(&id) || hovered {
+                    let selected = self.selection == Some(id);
+                    let ctx = ui.ctx().clone();
+                    let hot = kit::ease(&ctx, ui.id().with((id, "row-hot")), hovered);
+                    let sel = kit::ease(&ctx, ui.id().with((id, "row-sel")), selected);
+                    let multi = self.history.extra.contains(&id);
+                    let pal = theme::pal();
+                    if hot > 0.01 || sel > 0.01 || multi {
+                        let plate = row.shrink2(egui::vec2(1., 1.));
                         ui.painter().rect_filled(
-                            row,
+                            plate,
                             kit::cr(8.),
-                            if self.selection == Some(id) {
-                                theme::Pal::alpha(theme::pal().fg, 48)
-                            } else {
-                                theme::pal().hover
-                            },
+                            kit::mix(
+                                theme::Pal::alpha(pal.hover, (hot * 255.) as u8),
+                                theme::Pal::alpha(pal.fg, if theme::is_light() { 30 } else { 42 }),
+                                sel,
+                            ),
+                        );
+                        if multi && !selected {
+                            ui.painter().rect_filled(
+                                plate,
+                                kit::cr(8.),
+                                theme::Pal::alpha(pal.fg, 26),
+                            );
+                        }
+                    }
+                    if sel > 0.01 {
+                        // Accent tick on the left edge of the selected row.
+                        let tick = egui::Rect::from_center_size(
+                            egui::pos2(row.left() + 1.5, row.center().y),
+                            egui::vec2(3., 4. + 10. * sel),
+                        );
+                        ui.painter().rect_filled(
+                            tick,
+                            kit::cr(2.),
+                            theme::Pal::alpha(pal.fg, (sel * 200.) as u8),
                         );
                     }
-                    let x = row.left() + if search { 0. } else { depth as f32 * 15. };
+                    let x = row.left() + 4. + if search { 0. } else { depth as f32 * 15. };
                     let y = row.center().y;
                     if !search && !self.model.children(id).is_empty() {
                         let arrow = egui::pos2(x + 8., y);
-                        kit::paint_icon(
+                        let open_t = kit::ease(&ctx, ui.id().with((id, "chev")), opened);
+                        kit::paint_icon_rot(
                             ui,
                             egui::Rect::from_center_size(arrow, egui::Vec2::splat(12.)),
-                            if opened {
-                                "chevron-down"
-                            } else {
-                                "chevron-right"
-                            },
-                            theme::pal().muted,
+                            "chevron-right",
+                            kit::mix(pal.muted, pal.fg, hot),
+                            open_t * std::f32::consts::FRAC_PI_2,
                         );
                         if ui
                             .interact(
