@@ -1,0 +1,320 @@
+// Adapted from yuxbie/engine (Sentez Engine), owner's permission
+//! Project-owned joints and suspensions are separate from the low-level attach/vehicle API.
+use super::*;
+
+type Spec = (Attachment, Attachment, Joint);
+#[derive(Default)]
+pub(super) struct Bindings {
+    phases: BTreeMap<InstanceId, f32>,
+    weightless: BTreeSet<InstanceId>,
+    joints: BTreeMap<InstanceId, (Spec, ImpulseJointHandle)>,
+    cars: BTreeMap<InstanceId, ([f32; 3], f32, f32)>,
+}
+fn number(d: &DataModel, id: InstanceId, key: &str) -> f32 {
+    match d.property(id, key) {
+        Some(Value::Number(n)) => (*n as f32).clamp(-1e6, 1e6),
+        _ => 0.,
+    }
+}
+fn joint(d: &DataModel, id: InstanceId) -> Option<Joint> {
+    if d.class(id) == Some(C::Motor6D) {
+        return Some(Joint::Motor6D {
+            offset: vector(d, id, "Offset"),
+            rotation: vector(d, id, "Rotation"),
+            duration: number(d, id, "Duration"),
+        });
+    }
+    let length = number(d, id, "Length");
+    let axis = vector(d, id, "Axis");
+    Some(match d.property(id, "Kind")? {
+        Value::Enum(0) => Joint::Weld,
+        Value::Enum(1) => Joint::BallSocket,
+        Value::Enum(2) => Joint::Hinge(axis),
+        Value::Enum(3) => Joint::Prismatic(axis),
+        Value::Enum(7) => Joint::Cylindrical(axis),
+        Value::Enum(8) => Joint::Planar(axis),
+        Value::Enum(6) => Joint::Rod(length),
+        Value::Enum(4) => Joint::Rope(length),
+        Value::Enum(5) => Joint::Spring {
+            length,
+            stiffness: number(d, id, "Stiffness"),
+            damping: number(d, id, "Damping"),
+        },
+        _ => return None,
+    })
+}
+pub(super) fn motor_frame(
+    anchor: Vector,
+    offset: [f32; 3],
+    rotation: [f32; 3],
+    alpha: f32,
+) -> Pose {
+    let [x, y, z] = rotation.map(f32::to_radians);
+    let mut frame = Pose::from_translation(anchor + Vector::from_array(offset) * alpha);
+    frame.rotation = Rotation::IDENTITY.slerp(Rotation::from_euler(EulerRot::XYZ, x, y, z), alpha);
+    frame
+}
+impl World {
+    pub(super) fn animate_motors(&mut self) {
+        for (&id, &((a, _, kind), handle)) in &self.bindings.joints {
+            let Joint::Motor6D {
+                offset,
+                rotation,
+                duration,
+            } = kind
+            else {
+                continue;
+            };
+            if duration <= 0. {
+                continue;
+            }
+            let phase = self.bindings.phases.entry(id).or_default();
+            *phase = (*phase + STEP / duration.max(STEP)) % 2.;
+            if let Some(j) = self.sim.impulse_joints.get_mut(handle, true) {
+                j.data.set_local_frame1(motor_frame(
+                    Vector::from_array(a.offset),
+                    offset,
+                    rotation,
+                    1. - (*phase - 1.).abs(),
+                ));
+            }
+        }
+    }
+
+    pub(super) fn apply_massless(&mut self, d: &DataModel) {
+        let mut graph = HashMap::<InstanceId, Vec<InstanceId>>::new();
+        for ((a, b, j), _) in self.bindings.joints.values() {
+            if *j == Joint::Weld {
+                graph.entry(a.part).or_default().push(b.part);
+                graph.entry(b.part).or_default().push(a.part);
+            }
+        }
+        let mut seen = BTreeSet::new();
+        let mut next = BTreeSet::new();
+        for &root in graph.keys() {
+            if !seen.insert(root) {
+                continue;
+            }
+            let mut stack = vec![root];
+            let mut component = vec![];
+            while let Some(id) = stack.pop() {
+                component.push(id);
+                for &other in &graph[&id] {
+                    if seen.insert(other) {
+                        stack.push(other)
+                    }
+                }
+            }
+            let massless =
+                |id: &InstanceId| d.property(*id, "Massless") == Some(&Value::Bool(true));
+            if !component.iter().all(massless) {
+                next.extend(component.into_iter().filter(massless));
+            }
+        }
+        for id in self.bindings.weightless.union(&next) {
+            if let Some(link) = self.links.get(id) {
+                let density = if next.contains(id) {
+                    1e-6
+                } else {
+                    link.density
+                };
+                let col = &mut self.sim.colliders[link.col];
+                if col.density() != density {
+                    col.set_density(density)
+                }
+            }
+        }
+        self.bindings.weightless = next;
+    }
+
+    pub(super) fn sync_bindings(&mut self, d: &DataModel) {
+        let enabled = |id| d.property(id, "Enabled") == Some(&Value::Bool(true));
+        let mut targets = HashMap::new();
+        let mut constraints = Vec::new();
+        let mut cars = BTreeMap::new();
+        for (&part, link) in &self.links {
+            for &child in d.children(part) {
+                match d.class(child) {
+                    Some(C::Attachment) => {
+                        let Some(a) = Attachment::from_model(d, child) else {
+                            continue;
+                        };
+                        if let Some(name) = d.name(child).filter(|s| !s.is_empty()) {
+                            targets
+                                .entry(name)
+                                .and_modify(|slot| *slot = None)
+                                .or_insert(Some(a));
+                        }
+                        for &id in d.children(child) {
+                            if enabled(id)
+                                && matches!(d.class(id), Some(C::Constraint | C::Motor6D))
+                            {
+                                constraints.push((id, a));
+                            }
+                        }
+                    }
+                    Some(C::Vehicle)
+                        if enabled(child) && self.sim.bodies[link.body].is_dynamic() =>
+                    {
+                        cars.entry(part).or_insert(child);
+                    }
+                    _ => (),
+                }
+            }
+        }
+        let mut old = std::mem::take(&mut self.bindings);
+        self.bindings.weightless = std::mem::take(&mut old.weightless);
+        for (id, a) in constraints {
+            let Some(Value::Text(name)) = d.property(id, "Target") else {
+                continue;
+            };
+            let Some(&Some(b)) = targets.get(name.as_str()) else {
+                continue;
+            };
+            let Some(kind) = joint(d, id) else { continue };
+            let spec = (a, b, kind);
+            if let Some((previous, handle)) = old.joints.remove(&id) {
+                if previous == spec {
+                    if let Some(t) = old.phases.remove(&id) {
+                        self.bindings.phases.insert(id, t);
+                    }
+                    self.bindings.joints.insert(id, (spec, handle));
+                    continue;
+                }
+                self.detach(handle);
+            }
+            if let Some(handle) = self.attach(a, b, kind) {
+                self.bindings.joints.insert(id, (spec, handle));
+            }
+        }
+        for (_, handle) in old.joints.into_values() {
+            self.detach(handle);
+        }
+        for (part, id) in cars {
+            let n = |k| number(d, id, k);
+            let size = vector(d, part, "Size");
+            let spec = (size, n("WheelRadius"), n("Travel"));
+            if old.cars.remove(&part) != Some(spec) {
+                self.vehicles.remove(&part);
+                let [x, y, z] = size.map(|v| v.clamp(0.01, 1e5) * 0.45);
+                if !self.vehicle(
+                    part,
+                    [[-x, -y, -z], [x, -y, -z], [-x, -y, z], [x, -y, z]],
+                    spec.1,
+                    spec.2,
+                ) {
+                    continue;
+                }
+            }
+            self.bindings.cars.insert(part, spec);
+            self.drive(part, n("Force"), n("Steer"), n("Brake"));
+        }
+        for part in old.cars.keys() {
+            self.vehicles.remove(part);
+        }
+    }
+}
+
+#[test]
+fn declarative_physics_tracks_edits_and_removal() {
+    let mut d = DataModel::new();
+    let ws = d.service(C::Workspace);
+    let a = d.create(C::Part, ws).unwrap();
+    let b = d.create(C::Part, ws).unwrap();
+    let start = d.create(C::Attachment, a).unwrap();
+    let end = d.create(C::Attachment, b).unwrap();
+    d.set_name(end, "Pin").unwrap();
+    let j = d.create(C::Constraint, start).unwrap();
+    let car = d.create(C::Vehicle, b).unwrap();
+    d.set_property(j, "Target", Value::Text("Pin".into()))
+        .unwrap();
+    let mut w = World::default();
+    w.sync(&d);
+    let h = w.bindings.joints[&j].1;
+    w.sync(&d);
+    assert_eq!(h, w.bindings.joints[&j].1);
+    assert!(w.vehicles.contains_key(&b));
+    d.set_property(j, "Kind", Value::Enum(2)).unwrap();
+    w.sync(&d);
+    assert_ne!(h, w.bindings.joints[&j].1);
+    d.destroy(car).unwrap();
+    d.destroy(end).unwrap();
+    w.sync(&d);
+    assert!(w.bindings.joints.is_empty() && w.vehicles.is_empty());
+}
+#[test]
+fn welded_massless_parts_require_a_massful_root() {
+    let mut d = DataModel::new();
+    let ws = d.service(C::Workspace);
+    let a = d.create(C::Part, ws).unwrap();
+    let b = d.create(C::Part, ws).unwrap();
+    let x = d.create(C::Attachment, a).unwrap();
+    let y = d.create(C::Attachment, b).unwrap();
+    d.set_name(y, "End").unwrap();
+    let j = d.create(C::Constraint, x).unwrap();
+    d.set_property(j, "Kind", Value::Enum(0)).unwrap();
+    d.set_property(j, "Target", Value::Text("End".into()))
+        .unwrap();
+    let mut w = World::default();
+    d.set_property(a, "Massless", Value::Bool(true)).unwrap();
+    w.sync(&d);
+    let col = w.links[&a].col;
+    assert!(w.sim.colliders[col].density() < 1e-5);
+    d.set_property(b, "Massless", Value::Bool(true)).unwrap();
+    w.sync(&d);
+    assert_eq!(w.sim.colliders[col].density(), 1.);
+    d.set_property(b, "Massless", Value::Bool(false)).unwrap();
+    d.set_property(j, "Kind", Value::Enum(6)).unwrap();
+    w.sync(&d);
+    assert!(w.bindings.joints.contains_key(&j));
+    assert_eq!(w.sim.colliders[col].density(), 1.);
+}
+#[test]
+fn birth_cell_limit() {
+    let mut d = DataModel::new();
+    let ws = d.service(C::Workspace);
+    for _ in 0..70 {
+        d.create(C::Part, ws).unwrap();
+    }
+    let mut w = World::default();
+    w.sync(&d);
+    assert_eq!(w.mobile.len(), 64);
+}
+#[test]
+fn admission_stops_at_six_thousand() {
+    let mut d = DataModel::new();
+    let ws = d.service(C::Workspace);
+    for i in 0..6001 {
+        let id = d.create(C::Part, ws).unwrap();
+        d.set_property(id, "Position", Value::Vector3([i as f32, 20., 0.]))
+            .unwrap();
+    }
+    let mut w = World::default();
+    w.sync(&d);
+    assert_eq!(w.links.len(), 6000);
+}
+#[test]
+fn motor_advances_and_detaches() {
+    let mut d = DataModel::new();
+    let ws = d.service(C::Workspace);
+    let a = d.create(C::Part, ws).unwrap();
+    let b = d.create(C::Part, ws).unwrap();
+    let first = d.create(C::Attachment, a).unwrap();
+    let second = d.create(C::Attachment, b).unwrap();
+    d.set_name(second, "End").unwrap();
+    let motor = d.create(C::Motor6D, first).unwrap();
+    for (k, v) in [
+        ("Target", Value::Text("End".into())),
+        ("Duration", Value::Number(1.)),
+        ("Offset", Value::Vector3([2., 0., 0.])),
+    ] {
+        d.set_property(motor, k, v).unwrap();
+    }
+    let mut w = World::default();
+    w.advance(&mut d, None, STEP, [0.; 2], false);
+    assert!(w.bindings.phases[&motor] > 0.);
+    d.destroy(motor).unwrap();
+    w.advance(&mut d, None, STEP, [0.; 2], false);
+    assert!(w.bindings.joints.is_empty());
+    assert!(w.bindings.phases.is_empty());
+}

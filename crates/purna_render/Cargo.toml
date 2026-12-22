@@ -1,0 +1,9 @@
+[package]
+name="purna_render"
+version.workspace=true
+edition.workspace=true
+license.workspace=true
+[dependencies]
+glam="=0.33.12"
+base64="0.21"
+gltf = {version="1.4", default-features=false,features=["utils","names"]}

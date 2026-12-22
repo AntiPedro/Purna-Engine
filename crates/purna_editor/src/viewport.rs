@@ -1,0 +1,210 @@
+use super::*;
+use purna_renderer::{Camera, Renderer, Vec3};
+#[derive(Default)]
+pub(super) struct Viewport {
+    pub camera: Camera,
+    pub stats: bool,
+    pub x4: bool,
+    pub animation: Option<(purna_core::Geometry, purna_render::animation::Animation)>,
+    pub preview_time: Option<f32>,
+    pub bloom: bool,
+    pub grade: bool,
+    pub no_shadows: bool,
+    pub size: Option<[u32; 2]>,
+    scene: Option<(Renderer, egui::TextureId)>,
+    pub timing: Option<(f64, f64)>,
+    cpu: f32,
+    pub parts: usize,
+    pub tree: u64,
+    pub markers: Vec<InstanceId>,
+}
+impl Viewport {
+    pub fn pick(&mut self, model: &DataModel, eye: Vec3, dir: Vec3) -> Option<(InstanceId, f32)> {
+        self.scene.as_mut()?.0.pick(model, eye, dir)
+    }
+    pub fn metrics(&self) -> Option<&Renderer> {
+        self.scene.as_ref().map(|s| &s.0)
+    }
+    pub fn new(d: &wgpu::Device, ui: &mut egui_wgpu::Renderer) -> Self {
+        let scene = Renderer::new(d);
+        let id = ui.register_native_texture(d, scene.view(), wgpu::FilterMode::Linear);
+        Self {
+            scene: Some((scene, id)),
+            stats: true,
+            ..Default::default()
+        }
+    }
+}
+impl Editor {
+    pub(super) fn render_scene(
+        &mut self,
+        d: &wgpu::Device,
+        q: &wgpu::Queue,
+        ui: &mut egui_wgpu::Renderer,
+    ) -> Result<()> {
+        let v = &mut self.viewport;
+        if let (Some(size), Some((scene, id))) = (v.size, v.scene.as_mut()) {
+            let switched = scene.x4() != v.x4;
+            if switched {
+                *scene = Renderer::quality(d, v.x4);
+            }
+            if scene.resize(d, size) || switched {
+                ui.update_egui_texture_from_wgpu_texture(
+                    d,
+                    scene.view(),
+                    wgpu::FilterMode::Linear,
+                    *id,
+                );
+            }
+            let time = v.preview_time.or_else(|| {
+                self.play
+                    .as_ref()
+                    .map(|state| state.sim.ticks as f32 / 120.)
+            });
+            scene.animate(
+                d,
+                q,
+                v.animation
+                    .as_ref()
+                    .zip(time)
+                    .map(|((g, clip), t)| (g, clip, t)),
+            )?;
+            scene.bloom = v.bloom;
+            scene.grade = v.grade;
+            scene.shadows = !v.no_shadows;
+            let start = std::time::Instant::now();
+            scene.presentation(
+                &self.model,
+                self.play
+                    .iter()
+                    .filter(|s| !s.sim.paused())
+                    .flat_map(|s| s.sim.presentation()),
+            );
+            scene.draw(d, q, &self.model, v.camera, self.bar.grid, v.stats)?;
+            v.cpu = start.elapsed().as_secs_f32() * 1000.;
+        }
+        Ok(())
+    }
+    pub(super) fn document(&mut self, ui: &mut Ui) {
+        let v = &mut self.viewport;
+        let Some((scene, id)) = &v.scene else { return };
+        let (rect, response) =
+            ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
+        if rect.width() < 1. || rect.height() < 1. {
+            return;
+        }
+        let size = rect.size() * ui.ctx().pixels_per_point();
+        v.size = Some([size.x.round() as u32, size.y.round() as u32]);
+        let fly = response.dragged_by(egui::PointerButton::Secondary);
+        let orbit = response.dragged_by(egui::PointerButton::Middle)
+            || (response.dragged_by(egui::PointerButton::Primary) && ui.input(|i| i.modifiers.alt));
+        if self.play.is_none() && (fly || orbit) {
+            ui.ctx().request_repaint();
+        }
+        let keyboard = self.play.is_none() && fly && !ui.ctx().wants_keyboard_input();
+        let hovered = response.hovered();
+        ui.input(|i| {
+            if self.play.is_none() && (fly || orbit) {
+                let delta = i.pointer.delta() * 0.004;
+                v.camera.rotate(delta.x, delta.y, orbit);
+            }
+            if keyboard {
+                use egui::Key::*;
+                let key = |k| u8::from(i.key_down(k)) as f32;
+                let movement = Vec3::new(key(D) - key(A), key(E) - key(Q), key(W) - key(S))
+                    .normalize_or_zero();
+                v.camera.translate(
+                    movement * i.stable_dt.min(0.1) * if i.modifiers.shift { 60. } else { 16. },
+                );
+            }
+            if self.play.is_none() && hovered {
+                v.camera.zoom(i.smooth_scroll_delta.y * 0.002);
+            }
+        });
+        let painter = ui.painter_at(rect);
+        painter.image(
+            *id,
+            rect,
+            egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)),
+            Color32::WHITE,
+        );
+        let vp = v.camera.matrix(rect.aspect_ratio());
+        for &id in &v.markers {
+            let class = self.model.class(id);
+            if !matches!(class, Some(C::Camera | C::SpawnLocation))
+                || matches!(self.model.property(id, "Visible"), Some(Value::Bool(false)))
+            {
+                continue;
+            }
+            let Some(Value::Vector3(p)) = self.model.property(id, "Position") else {
+                continue;
+            };
+            let ndc = vp.project_point3(Vec3::from(*p));
+            if !(0.0..=1.).contains(&ndc.z) {
+                continue;
+            }
+            let center =
+                rect.center() + egui::vec2(ndc.x * rect.width(), -ndc.y * rect.height()) * 0.5;
+            let stroke = egui::Stroke::new(1.2_f32, Color32::from_black_alpha(95));
+            if class == Some(C::SpawnLocation) {
+                painter.circle_stroke(center, 5., stroke);
+            } else if self.selection == Some(id) || *p != [0.; 3] {
+                painter.rect_stroke(
+                    egui::Rect::from_center_size(center, egui::vec2(14., 10.)),
+                    2.,
+                    stroke,
+                    egui::StrokeKind::Inside,
+                );
+                painter.circle_stroke(center, 3., stroke);
+            }
+        }
+        if v.stats {
+            let p = theme::pal();
+            let ms = scene
+                .gpu_ms
+                .map_or_else(|| "yok".to_owned(), |t| format!("{t:.2} ms"));
+            let text = format!(
+                "{}  CPU {:.2} ms  GPU {ms}\n{} parts  {} draws  {} triangles\n{}",
+                v.timing.map_or_else(
+                    || "FPS — • — ms".to_owned(),
+                    |(fps, ms)| format!("FPS {fps:.1} • active {ms:.2} ms")
+                ),
+                v.cpu,
+                v.parts,
+                scene.submitted[0],
+                scene.submitted[1],
+                scene.passes.map_or(String::new(), |[a, b]| format!(
+                    "Shadow {a:.2}  Scene {b:.2} ms"
+                ))
+            );
+            let galley = painter.layout(text, theme::mono(12.), p.fg, f32::INFINITY);
+            let card = egui::Rect::from_min_size(
+                egui::pos2(rect.right() - 10. - galley.size().x - 24., rect.top() + 10.),
+                galley.size() + egui::vec2(24., 18.),
+            );
+            painter.rect_filled(card, kit::cr(12.), theme::Pal::alpha(p.panel, 225));
+            painter.rect_stroke(
+                card,
+                kit::cr(12.),
+                egui::Stroke::new(1.0_f32, p.line),
+                egui::StrokeKind::Inside,
+            );
+            painter.galley(card.min + egui::vec2(12., 9.), galley, p.fg);
+        }
+        if self.play.is_none() {
+            self.interact_scene(ui, rect, &response);
+        } else if let Some(Value::Text(text)) = self
+            .model
+            .child(self.model.service(C::StarterGui), "HUD")
+            .and_then(|id| self.model.property(id, "Text"))
+        {
+            painter.text(
+                rect.center_top() + egui::vec2(0., 20.),
+                egui::Align2::CENTER_TOP,
+                text,
+                egui::FontId::proportional(20.),
+                Color32::BLACK,
+            );
+        }
+    }
+}
