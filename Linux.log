@@ -7,15 +7,15 @@ fmt exit=0
     Checking purna_gfx v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_gfx)
     Checking purna_render v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_render)
     Checking ryu v1.0.23
-    Checking calloop-wayland-source v0.4.2
-    Checking purna_physics v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_physics)
-    Checking tower-http v0.6.11
     Checking serde_urlencoded v0.7.1
+    Checking calloop-wayland-source v0.4.2
+    Checking tower-http v0.6.11
+    Checking purna_physics v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_physics)
     Checking http-body-util v0.1.5
-    Checking base64 v0.22.1
     Checking rustls-webpki v0.103.17
-    Checking purna_script v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_script)
+    Checking base64 v0.22.1
     Checking smithay-client-toolkit v0.20.0
+    Checking purna_script v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_script)
     Checking purna_renderer v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_renderer)
     Checking purna_runtime v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_runtime)
     Checking webbrowser v1.2.8
@@ -28,7 +28,7 @@ fmt exit=0
     Checking reqwest v0.12.28
     Checking purna_ai v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_ai)
     Checking purna_editor v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_editor)
-    Finished `dev` profile [optimized + debuginfo] target(s) in 7.39s
+    Finished `dev` profile [optimized + debuginfo] target(s) in 7.34s
 clippy exit=0
    Compiling purna_core v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_core)
    Compiling purna_gfx v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_gfx)
@@ -36,11 +36,11 @@ clippy exit=0
    Compiling purna_ai v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_ai)
    Compiling purna_physics v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_physics)
    Compiling purna_script v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_script)
-   Compiling purna_renderer v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_renderer)
    Compiling purna_runtime v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_runtime)
+   Compiling purna_renderer v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_renderer)
    Compiling purna v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna)
    Compiling purna_editor v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_editor)
-    Finished `test` profile [optimized + debuginfo] target(s) in 24.24s
+    Finished `test` profile [optimized + debuginfo] target(s) in 25.30s
      Running unittests src/main.rs (target/debug/build/purna/84be335bb388b07a/out/purna-84be335bb388b07a)
 
 running 2 tests
@@ -52,8 +52,8 @@ test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
      Running unittests src/lib.rs (target/debug/build/purna_ai/774e58db9e5f261d/out/purna_ai-774e58db9e5f261d)
 
 running 4 tests
-test tests::protocols ... ok
 test tests::split_arguments ... ok
+test tests::protocols ... ok
 test tests::private_file ... ok
 test tests::local_retry_stream_models ... ok
 
@@ -61,7 +61,7 @@ test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 
      Running unittests src/lib.rs (target/debug/build/purna_core/c4c5f0ae0a645812/out/purna_core-c4c5f0ae0a645812)
 
-running 18 tests
+running 20 tests
 test journal_is_sparse_and_reversible ... ok
 test clipboard::clipboard_survives_source_deletion ... ok
 test patch_roundtrip ... ok
@@ -72,16 +72,18 @@ test project::legacy_starter_migration_is_idempotent ... ok
 test tests::default_workspace_content ... ok
 test tests::destroy_removes_descendants_and_protects_services ... ok
 test tests::invalid_parents_leave_tree_intact ... ok
+test tests::paths_round_trip_even_with_dots_in_names ... ok
 test tests::properties_are_validated_against_schema ... ok
 test tests::reparent_rejects_cycles ... ok
 test tests::services_exist_in_order ... ok
 test tests::session_copy_is_independent ... ok
 test tests::tags_are_unique_and_removed_with_descendants ... ok
+test tests::weld_prompt_and_click_classes_have_properties ... ok
 test project::tests::roundtrip_preserves_edits_and_deleted_defaults ... ok
 test templates::workspace_counts ... ok
 test schema::reflection ... ok
 
-test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
 
      Running unittests src/main.rs (target/debug/build/purna_editor/84b59662321c508a/out/purna_editor-84b59662321c508a)
 
@@ -89,21 +91,21 @@ running 22 tests
 test code::nested_brackets_and_folding ... ok
 test assistant::tools::tests::guarded_paths ... ok
 test interaction::history_restores_saved_revision ... ok
-test kit::tests::segmented_selects_and_ease_is_bounded ... ok
 test kit::tests::search_field_keeps_one_line_height ... ok
 test panels::interactions::explorer_lists_services_on_first_frame ... ok
+test kit::tests::segmented_selects_and_ease_is_bounded ... ok
 test panels::tests::child_names_are_scoped ... ok
-test panels::interactions::script_input_persists_without_output_spam ... ok
-test panels::tests::opens_existing_avatar_once ... ok
-test panels::tests::warn_dedup_preserves_context ... ok
-test ribbon::tests::group_duplicate_and_lock_preserve_model ... ok
-test session::tests::dirty_scene_defers_open_and_exit ... ok
-test session::tests::persisted_layout_omits_transient_documents ... ok
-test session::tests::saved_layout_replaces_previous_file ... ok
 test assistant::tools::tests::one_patch ... ok
 test panels::tests::insert_filters_and_orders ... ok
+test panels::tests::warn_dedup_preserves_context ... ok
+test panels::tests::opens_existing_avatar_once ... ok
+test session::tests::dirty_scene_defers_open_and_exit ... ok
+test ribbon::tests::group_duplicate_and_lock_preserve_model ... ok
+test session::tests::persisted_layout_omits_transient_documents ... ok
+test panels::interactions::script_input_persists_without_output_spam ... ok
 test tests::initial_dock_has_all_panels ... ok
 test tests::inserted_parts_are_unique_and_selected ... ok
+test session::tests::saved_layout_replaces_previous_file ... ok
 test trace::idle_is_not_render_time ... ok
 test tests::nested_folders_survive_project_roundtrip ... ok
 test panels::interactions::insert_by_keyboard_then_rename ... ok
@@ -113,7 +115,7 @@ failures:
 
 ---- shot::screenshots stdout ----
 
-thread 'shot::screenshots' (3617) panicked at crates/purna_editor/src/shot.rs:188:6:
+thread 'shot::screenshots' (3615) panicked at crates/purna_editor/src/shot.rs:188:6:
 called `Result::unwrap()` on an `Err` value: IoError(Os { code: 2, kind: NotFound, message: "No such file or directory" })
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
