@@ -502,7 +502,7 @@ mod interactions {
         for _ in 0..3 {
             input(&ctx, &mut e, &mut dock, vec![])
         }
-        let pos = egui::pos2(85., 138.);
+        let pos = egui::pos2(85., 170.);
         for pressed in [true, false] {
             input(
                 &ctx,

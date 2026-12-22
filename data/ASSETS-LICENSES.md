@@ -6,3 +6,11 @@
 | `assets/hinge.gltf` | Original two-segment test mesh, weights and two-second rotation/translation clip authored for these tests | MIT (repository LICENSE) |
 
 The stored material atlas and its prior attribution are unchanged. This entry does not relicense pre-existing assets.
+
+## Sentez UI design (editor theme)
+
+| Asset | Source | License |
+|---|---|---|
+| `assets/fonts/Inter-{Regular,Medium,SemiBold}.ttf` | [Inter](https://github.com/rsms/inter) by The Inter Project Authors, as bundled in AntiPedro/Sentez-dizayn-with-rust-egui | SIL Open Font License 1.1 (`assets/fonts/Inter-OFL.txt`) |
+
+The palette, corner radii, scroll-bar and chat styling in `crates/purna_editor/src/theme.rs` and `assistant.rs` follow the Sentez design (same author, same repository owner); no code was copied verbatim beyond the colour values.

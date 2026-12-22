@@ -54,7 +54,7 @@ fn ribbon_button(ui: &mut Ui, label: &str, selected: bool) -> bool {
     if selected || r.hovered() {
         ui.painter().rect_filled(
             egui::Rect::from_center_size(rect.center() - egui::vec2(0., 8.), egui::vec2(31., 28.)),
-            4.,
+            8.,
             if selected {
                 ui.visuals().selection.bg_fill
             } else {
@@ -353,7 +353,9 @@ impl Editor {
                 });
                 for menu in ["Edit", "View", "Model", "Test", "Window"] {
                     ui.menu_button(tr(menu), |ui| match menu {
-                        "View" => { i18n::menu(ui);
+                        "View" => {
+                            i18n::menu(ui);
+                            theme::menu(ui);
                             ui.checkbox(&mut self.bar.grid, tr("Grid"));
                             ui.checkbox(&mut self.bar.command, tr("Command Bar"));
                             ui.checkbox(&mut self.viewport.stats, "FPS / GPU");
@@ -493,10 +495,7 @@ if ui.button(tr("Run Benchmark")).clicked(){match std::env::current_exe().and_th
         }
         egui::TopBottomPanel::bottom("status").show(ctx, |ui| {
             ui.horizontal(|ui| {
-                ui.colored_label(
-                    Color32::from_rgb(88, 143, 255),
-                    format!("{} tool", self.bar.tool),
-                );
+                ui.colored_label(theme::pal().muted, format!("{} tool", self.bar.tool));
                 ui.separator();
                 ui.label(format!(
                     "{} selected",

@@ -1,3 +1,7 @@
+# Sentez design applied to the editor
+
+Ported the Sentez (Rust + egui) visual language to `purna_editor`: black-and-white dark/light palettes (`theme::Pal`), Inter typography embedded from `assets/fonts`, 8–14 px corner radii, thin floating scroll bars, soft popup shadows, rounded flat dock tabs (`theme::dock_style`) and a chat-style AI Assistant (right-aligned user bubbles, pill composer with round send/stop button, collapsed tool results, inline error notice). View ▸ Appearance switches Dark/Light and persists to `theme.txt` beside `language.txt` (EN/TR). Logic, panel layout and persisted IDs unchanged. `cargo clippy -p purna_editor --all-targets --locked -- -D warnings` clean on Linux; no interactive desktop, Windows or GPU visual check performed.
+
 # Catch-up · instrumentation and renderer preview
 
 [Status and limitations](docs/STATUS.md) · [all offscreen samples](docs/catch-up-bench.json). 19 bound class methods including partial implementations; 19 direct Luau call sites by method. Static 10k probe: 197.49 → 237.04 ms. Dynamic 1,700-block Play: 7.17 → 6.91 offscreen FPS. Software Vulkan only; no speedup claim.

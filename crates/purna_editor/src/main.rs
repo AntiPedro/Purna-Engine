@@ -150,15 +150,7 @@ impl Editor {
         self.menu(ctx, dock);
         self.simulate(ctx);
         self.sync_tabs(dock);
-        let mut style = egui_dock::Style::from_egui(ctx.style().as_ref());
-        style.tab_bar.height = 22.;
-        style.tab_bar.show_scroll_bar_on_overflow = false;
-        style.tab_bar.bg_fill = Color32::from_rgb(31, 34, 38);
-        style.tab.tab_body.inner_margin = egui::Margin::same(2);
-        style.separator.width = 2.;
-        style.separator.color_idle = Color32::from_gray(48);
-        style.tab.active.bg_fill = theme::RAISED;
-        style.tab.focused.bg_fill = theme::RAISED;
+        let style = theme::dock_style(ctx.style().as_ref());
         DockArea::new(dock)
             .style(style)
             .show_add_buttons(true)
@@ -309,7 +301,7 @@ impl TabViewer for Editor {
                         .into_iter()
                         .map(|(x, y)| c + egui::vec2(x, y))
                         .collect(),
-                    egui::Stroke::new(1.2_f32, theme::TEXT),
+                    egui::Stroke::new(1.2_f32, theme::pal().fg),
                 ));
         }
         if response.clicked() {
@@ -369,8 +361,9 @@ impl Client for Studio {
                 h,
             )?));
         i18n::restore();
+        theme::restore();
         let ctx = egui::Context::default();
-        theme::apply(&ctx, false);
+        theme::apply(&ctx, theme::is_light());
         let window = g.window.clone();
         ctx.set_request_repaint_callback(move |_| window.request_redraw());
         let mut renderer = egui_wgpu::Renderer::new(&g.device, g.format(), None, 1, false);

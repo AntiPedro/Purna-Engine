@@ -52,7 +52,7 @@ impl Editor {
                             2 => Color32::GOLD,
                             3 => Color32::LIGHT_RED,
                             1 => Color32::LIGHT_BLUE,
-                            _ => theme::TEXT,
+                            _ => theme::pal().fg,
                         };
                         ui.horizontal_top(|ui| {
                             if *repeats > 1 {

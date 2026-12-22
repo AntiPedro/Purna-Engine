@@ -103,11 +103,11 @@ impl Editor {
                     if self.selection == Some(id) || self.history.extra.contains(&id) || hovered {
                         ui.painter().rect_filled(
                             row,
-                            2.,
+                            6.,
                             if self.selection == Some(id) {
-                                Color32::from_rgb(39, 69, 126)
+                                theme::Pal::alpha(theme::pal().fg, 48)
                             } else {
-                                theme::RAISED
+                                theme::pal().hover
                             },
                         );
                     }
@@ -125,7 +125,7 @@ impl Editor {
                                 .into_iter()
                                 .map(|(dx, dy)| arrow + egui::vec2(dx, dy))
                                 .collect(),
-                            egui::Stroke::new(1_f32, Color32::LIGHT_GRAY),
+                            egui::Stroke::new(1_f32, theme::pal().muted),
                         ));
                         if ui
                             .interact(
@@ -184,7 +184,7 @@ impl Editor {
                             egui::Align2::LEFT_CENTER,
                             &name,
                             egui::FontId::proportional(13.),
-                            theme::TEXT,
+                            theme::pal().fg,
                         );
                         body.min.x = x + 15.;
                         let r = ui.interact(body, ui.id().with(id), egui::Sense::click_and_drag());
