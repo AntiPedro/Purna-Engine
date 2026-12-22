@@ -641,6 +641,9 @@ impl ClassName {
                     kind: PropKind::Number(0.),
                 },
             ],
+            ClassName::WeldConstraint | ClassName::Weld => WELD_PROPS,
+            ClassName::ClickDetector => CLICK_PROPS,
+            ClassName::ProximityPrompt => PROMPT_PROPS,
             ClassName::Constraint => CONSTRAINT_PROPS,
             ClassName::Vehicle => VEHICLE_PROPS,
             ClassName::Lighting => LIGHTING_PROPS,
@@ -852,6 +855,26 @@ const CONSTRAINT_PROPS: &[PropDef] = &[
     p("Length", "Joint", PropKind::Number(4.)),
     p("Stiffness", "Joint", PropKind::Number(150.)),
     p("Damping", "Joint", PropKind::Number(12.)),
+];
+/// `Part0`/`Part1` hold the dotted full name of a part (`Workspace.Door.Hinge`), so they survive
+/// saving and loading, which renumbers instance handles. Luau reads and writes them as Instances.
+const WELD_PROPS: &[PropDef] = &[
+    p("Enabled", "Behavior", PropKind::Bool(true)),
+    p("Part0", "Data", PropKind::Text("")),
+    p("Part1", "Data", PropKind::Text("")),
+];
+const CLICK_PROPS: &[PropDef] = &[p(
+    "MaxActivationDistance",
+    "Behavior",
+    PropKind::Number(32.),
+)];
+const PROMPT_PROPS: &[PropDef] = &[
+    p("Enabled", "Behavior", PropKind::Bool(true)),
+    p("ActionText", "Appearance", PropKind::Text("Interact")),
+    p("ObjectText", "Appearance", PropKind::Text("")),
+    p("KeyboardKeyCode", "Behavior", PropKind::Text("E")),
+    p("HoldDuration", "Behavior", PropKind::Number(0.)),
+    p("MaxActivationDistance", "Behavior", PropKind::Number(10.)),
 ];
 const VEHICLE_PROPS: &[PropDef] = &[
     p("Enabled", "Behavior", PropKind::Bool(true)),

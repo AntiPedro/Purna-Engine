@@ -3,12 +3,14 @@
 mod cframe;
 mod error_text;
 mod number_format;
+mod remote;
 mod services;
 use mlua::{
     Error, Function, Lua, MetaMethod, MultiValue, Result, UserData, UserDataMethods, Value as L,
     Vector,
 };
 use purna_core::{ClassName as C, DataModel, InstanceId, Value};
+pub use remote::{Packet, Wire};
 use std::time::{Duration, Instant};
 
 #[derive(Debug, PartialEq)]
@@ -167,6 +169,7 @@ pub struct Runtime {
     advance: Function,
     lua: Lua,
     updates: Vec<(String, Function)>,
+    hovered: Vec<InstanceId>,
 }
 impl Runtime {
     pub fn new() -> Result<Self> {
@@ -308,6 +311,27 @@ impl Runtime {
                 l.create_sequence_from(d.tagged(key.trim()).into_iter().map(Object))
             })?,
         )?;
+        lua.globals().set(
+            "purnaClass",
+            lua.create_function(|l, class: String| {
+                let d = l.app_data_ref::<DataModel>().unwrap();
+                let found = remote::of_class(&d, &class);
+                let list = l.create_table()?;
+                for id in found {
+                    let pair = l.create_table()?;
+                    pair.raw_set(1, Object(id))?;
+                    pair.raw_set(2, format!("{id:?}"))?;
+                    list.raw_push(pair)?;
+                }
+                Ok(list)
+            })?,
+        )?;
+        lua.globals().set(
+            "purnaPlayer",
+            lua.create_function(|l, ()| {
+                l.named_registry_value::<Option<mlua::Table>>("local_player")
+            })?,
+        )?;
         let (extra, advance, wait, signal, properties, changed, hooks): (
             mlua::Table,
             Function,
@@ -319,6 +343,8 @@ impl Runtime {
         ) = lua.load(services::BOOT).set_name("PurnaServices").eval()?;
         lua.globals().set("purnaTagged", L::Nil)?;
         lua.globals().set("purnaContext", L::Nil)?;
+        lua.globals().set("purnaClass", L::Nil)?;
+        lua.globals().set("purnaPlayer", L::Nil)?;
         lua.set_named_registry_value("property_signal", properties)?;
         lua.set_named_registry_value("property_changed", changed)?;
         lua.set_named_registry_value("wait_for_child", wait)?;
@@ -333,6 +359,7 @@ impl Runtime {
             advance,
             started: 0,
             updates: vec![],
+            hovered: vec![],
         })
     }
     pub fn set_character(&mut self, id: InstanceId) -> Result<()> {
@@ -386,6 +413,107 @@ impl Runtime {
             _ => {}
         }
         logs
+    }
+    /// Marks this VM as one half of a Play session: remote events and prompt signals are queued
+    /// for [`Runtime::take_outbox`] instead of looping back into this VM.
+    pub fn bridge(&mut self) -> Result<()> {
+        hook(&self.lua, "bridge")?.call::<()>(true)
+    }
+    /// Packets this VM wants delivered to its peer.
+    pub fn take_outbox(&mut self) -> Vec<Packet> {
+        let Ok(list) = hook(&self.lua, "drain").and_then(|f| f.call::<mlua::Table>(())) else {
+            return vec![];
+        };
+        list.sequence_values::<mlua::Table>()
+            .filter_map(|t| Packet::from_lua(&self.lua, &t.ok()?).ok())
+            .collect()
+    }
+    /// Delivers packets from the peer VM; handlers run here.
+    pub fn deliver(&mut self, d: &mut DataModel, packets: &[Packet]) -> Vec<Message> {
+        if packets.is_empty() {
+            return vec![];
+        }
+        self.enter(d);
+        let mut errors = vec![];
+        for packet in packets {
+            let result = hook(&self.lua, "receive").and_then(|f| {
+                let t = packet.to_lua(&self.lua)?;
+                f.call::<()>(t)
+            });
+            if let Err(e) = result {
+                errors.push(Message::Error(error_text::roblox_message(&e)));
+            }
+        }
+        let mut logs = self.leave(d);
+        logs.extend(errors);
+        logs
+    }
+    /// Fires `MouseClick` (or `RightMouseClick`) on the ClickDetectors of `part` when the local
+    /// player is within their `MaxActivationDistance`.
+    pub fn click(&mut self, d: &mut DataModel, part: InstanceId, right: bool) -> Vec<Message> {
+        self.detectors(d, part, |lua, id, obj, player| {
+            hook(lua, "click")?.call::<bool>((format!("{id:?}"), obj, right, player))?;
+            Ok(())
+        })
+    }
+    /// Reports the part under the cursor so ClickDetectors fire `MouseHoverEnter`/`Leave`.
+    pub fn hover(&mut self, d: &mut DataModel, part: Option<InstanceId>) -> Vec<Message> {
+        let now: Vec<InstanceId> = part
+            .map(|p| {
+                d.children(p)
+                    .iter()
+                    .copied()
+                    .filter(|&c| d.class(c) == Some(C::ClickDetector))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let before = std::mem::take(&mut self.hovered);
+        let mut logs = vec![];
+        for (list, entering) in [(&before, false), (&now, true)] {
+            let other = if entering { &before } else { &now };
+            for &id in list.iter().filter(|i| !other.contains(i)) {
+                logs.extend(self.detector_call(d, id, move |lua, id, obj, player| {
+                    hook(lua, "hover")?.call::<bool>((format!("{id:?}"), obj, entering, player))?;
+                    Ok(())
+                }));
+            }
+        }
+        self.hovered = now;
+        logs
+    }
+    fn detector_call(
+        &mut self,
+        d: &mut DataModel,
+        id: InstanceId,
+        f: impl Fn(&Lua, InstanceId, Object, Option<mlua::Table>) -> Result<()>,
+    ) -> Vec<Message> {
+        self.enter(d);
+        let result = self
+            .lua
+            .named_registry_value::<Option<mlua::Table>>("local_player")
+            .and_then(|player| f(&self.lua, id, Object(id), player));
+        let mut logs = self.leave(d);
+        if let Err(e) = result {
+            logs.push(Message::Error(error_text::roblox_message(&e)));
+        }
+        logs
+    }
+    fn detectors(
+        &mut self,
+        d: &mut DataModel,
+        part: InstanceId,
+        f: impl Fn(&Lua, InstanceId, Object, Option<mlua::Table>) -> Result<()>,
+    ) -> Vec<Message> {
+        let found: Vec<InstanceId> = d
+            .children(part)
+            .iter()
+            .copied()
+            .filter(|&c| d.class(c) == Some(C::ClickDetector))
+            .collect();
+        found
+            .into_iter()
+            .flat_map(|id| self.detector_call(d, id, &f))
+            .collect()
     }
     pub fn input(&self, keys: &[&str], delta: [f32; 2]) -> Result<()> {
         let services: mlua::Table = self.lua.named_registry_value("services")?;

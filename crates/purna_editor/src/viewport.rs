@@ -202,18 +202,21 @@ impl Editor {
         }
         if self.play.is_none() {
             self.interact_scene(ui, rect, &response);
-        } else if let Some(Value::Text(text)) = self
-            .model
-            .child(self.model.service(C::StarterGui), "HUD")
-            .and_then(|id| self.model.property(id, "Text"))
-        {
-            painter.text(
-                rect.center_top() + egui::vec2(0., 20.),
-                egui::Align2::CENTER_TOP,
-                text,
-                egui::FontId::proportional(20.),
-                Color32::BLACK,
-            );
+        } else {
+            self.play_pointer(rect, &response);
+            if let Some(Value::Text(text)) = self
+                .model
+                .child(self.model.service(C::StarterGui), "HUD")
+                .and_then(|id| self.model.property(id, "Text"))
+            {
+                painter.text(
+                    rect.center_top() + egui::vec2(0., 20.),
+                    egui::Align2::CENTER_TOP,
+                    text,
+                    egui::FontId::proportional(20.),
+                    Color32::BLACK,
+                );
+            }
         }
     }
 }

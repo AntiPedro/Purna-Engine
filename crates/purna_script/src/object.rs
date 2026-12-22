@@ -1,6 +1,15 @@
 // Adapted from yuxbie/engine (Sentez Engine), owner's permission
 use super::*;
 include!("search.rs");
+fn remote_class(lua: &Lua, o: &Object, class: C, method: &str) -> Result<()> {
+    if lua.app_data_ref::<DataModel>().unwrap().class(o.0) != Some(class) {
+        return Err(Error::runtime(format!(
+            "{method} requires a {}",
+            class.name()
+        )));
+    }
+    Ok(())
+}
 impl UserData for Object {
     fn add_methods<M: UserDataMethods<Self>>(m: &mut M) {
         m.add_method("IsA", |lua, o, base: String| {
@@ -280,6 +289,32 @@ impl UserData for Object {
             }
             hook(lua, "invoke")?.call::<MultiValue>((format!("{:?}", o.0), args))
         });
+        m.add_method("FireServer", |lua, o, args: MultiValue| {
+            remote_class(lua, o, C::RemoteEvent, "FireServer")?;
+            let player: Option<mlua::Table> = lua.named_registry_value("local_player")?;
+            hook(lua, "remoteSend")?.call::<()>((format!("{:?}", o.0), "server", player, args))
+        });
+        m.add_method("FireClient", |lua, o, (player, args): (L, MultiValue)| {
+            remote_class(lua, o, C::RemoteEvent, "FireClient")?;
+            if !matches!(player, L::Table(_)) {
+                return Err(Error::runtime("FireClient expects a Player"));
+            }
+            hook(lua, "remoteSend")?.call::<()>((format!("{:?}", o.0), "client", args))
+        });
+        m.add_method("FireAllClients", |lua, o, args: MultiValue| {
+            remote_class(lua, o, C::RemoteEvent, "FireAllClients")?;
+            hook(lua, "remoteSend")?.call::<()>((format!("{:?}", o.0), "client", args))
+        });
+        m.add_method("InputHoldBegin", |lua, o, ()| {
+            remote_class(lua, o, C::ProximityPrompt, "InputHoldBegin")?;
+            let player: Option<mlua::Table> = lua.named_registry_value("local_player")?;
+            hook(lua, "holdBegin")?.call::<()>((format!("{:?}", o.0), Object(o.0), player))
+        });
+        m.add_method("InputHoldEnd", |lua, o, ()| {
+            remote_class(lua, o, C::ProximityPrompt, "InputHoldEnd")?;
+            let player: Option<mlua::Table> = lua.named_registry_value("local_player")?;
+            hook(lua, "holdEnd")?.call::<()>((format!("{:?}", o.0), player))
+        });
         m.add_method("GetChildren", |lua, o, ()| {
             let d = lua.app_data_ref::<DataModel>().unwrap();
             lua.create_sequence_from(d.children(o.0).iter().copied().map(Object))
@@ -308,6 +343,60 @@ impl UserData for Object {
                 (Some(C::BindableFunction), "OnInvoke") => {
                     drop(d);
                     return hook(lua, "getInvoke")?.call::<L>(format!("{id:?}"));
+                }
+                // Yielding needs a Luau frame, so these return a closure instead of a Rust method.
+                (Some(C::RemoteFunction), "InvokeServer" | "InvokeClient") => {
+                    drop(d);
+                    let side = if key == "InvokeServer" {
+                        "server"
+                    } else {
+                        "client"
+                    };
+                    return hook(lua, "remoteInvokeFn")?.call::<L>((format!("{id:?}"), side));
+                }
+                (Some(C::RemoteEvent), "OnServerEvent" | "OnClientEvent") => {
+                    drop(d);
+                    let side = if key == "OnServerEvent" {
+                        "server"
+                    } else {
+                        "client"
+                    };
+                    return hook(lua, "remoteEvent")?.call::<L>((format!("{id:?}"), side));
+                }
+                (Some(C::RemoteFunction), "OnServerInvoke" | "OnClientInvoke") => {
+                    drop(d);
+                    let side = if key == "OnServerInvoke" {
+                        "server"
+                    } else {
+                        "client"
+                    };
+                    return hook(lua, "getRemoteInvoke")?.call::<L>((format!("{id:?}"), side));
+                }
+                (
+                    Some(C::ClickDetector),
+                    "MouseClick" | "RightMouseClick" | "MouseHoverEnter" | "MouseHoverLeave",
+                )
+                | (
+                    Some(C::ProximityPrompt),
+                    "Triggered"
+                    | "TriggerEnded"
+                    | "PromptShown"
+                    | "PromptHidden"
+                    | "PromptButtonHoldBegan"
+                    | "PromptButtonHoldEnded",
+                ) => {
+                    drop(d);
+                    return hook(lua, "objectSignal")?.call::<L>((format!("{id:?}"), key));
+                }
+                (Some(C::WeldConstraint | C::Weld), "Part0" | "Part1") => {
+                    return Ok(match d.property(id, &key) {
+                        Some(Value::Text(path)) => {
+                            d.resolve_path(path).map_or(Ok(L::Nil), |t| {
+                                lua.create_userdata(Object(t)).map(L::UserData)
+                            })?
+                        }
+                        _ => L::Nil,
+                    });
                 }
                 (Some(c), "Changed") if c.is_value_object() => {
                     drop(d);
@@ -435,6 +524,39 @@ impl UserData for Object {
                     }
                     drop(d);
                     return hook(lua, "setInvoke")?.call::<()>((format!("{id:?}"), v));
+                }
+                (Some(C::RemoteFunction), "OnServerInvoke" | "OnClientInvoke") => {
+                    if !matches!(v, L::Function(_) | L::Nil) {
+                        return Err(Error::runtime(format!("{k} expects a function")));
+                    }
+                    drop(d);
+                    let side = if k == "OnServerInvoke" {
+                        "server"
+                    } else {
+                        "client"
+                    };
+                    return hook(lua, "setRemoteInvoke")?.call::<()>((format!("{id:?}"), side, v));
+                }
+                (Some(C::WeldConstraint | C::Weld), "Part0" | "Part1") => {
+                    let path = match &v {
+                        L::Nil => String::new(),
+                        L::UserData(u) => {
+                            let target = u.borrow::<Object>()?.0;
+                            if !matches!(
+                                d.class(target),
+                                Some(C::Part | C::MeshPart | C::SpawnLocation)
+                            ) {
+                                return Err(Error::runtime(format!("{k} expects a BasePart")));
+                            }
+                            d.path_of(target)
+                                .ok_or_else(|| Error::runtime("removed instance"))?
+                        }
+                        _ => return Err(Error::runtime(format!("{k} expects a BasePart or nil"))),
+                    };
+                    d.set_property(id, &k, Value::Text(path))
+                        .map_err(Error::external)?;
+                    drop(d);
+                    return notify_property(lua, id, k);
                 }
                 (Some(C::ObjectValue), "Value") => {
                     match &v {

@@ -31,6 +31,18 @@ pub struct Play {
     pub output: Vec<(&'static str, Message)>,
     /// Elapsed simulation steps.
     pub ticks: u64,
+    /// Whether the scene has a ClickDetector, so hosts only pick under the cursor when needed.
+    pub detectors: bool,
+}
+fn has_detectors(d: &DataModel) -> bool {
+    let mut stack = vec![d.root()];
+    while let Some(id) = stack.pop() {
+        if d.class(id) == Some(purna_core::ClassName::ClickDetector) {
+            return true;
+        }
+        stack.extend(d.children(id));
+    }
+    false
 }
 impl Play {
     /// True if the undrained output contains a runtime error in either VM.
@@ -53,8 +65,12 @@ impl Play {
             paused: false,
             output: vec![("Studio", Message::Print("Play started".into()))],
             ticks: 0,
+            detectors: has_detectors(d),
         };
         if !matches!(mode, Mode::Run) {
+            // With a client present, remote events and prompt signals cross between the VMs.
+            s.server.bridge()?;
+            s.client.bridge()?;
             let (body, logs) = s.client.start_player(
                 d,
                 if let Mode::Here(p) = mode {
@@ -142,7 +158,37 @@ impl Play {
                 let logs = self.client.contacts(d, self.physics.events());
                 self.log("Client", logs);
             }
+            self.pump(d);
+            if self.ticks.is_multiple_of(120) {
+                self.detectors = has_detectors(d);
+            }
         }
+    }
+    /// Moves queued remote events, invokes and signals between the server and client VMs.
+    fn pump(&mut self, d: &mut DataModel) {
+        for _ in 0..8 {
+            let to_server = self.client.take_outbox();
+            let to_client = self.server.take_outbox();
+            if to_server.is_empty() && to_client.is_empty() {
+                return;
+            }
+            let logs = self.server.deliver(d, &to_server);
+            self.log("Server", logs);
+            let logs = self.client.deliver(d, &to_client);
+            self.log("Client", logs);
+        }
+    }
+    /// Reports the part under the cursor to ClickDetectors (hover enter and leave).
+    pub fn hover(&mut self, d: &mut DataModel, part: Option<InstanceId>) {
+        let logs = self.client.hover(d, part);
+        self.log("Client", logs);
+        self.pump(d);
+    }
+    /// Left or right click on a part; ClickDetectors in range of the player fire.
+    pub fn click(&mut self, d: &mut DataModel, part: InstanceId, right: bool) {
+        let logs = self.client.click(d, part, right);
+        self.log("Client", logs);
+        self.pump(d);
     }
     /// Fractional display sample; paused views use the exact committed pose.
     pub fn presentation(&self) -> impl Iterator<Item = (InstanceId, [f32; 3], [f32; 4])> + '_ {
@@ -250,5 +296,60 @@ fn luau_controls_motion_camera_and_jump() -> Result<(), Box<dyn std::error::Erro
     let end = p(&d, id);
     assert!(end[2] < start[2] && end[1] > start[1], "{start:?} {end:?}");
     assert_ne!(eye, p(&d, camera));
+    Ok(())
+}
+
+#[test]
+fn remote_events_and_prompts_cross_the_server_client_boundary(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use purna_core::ClassName as C;
+    let mut d = DataModel::new();
+    let ws = d.service(C::Workspace);
+    let remote = d.create(C::RemoteEvent, ws)?;
+    d.set_name(remote, "Hello")?;
+    let button = d.create(C::Part, ws)?;
+    d.set_name(button, "Button")?;
+    d.set_property(button, "Position", Value::Vector3([0., 3., 0.]))?;
+    d.set_property(button, "Anchored", Value::Bool(true))?;
+    d.create(C::ClickDetector, button)?;
+    let server = d.create(C::Script, d.service(C::ServerScriptService))?;
+    d.set_property(
+        server,
+        "Source",
+        Value::Text(
+            "workspace.Hello.OnServerEvent:Connect(function(player, text) print('server heard ' .. text .. ' from ' .. player.Name) end)\n\
+             workspace.Button.ClickDetector.MouseClick:Connect(function(player) print('server click ' .. player.Name) end)"
+                .into(),
+        ),
+    )?;
+    let local = d.create(C::LocalScript, d.service(C::StarterGui))?;
+    d.set_property(
+        local,
+        "Source",
+        Value::Text("workspace.Hello:FireServer('hi')".into()),
+    )?;
+    let mut s = Play::start(&mut d, Mode::Test)?;
+    assert!(s.detectors);
+    for _ in 0..30 {
+        s.advance(&mut d, 1. / 60., &Input::default());
+    }
+    s.click(&mut d, button, false);
+    for _ in 0..30 {
+        s.advance(&mut d, 1. / 60., &Input::default());
+    }
+    let printed: Vec<_> = s
+        .output
+        .iter()
+        .filter_map(|(_, m)| match m {
+            Message::Print(t) => Some(t.as_str()),
+            Message::Error(e) => panic!("{e}"),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        printed.contains(&"server heard hi from Player"),
+        "{printed:?}"
+    );
+    assert!(printed.contains(&"server click Player"), "{printed:?}");
     Ok(())
 }

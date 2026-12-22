@@ -1,3 +1,9 @@
+# Class batches 2 and 6a — welds, remotes, prompts, click detectors
+
+`WeldConstraint` and `Weld` build Rapier fixed joints from `Part0`/`Part1` (stored as dotted full names, exposed to Luau as Instances); `RemoteEvent` and `RemoteFunction` now cross between the server and client VMs during Play (new `purna_script::{Packet, Wire}` plus a pump in `purna_runtime`; a lone VM loops back); `ProximityPrompt` (distance, key, hold duration, all signals, `InputHoldBegin/End`) and `ClickDetector` (hover, left and right click picked in the Play viewport). All six are `partial` in `classes.json`, creatable with `Instance.new`, and covered by Luau and physics tests plus an end-to-end Play test (`remote_events_and_prompts_cross_the_server_client_boundary`). Details and limits in `docs/CLASSES.md`.
+
+`cargo fmt --all`, `cargo clippy --workspace --all-targets --locked -- -D warnings` and `cargo test --workspace` pass on Linux. No interactive desktop, Windows or GPU check: the editor wiring (E key, viewport hover/click) compiles and the runtime path is tested, but was not driven with a mouse.
+
 # Editor design v3 — flat Sentez + class batch 1
 
 Replaced the v2 floating-card chrome with a faithful port of the Sentez layout: the exact Sentez dark/light palette, chrome (menu, ribbon, dock tab strips, status bar) on the darker `side` tone, content on `bg`, panels edge to edge with 1 px hairline separators (also the resize handles), outline-free filled controls, 12 px controls / 16 px menus, round icon buttons, Inter typography. `theme.rs` is the single source; `kit.rs` widgets were already Sentez-shaped and are unchanged. Screenshots: `docs/screenshots/design-v3-*.png` (CPU raster harness, no 3D viewport; faint diagonal seams on translucent plates are a harness artefact).

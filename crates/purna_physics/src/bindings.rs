@@ -43,6 +43,61 @@ fn joint(d: &DataModel, id: InstanceId) -> Option<Joint> {
         _ => return None,
     })
 }
+fn euler(d: &DataModel, id: InstanceId) -> Rotation {
+    let [x, y, z] = vector(d, id, "Rotation").map(f32::to_radians);
+    Rotation::from_euler(EulerRot::XYZ, x, y, z)
+}
+fn weld_parts(d: &DataModel, id: InstanceId) -> Option<(InstanceId, InstanceId)> {
+    let part = |key| match d.property(id, key) {
+        Some(Value::Text(path)) => d
+            .resolve_path(path)
+            .filter(|&p| matches!(d.class(p), Some(C::Part | C::MeshPart | C::SpawnLocation))),
+        _ => None,
+    };
+    Some((part("Part0")?, part("Part1")?)).filter(|(a, b)| a != b)
+}
+/// `WeldConstraint` and `Weld` freeze the two parts in the pose they have when the joint is
+/// built, like Roblox does for `WeldConstraint`.
+fn weld(d: &DataModel, id: InstanceId) -> Option<Spec> {
+    let (p0, p1) = weld_parts(d, id)?;
+    let q0 = euler(d, p0);
+    let offset = q0.inverse()
+        * (Vector::from_array(vector(d, p1, "Position"))
+            - Vector::from_array(vector(d, p0, "Position")));
+    let (x, y, z) = (q0.inverse() * euler(d, p1)).to_euler(EulerRot::XYZ);
+    Some((
+        Attachment {
+            part: p0,
+            offset: offset.to_array(),
+        },
+        Attachment {
+            part: p1,
+            offset: [0.; 3],
+        },
+        Joint::Fixed([x, y, z]),
+    ))
+}
+fn welds(d: &DataModel) -> Vec<InstanceId> {
+    let mut found = vec![];
+    let mut stack = vec![d.service(C::Workspace)];
+    while let Some(i) = stack.pop() {
+        stack.extend(d.children(i));
+        if matches!(d.class(i), Some(C::WeldConstraint | C::Weld))
+            && d.property(i, "Enabled") == Some(&Value::Bool(true))
+        {
+            found.push(i);
+        }
+    }
+    found.sort();
+    found
+}
+/// A rebuilt weld keeps its joint while the same two parts stay welded, even if they drifted.
+fn same(a: &Spec, b: &Spec) -> bool {
+    a == b
+        || (a.0.part == b.0.part
+            && a.1.part == b.1.part
+            && matches!((a.2, b.2), (Joint::Fixed(_), Joint::Fixed(_))))
+}
 pub(super) fn motor_frame(
     anchor: Vector,
     offset: [f32; 3],
@@ -84,7 +139,7 @@ impl World {
     pub(super) fn apply_massless(&mut self, d: &DataModel) {
         let mut graph = HashMap::<InstanceId, Vec<InstanceId>>::new();
         for ((a, b, j), _) in self.bindings.joints.values() {
-            if *j == Joint::Weld {
+            if matches!(j, Joint::Weld | Joint::Fixed(_)) {
                 graph.entry(a.part).or_default().push(b.part);
                 graph.entry(b.part).or_default().push(a.part);
             }
@@ -125,6 +180,22 @@ impl World {
             }
         }
         self.bindings.weightless = next;
+    }
+
+    fn bind(&mut self, old: &mut Bindings, id: InstanceId, spec: Spec) {
+        if let Some((previous, handle)) = old.joints.remove(&id) {
+            if same(&previous, &spec) {
+                if let Some(t) = old.phases.remove(&id) {
+                    self.bindings.phases.insert(id, t);
+                }
+                self.bindings.joints.insert(id, (previous, handle));
+                return;
+            }
+            self.detach(handle);
+        }
+        if let Some(handle) = self.attach(spec.0, spec.1, spec.2) {
+            self.bindings.joints.insert(id, (spec, handle));
+        }
     }
 
     pub(super) fn sync_bindings(&mut self, d: &DataModel) {
@@ -172,19 +243,13 @@ impl World {
                 continue;
             };
             let Some(kind) = joint(d, id) else { continue };
-            let spec = (a, b, kind);
-            if let Some((previous, handle)) = old.joints.remove(&id) {
-                if previous == spec {
-                    if let Some(t) = old.phases.remove(&id) {
-                        self.bindings.phases.insert(id, t);
-                    }
-                    self.bindings.joints.insert(id, (spec, handle));
-                    continue;
+            self.bind(&mut old, id, (a, b, kind));
+        }
+        for id in welds(d) {
+            if let Some(spec) = weld(d, id) {
+                if self.links.contains_key(&spec.0.part) && self.links.contains_key(&spec.1.part) {
+                    self.bind(&mut old, id, spec);
                 }
-                self.detach(handle);
-            }
-            if let Some(handle) = self.attach(a, b, kind) {
-                self.bindings.joints.insert(id, (spec, handle));
             }
         }
         for (_, handle) in old.joints.into_values() {
@@ -317,4 +382,51 @@ fn motor_advances_and_detaches() {
     w.advance(&mut d, None, STEP, [0.; 2], false);
     assert!(w.bindings.joints.is_empty());
     assert!(w.bindings.phases.is_empty());
+}
+
+#[test]
+fn weld_constraints_freeze_the_relative_pose() {
+    let mut d = DataModel::new();
+    let ws = d.service(C::Workspace);
+    let a = d.create(C::Part, ws).unwrap();
+    let b = d.create(C::Part, ws).unwrap();
+    d.set_name(a, "Base").unwrap();
+    d.set_name(b, "Arm").unwrap();
+    d.set_property(a, "Anchored", Value::Bool(true)).unwrap();
+    d.set_property(a, "Position", Value::Vector3([0., 20., 0.]))
+        .unwrap();
+    d.set_property(b, "Position", Value::Vector3([3., 20., 0.]))
+        .unwrap();
+    d.set_property(b, "Rotation", Value::Vector3([0., 30., 0.]))
+        .unwrap();
+    let w = d.create(C::WeldConstraint, a).unwrap();
+    d.set_property(w, "Part0", Value::Text("Workspace.Base".into()))
+        .unwrap();
+    d.set_property(w, "Part1", Value::Text("Workspace.Arm".into()))
+        .unwrap();
+    let mut world = World::default();
+    world.sync(&d);
+    assert!(world.bindings.joints.contains_key(&w));
+    let handle = world.bindings.joints[&w].1;
+    for _ in 0..240 {
+        world.advance(&mut d, None, 1. / 60., [0.; 2], false);
+    }
+    // Gravity would have dropped an unwelded part by ~19 studs in a second.
+    let Some(Value::Vector3(p)) = d.property(b, "Position") else {
+        panic!()
+    };
+    assert!((p[0] - 3.).abs() < 0.1 && (p[1] - 20.).abs() < 0.1, "{p:?}");
+    world.sync(&d);
+    assert_eq!(
+        world.bindings.joints[&w].1, handle,
+        "same parts keep their joint"
+    );
+    d.set_property(w, "Enabled", Value::Bool(false)).unwrap();
+    world.sync(&d);
+    assert!(world.bindings.joints.is_empty());
+    d.set_property(w, "Enabled", Value::Bool(true)).unwrap();
+    d.set_property(w, "Part1", Value::Text("Workspace.Missing".into()))
+        .unwrap();
+    world.sync(&d);
+    assert!(world.bindings.joints.is_empty());
 }

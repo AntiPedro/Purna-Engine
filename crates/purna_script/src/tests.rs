@@ -790,3 +790,297 @@ fn debris_removes_items_after_their_lifetime() {
     vm.tick(&mut d, 0.5);
     assert!(d.child(d.service(C::Workspace), "Brief").is_none());
 }
+
+#[test]
+fn weld_parts_read_back_as_instances_and_survive_renames() {
+    let mut vm = Runtime::new().unwrap();
+    let mut d = DataModel::new();
+    let out = vm.run(
+        &mut d,
+        None,
+        r#"
+        local a = Instance.new('Part', workspace)
+        a.Name = 'Base'
+        local b = Instance.new('Part', workspace)
+        b.Name = 'Arm'
+        local w = Instance.new('WeldConstraint', a)
+        assert(w.Part0 == nil and w.Part1 == nil)
+        w.Part0 = a
+        w.Part1 = b
+        assert(w.Part0 == a and w.Part1 == b)
+        assert(w.Enabled == true)
+        local seen = 0
+        w:GetPropertyChangedSignal('Part1'):Connect(function() seen += 1 end)
+        w.Part1 = nil
+        task.wait()
+        assert(w.Part1 == nil and seen == 1)
+        assert(not pcall(function() w.Part0 = workspace end))
+        assert(not pcall(function() w.Part0 = 5 end))
+        local weld = Instance.new('Weld', a)
+        weld.Part0 = b
+        assert(weld.Part0 == b)
+        b:Destroy()
+        assert(weld.Part0 == nil)
+        print('ok')
+    "#,
+    );
+    let mut out = out;
+    for _ in 0..3 {
+        out.extend(vm.tick(&mut d, 0.01));
+    }
+    assert_eq!(out, vec![Message::Print("ok".into())], "{out:?}");
+}
+
+#[test]
+fn remote_events_loop_back_in_one_vm() {
+    let mut vm = Runtime::new().unwrap();
+    let mut d = DataModel::new();
+    vm.set_character(d.service(C::Workspace)).unwrap();
+    let out = vm.run(
+        &mut d,
+        None,
+        r#"
+        local r = Instance.new('RemoteEvent', workspace)
+        local got
+        r.OnServerEvent:Connect(function(player, a, b) got = {player.Name, a, b} end)
+        r:FireServer('x', 2)
+        assert(got and got[1] == 'Player' and got[2] == 'x' and got[3] == 2)
+        local client
+        r.OnClientEvent:Connect(function(a, t) client = {a, t.k} end)
+        r:FireAllClients('all', {k = 'v'})
+        assert(client[1] == 'all' and client[2] == 'v')
+        r:FireClient(game.Players.LocalPlayer, 'one', {k = 'w'})
+        assert(client[1] == 'one' and client[2] == 'w')
+        assert(not pcall(function() r:FireClient(nil) end))
+        assert(not pcall(function() Instance.new('RemoteFunction', workspace):FireServer() end))
+        local f = Instance.new('RemoteFunction', workspace)
+        f.OnServerInvoke = function(player, x) return x + 1, player.Name end
+        local n, name = f:InvokeServer(41)
+        assert(n == 42 and name == 'Player')
+        f.OnClientInvoke = function(x) error('boom') end
+        assert(not pcall(function() f:InvokeClient(game.Players.LocalPlayer, 1) end))
+        local g = Instance.new('RemoteFunction', workspace)
+        assert(not pcall(function() g:InvokeServer() end))
+        f.OnServerInvoke = function(player) task.wait(0.1) return 'late' end
+        local late
+        task.spawn(function() late = f:InvokeServer() end)
+        assert(late == nil)
+        print('ok')
+    "#,
+    );
+    assert_eq!(out, vec![Message::Print("ok".into())], "{out:?}");
+    vm.tick(&mut d, 0.2);
+    vm.tick(&mut d, 0.2);
+}
+
+#[test]
+fn remote_events_cross_between_bridged_vms() {
+    let mut server = Runtime::new().unwrap();
+    let mut client = Runtime::new().unwrap();
+    let mut d = DataModel::new();
+    let ws = d.service(C::Workspace);
+    let r = d.create(C::RemoteEvent, ws).unwrap();
+    d.set_name(r, "Ping").unwrap();
+    let f = d.create(C::RemoteFunction, ws).unwrap();
+    d.set_name(f, "Ask").unwrap();
+    for vm in [&mut server, &mut client] {
+        vm.set_character(ws).unwrap();
+        vm.bridge().unwrap();
+    }
+    let out = server.run(
+        &mut d,
+        None,
+        r#"
+        workspace.Ping.OnServerEvent:Connect(function(player, text, where)
+            print('server got ' .. text .. ' from ' .. player.Name .. ' at ' .. tostring(where.X))
+            workspace.Ping:FireAllClients('pong', workspace.Ping)
+        end)
+        workspace.Ask.OnServerInvoke = function(player, n) return n * 2 end
+    "#,
+    );
+    assert!(out.is_empty(), "{out:?}");
+    let out = client.run(
+        &mut d,
+        None,
+        r#"
+        workspace.Ping.OnClientEvent:Connect(function(text, obj) print('client got ' .. text .. ' ' .. obj.Name) end)
+        workspace.Ping:FireServer('ping', Vector3.new(7, 0, 0))
+        task.spawn(function() print('answer ' .. workspace.Ask:InvokeServer(21)) end)
+    "#,
+    );
+    assert!(out.is_empty(), "{out:?}");
+    let mut seen = vec![];
+    for _ in 0..4 {
+        for packet in client.take_outbox() {
+            seen.extend(server.deliver(&mut d, &[packet]));
+        }
+        for packet in server.take_outbox() {
+            seen.extend(client.deliver(&mut d, &[packet]));
+        }
+        seen.extend(server.tick(&mut d, 0.01));
+        seen.extend(client.tick(&mut d, 0.01));
+    }
+    let texts: Vec<_> = seen
+        .iter()
+        .map(|m| match m {
+            Message::Print(t) => t.as_str(),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert!(
+        texts.contains(&"server got ping from Player at 7"),
+        "{texts:?}"
+    );
+    assert!(texts.contains(&"client got pong Ping"), "{texts:?}");
+    assert!(texts.contains(&"answer 42"), "{texts:?}");
+}
+
+#[test]
+fn proximity_prompts_trigger_after_their_hold_duration() {
+    let mut vm = Runtime::new().unwrap();
+    let mut d = DataModel::new();
+    let out = vm.run(
+        &mut d,
+        None,
+        r#"
+        local p = Instance.new('Part', workspace)
+        local prompt = Instance.new('ProximityPrompt', p)
+        assert(prompt.ActionText == 'Interact' and prompt.HoldDuration == 0)
+        local log = {}
+        prompt.Triggered:Connect(function() table.insert(log, 'triggered') end)
+        prompt.TriggerEnded:Connect(function() table.insert(log, 'ended') end)
+        prompt.PromptButtonHoldBegan:Connect(function() table.insert(log, 'began') end)
+        prompt:InputHoldBegin()
+        prompt:InputHoldEnd()
+        task.wait()
+        assert(table.concat(log, ',') == 'began,triggered,ended', table.concat(log, ','))
+        log = {}
+        prompt.HoldDuration = 0.3
+        prompt:InputHoldBegin()
+        task.wait(0.1)
+        assert(#log == 1)
+        task.wait(0.3)
+        assert(table.concat(log, ',') == 'began,triggered', table.concat(log, ','))
+        prompt:InputHoldEnd()
+        task.wait()
+        assert(log[3] == 'ended')
+        log = {}
+        prompt.Enabled = false
+        prompt:InputHoldBegin()
+        assert(#log == 0)
+        assert(not pcall(function() p:InputHoldBegin() end))
+        print('ok')
+    "#,
+    );
+    assert!(out.is_empty(), "{out:?}");
+    for _ in 0..20 {
+        let logs = vm.tick(&mut d, 0.05);
+        assert!(
+            logs.is_empty() || logs == vec![Message::Print("ok".into())],
+            "{logs:?}"
+        );
+    }
+}
+
+#[test]
+fn proximity_prompts_follow_the_player_and_the_key() {
+    let mut vm = Runtime::new().unwrap();
+    let mut d = DataModel::new();
+    let ws = d.service(C::Workspace);
+    let player = d.create(C::Part, ws).unwrap();
+    d.set_name(player, "Hero").unwrap();
+    vm.set_character(player).unwrap();
+    let door = d.create(C::Part, ws).unwrap();
+    d.set_name(door, "Door").unwrap();
+    d.set_property(door, "Position", Value::Vector3([0., 0., 30.]))
+        .unwrap();
+    let prompt = d.create(C::ProximityPrompt, door).unwrap();
+    d.set_property(prompt, "MaxActivationDistance", Value::Number(10.))
+        .unwrap();
+    let out = vm.run(
+        &mut d,
+        None,
+        r#"
+        local prompt = workspace.Door.ProximityPrompt
+        prompt.PromptShown:Connect(function() print('shown') end)
+        prompt.PromptHidden:Connect(function() print('hidden') end)
+        prompt.Triggered:Connect(function(who) print('triggered ' .. who.Name) end)
+    "#,
+    );
+    assert!(out.is_empty(), "{out:?}");
+    let step = |vm: &mut Runtime, d: &mut DataModel, keys: &[&str]| {
+        vm.input(keys, [0.; 2]).unwrap();
+        let mut logs = vec![];
+        for _ in 0..3 {
+            logs.extend(vm.tick(d, 0.05));
+        }
+        logs
+    };
+    let mut seen = step(&mut vm, &mut d, &["E"]);
+    assert!(seen.is_empty(), "too far away: {seen:?}");
+    d.set_property(player, "Position", Value::Vector3([0., 0., 25.]))
+        .unwrap();
+    seen.extend(step(&mut vm, &mut d, &[]));
+    seen.extend(step(&mut vm, &mut d, &["E"]));
+    seen.extend(step(&mut vm, &mut d, &[]));
+    d.set_property(player, "Position", Value::Vector3([0., 0., 0.]))
+        .unwrap();
+    seen.extend(step(&mut vm, &mut d, &[]));
+    assert_eq!(
+        seen,
+        vec![
+            Message::Print("shown".into()),
+            Message::Print("triggered Player".into()),
+            Message::Print("hidden".into()),
+        ]
+    );
+}
+
+#[test]
+fn click_detectors_fire_for_a_player_in_range() {
+    let mut vm = Runtime::new().unwrap();
+    let mut d = DataModel::new();
+    let ws = d.service(C::Workspace);
+    let player = d.create(C::Part, ws).unwrap();
+    vm.set_character(player).unwrap();
+    let button = d.create(C::Part, ws).unwrap();
+    d.set_name(button, "Button").unwrap();
+    d.set_property(button, "Position", Value::Vector3([0., 0., 20.]))
+        .unwrap();
+    let click = d.create(C::ClickDetector, button).unwrap();
+    assert_eq!(
+        d.property(click, "MaxActivationDistance"),
+        Some(&Value::Number(32.))
+    );
+    let out = vm.run(
+        &mut d,
+        None,
+        r#"
+        local c = workspace.Button.ClickDetector
+        c.MouseClick:Connect(function(who) print('click ' .. who.Name) end)
+        c.RightMouseClick:Connect(function() print('right') end)
+        c.MouseHoverEnter:Connect(function() print('enter') end)
+        c.MouseHoverLeave:Connect(function() print('leave') end)
+    "#,
+    );
+    assert!(out.is_empty(), "{out:?}");
+    let mut seen = vm.hover(&mut d, Some(button));
+    seen.extend(vm.hover(&mut d, Some(button)));
+    seen.extend(vm.click(&mut d, button, false));
+    seen.extend(vm.click(&mut d, button, true));
+    seen.extend(vm.hover(&mut d, None));
+    d.set_property(click, "MaxActivationDistance", Value::Number(5.))
+        .unwrap();
+    seen.extend(vm.click(&mut d, button, false));
+    seen.extend(vm.hover(&mut d, Some(button)));
+    seen.extend(vm.tick(&mut d, 0.01));
+    seen.extend(vm.tick(&mut d, 0.01));
+    let texts: Vec<_> = seen
+        .iter()
+        .map(|m| match m {
+            Message::Print(t) => t.as_str(),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(texts, ["enter", "click Player", "right", "leave"]);
+}

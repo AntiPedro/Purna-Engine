@@ -46,6 +46,8 @@ impl Attachment {
 #[derive(Clone, Copy, PartialEq)]
 pub enum Joint {
     Weld,
+    /// Rigid joint that keeps the parts' relative rotation (XYZ Euler, radians) as authored.
+    Fixed([f32; 3]),
     BallSocket,
     Hinge([f32; 3]),
     Prismatic([f32; 3]),
@@ -270,6 +272,17 @@ impl World {
                 .local_anchor1(u)
                 .local_anchor2(v)
                 .into(),
+            Joint::Fixed([x, y, z]) if [x, y, z].into_iter().all(f32::is_finite) => {
+                GenericJointBuilder::new(JointAxesMask::LOCKED_FIXED_AXES)
+                    .contacts_enabled(false)
+                    .local_frame1({
+                        let mut frame = Pose::from_translation(u);
+                        frame.rotation = Rotation::from_euler(EulerRot::XYZ, x, y, z);
+                        frame
+                    })
+                    .local_anchor2(v)
+                    .build()
+            }
             Joint::BallSocket => SphericalJointBuilder::new()
                 .local_anchor1(u)
                 .local_anchor2(v)
@@ -445,7 +458,14 @@ impl World {
             bindings = changes.iter().any(|&id| {
                 matches!(
                     d.class(id),
-                    Some(C::Constraint | C::Motor6D | C::Attachment | C::Vehicle)
+                    Some(
+                        C::Constraint
+                            | C::Motor6D
+                            | C::Attachment
+                            | C::Vehicle
+                            | C::WeldConstraint
+                            | C::Weld
+                    )
                 )
             });
             changes.retain(|id| self.links.contains_key(id));
