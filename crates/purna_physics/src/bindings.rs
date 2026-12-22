@@ -52,7 +52,7 @@ fn weld_parts(d: &DataModel, id: InstanceId) -> Option<(InstanceId, InstanceId)>
         Some(Value::Text(path)) => d.resolve_path(path).filter(|&p| {
             matches!(
                 d.class(p),
-                Some(C::Part | C::MeshPart | C::SpawnLocation | C::Seat | C::VehicleSeat)
+                Some(c) if c.is_base_part()
             )
         }),
         _ => None,

@@ -1,4 +1,4 @@
-//! Self-contained example projects. Game logic lives in editable Script instances.
+//! Self-contained example projects. Game logic lives in editable C++ Script instances.
 use super::{ClassName as C, CoreError, DataModel, Value};
 pub const NAMES: [&str; 6] = [
     "Obby",
@@ -59,21 +59,25 @@ pub fn example(index: usize) -> Result<DataModel, CoreError> {
                     false,
                 )?;
             }
-            r#"local hud = game.StarterGui.HUD
-local player = (workspace.Player and (workspace.Player.HumanoidRootPart or workspace.Player))
-local elapsed = 0
-local won = false
-return function(dt: number)
-    if not player or won then return end
-    elapsed += dt
-    hud.Text = string.format("Reach the green platform  |  %.1f s", elapsed)
-    local p = player.Position
-    if math.abs(p.Z + 60) < 2.8 and math.abs(p.X) < 2.8 and math.abs(p.Y - 12.5) < 0.05 then
-        won = true
-        hud.Text = string.format("Finish!  %.2f s", elapsed)
-        print(hud.Text)
-    end
-end"#
+            r#"#include <Purna.hpp>
+using namespace Purna;
+
+auto hud = game->StarterGui->HUD;
+auto player = (workspace->Player && (workspace->Player->HumanoidRootPart || workspace->Player));
+float elapsed = 0.0f;
+bool won = false;
+
+void OnUpdate(float dt) {
+    if (!player || won) return;
+    elapsed += dt;
+    hud->Text = TextFormat("Reach the green platform  |  %.1f s", elapsed);
+    auto p = player->Position;
+    if (std::abs(p.Z + 60) < 2.8f && std::abs(p.X) < 2.8f && std::abs(p.Y - 12.5f) < 0.05f) {
+        won = true;
+        hud->Text = TextFormat("Finish!  %.2f s", elapsed);
+        print(hud->Text);
+    }
+}"#
         }
         1 => {
             for (i, x) in [-5., 4., -3., 5., 0.].into_iter().enumerate() {
@@ -86,24 +90,32 @@ end"#
                     true,
                 )?;
             }
-            r#"local player = (workspace.Player and (workspace.Player.HumanoidRootPart or workspace.Player))
-local hud = game.StarterGui.HUD
-local score, timeLeft = 0, 20
-return function(dt: number)
-    if not player or timeLeft <= 0 or score == 5 then return end
-    timeLeft -= dt
-    for i = 1, 5 do
-        local coin = workspace["Coin" .. i]
-        if coin.Visible and vector.magnitude(coin.Position - player.Position) < 2.1 then
-            coin.Visible = false
-            score += 1
-            print("Coin", score)
-        end
-    end
-    hud.Text = string.format("Coins  %d / 5    |    %.1f s", score, timeLeft)
-    if score == 5 then hud.Text = "All coins collected!"
-    elseif timeLeft <= 0 then hud.Text = "Time up! Stop and Play to retry." end
-end"#
+            r#"#include <Purna.hpp>
+using namespace Purna;
+
+auto player = (workspace->Player && (workspace->Player->HumanoidRootPart || workspace->Player));
+auto hud = game->StarterGui->HUD;
+int score = 0;
+float timeLeft = 20.0f;
+
+void OnUpdate(float dt) {
+    if (!player || timeLeft <= 0.0f || score == 5) return;
+    timeLeft -= dt;
+    for (int i = 1; i <= 5; i++) {
+        auto coin = workspace["Coin" + std::to_string(i)];
+        if (coin->Visible && Vector3::Magnitude(coin->Position - player->Position) < 2.1f) {
+            coin->Visible = false;
+            score += 1;
+            print("Coin", score);
+        }
+    }
+    hud->Text = TextFormat("Coins  %d / 5    |    %.1f s", score, timeLeft);
+    if (score == 5) {
+        hud->Text = "All coins collected!";
+    } else if (timeLeft <= 0.0f) {
+        hud->Text = "Time up! Stop and Play to retry.";
+    }
+}"#
         }
         3 => {
             for (i, x) in [-6., 6., -6., 6.].into_iter().enumerate() {
@@ -116,19 +128,29 @@ end"#
                     true,
                 )?;
             }
-            r#"local hud, player = game.StarterGui.HUD, (workspace.Player and (workspace.Player.HumanoidRootPart or workspace.Player))
-local stage, elapsed = 1, 0
-game:GetService('RunService').Heartbeat:Connect(function(dt)
-    if not player or stage>4 then return end
-    elapsed += dt
-    local b=workspace['Beacon'..stage]
-    if vector.magnitude(b.Position-player.Position)<2.5 then
-        b.Visible=false
-        stage+=1
-        if stage<=4 then workspace['Beacon'..stage].Color=Color3.fromRGB(255,184,20) end
-    end
-    hud.Text=if stage>4 then string.format('Relay complete! %.2f s',elapsed) else string.format('Gold beacon  %d / 4   %.1f s', stage,elapsed)
-end)"#
+            r#"#include <Purna.hpp>
+using namespace Purna;
+
+auto hud = game->StarterGui->HUD;
+auto player = (workspace->Player && (workspace->Player->HumanoidRootPart || workspace->Player));
+int stage = 1;
+float elapsed = 0.0f;
+
+void OnHeartbeat(float dt) {
+    if (!player || stage > 4) return;
+    elapsed += dt;
+    auto b = workspace["Beacon" + std::to_string(stage)];
+    if (Vector3::Magnitude(b->Position - player->Position) < 2.5f) {
+        b->Visible = false;
+        stage += 1;
+        if (stage <= 4) {
+            workspace["Beacon" + std::to_string(stage)]->Color = Color3::FromRGB(255, 184, 20);
+        }
+    }
+    hud->Text = (stage > 4)
+        ? TextFormat("Relay complete! %.2f s", elapsed)
+        : TextFormat("Gold beacon  %d / 4   %.1f s", stage, elapsed);
+}"#
         }
         4 => {
             block(
@@ -140,24 +162,30 @@ end)"#
                 false,
             )?;
             block(&mut d, "Finish", [0., 2., -26.], [2.; 3], jade, true)?;
-            r#"local hud, player, laser = game.StarterGui.HUD, (workspace.Player and (workspace.Player.HumanoidRootPart or workspace.Player)), workspace.Laser
-if not player then return end
-local origin=player.Position
-local elapsed, won=0,false
-return function(dt)
-    if won then return end
-    elapsed+=dt
-    laser.Position=Vector3.new(7*math.sin(2*elapsed),1,-13)
-    local diff=player.Position-laser.Position
-    hud.Text='Dodge the red beam and reach green'
-    if math.abs(diff.X)<7 and math.abs(diff.Z)<1.6 and player.Position.Y<4 then
-        player.Position=origin
-        hud.Text='Hit! Try again'
-    elseif vector.magnitude(player.Position-workspace.Finish.Position)<2.5 then
-        won=true
-        hud.Text=string.format('Safe! %.2f s',elapsed)
-    end
-end"#
+            r#"#include <Purna.hpp>
+using namespace Purna;
+
+auto hud = game->StarterGui->HUD;
+auto player = (workspace->Player && (workspace->Player->HumanoidRootPart || workspace->Player));
+auto laser = workspace->Laser;
+auto origin = player ? player->Position : Vector3::Zero();
+float elapsed = 0.0f;
+bool won = false;
+
+void OnUpdate(float dt) {
+    if (!player || won) return;
+    elapsed += dt;
+    laser->Position = Vector3::New(7.0f * std::sin(2.0f * elapsed), 1.0f, -13.0f);
+    auto diff = player->Position - laser->Position;
+    hud->Text = "Dodge the red beam and reach green";
+    if (std::abs(diff.X) < 7.0f && std::abs(diff.Z) < 1.6f && player->Position.Y < 4.0f) {
+        player->Position = origin;
+        hud->Text = "Hit! Try again";
+    } else if (Vector3::Magnitude(player->Position - workspace->Finish->Position) < 2.5f) {
+        won = true;
+        hud->Text = TextFormat("Safe! %.2f s", elapsed);
+    }
+}"#
         }
         5 => {
             for (i, color) in [blue, gold, jade].into_iter().enumerate() {
@@ -170,21 +198,31 @@ end"#
                     true,
                 )?;
             }
-            r#"local hud, player=game.StarterGui.HUD, (workspace.Player and (workspace.Player.HumanoidRootPart or workspace.Player))
-local order={2,1,3,1}
-local last,step=0,1
-return function()
-    if not player or step>4 then return end
-    local pad=0
-    for i=1,3 do
-        if vector.magnitude(player.Position-workspace['Pad'..i].Position)<2.6 then pad=i end
-    end
-    if pad~=0 and pad~=last then
-        step=if order[step]==pad then step+1 else 1
-    end
-    last=pad
-    hud.Text=if step==5 then 'Code accepted!' else 'Gold - Blue - Green - Blue  |  '..(step-1)..' / 4'
-end"#
+            r#"#include <Purna.hpp>
+using namespace Purna;
+
+auto hud = game->StarterGui->HUD;
+auto player = (workspace->Player && (workspace->Player->HumanoidRootPart || workspace->Player));
+auto order = List{2, 1, 3, 1};
+int last = 0;
+int step = 1;
+
+void OnUpdate(float dt) {
+    if (!player || step > 4) return;
+    int pad = 0;
+    for (int i = 1; i <= 3; i++) {
+        if (Vector3::Magnitude(player->Position - workspace["Pad" + std::to_string(i)]->Position) < 2.6f) {
+            pad = i;
+        }
+    }
+    if (pad != 0 && pad != last) {
+        step = (order[step] == pad) ? (step + 1) : 1;
+    }
+    last = pad;
+    hud->Text = (step == 5)
+        ? "Code accepted!"
+        : ("Gold - Blue - Green - Blue  |  " + std::to_string(step - 1) + " / 4");
+}"#
         }
         _ => {
             block(&mut d, "Key", [-8., 2., -8.], [2.; 3], gold, true)?;
@@ -200,25 +238,35 @@ end"#
                 block(&mut d, "Wall", [x, 3., -18.], [12., 6., 1.], blue, false)?;
             }
             block(&mut d, "Goal", [0., 2., -25.], [2.; 3], jade, true)?;
-            r#"local player = (workspace.Player and (workspace.Player.HumanoidRootPart or workspace.Player))
-local key, door = workspace.Key, workspace.Door
-local hud = game.StarterGui.HUD
-hud.Text = "Find the golden key"
-return function(dt: number)
-    if not player then return end
-    if key.Visible and vector.magnitude(key.Position - player.Position) < 2.5 then
-        key.Visible = false
-        door.CanCollide = false
-        hud.Text = "Gate open! Reach the green orb"
-    end
-    if not key.Visible then
-        if door.Position.Y < 11 then door.Position += Vector3.new(0, dt * 6, 0) end
-        if vector.magnitude(player.Position - workspace.Goal.Position) < 2.5 then
-            hud.Text = "Puzzle solved!"
-            workspace.Goal.Visible = false
-        end
-    end
-end"#
+            r#"#include <Purna.hpp>
+using namespace Purna;
+
+auto player = (workspace->Player && (workspace->Player->HumanoidRootPart || workspace->Player));
+auto key = workspace->Key;
+auto door = workspace->Door;
+auto hud = game->StarterGui->HUD;
+
+void OnStart() {
+    hud->Text = "Find the golden key";
+}
+
+void OnUpdate(float dt) {
+    if (!player) return;
+    if (key->Visible && Vector3::Magnitude(key->Position - player->Position) < 2.5f) {
+        key->Visible = false;
+        door->CanCollide = false;
+        hud->Text = "Gate open! Reach the green orb";
+    }
+    if (!key->Visible) {
+        if (door->Position.Y < 11.0f) {
+            door->Position += Vector3::New(0.0f, dt * 6.0f, 0.0f);
+        }
+        if (Vector3::Magnitude(player->Position - workspace->Goal->Position) < 2.5f) {
+            hud->Text = "Puzzle solved!";
+            workspace->Goal->Visible = false;
+        }
+    }
+}"#
         }
     };
     let script = d.children(d.service(C::ServerScriptService))[0];

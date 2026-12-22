@@ -388,7 +388,10 @@ impl UserData for Object {
                     drop(d);
                     return hook(lua, "objectSignal")?.call::<L>((format!("{id:?}"), key));
                 }
-                (Some(C::WeldConstraint | C::Weld), "Part0" | "Part1") => {
+                (Some(C::WeldConstraint | C::Weld), "Part0" | "Part1")
+                | (Some(C::Beam | C::Trail), "Attachment0" | "Attachment1")
+                | (Some(C::BillboardGui | C::SurfaceGui), "Adornee")
+                | (Some(C::Sound), "SoundGroup") => {
                     return Ok(match d.property(id, &key) {
                         Some(Value::Text(path)) => {
                             d.resolve_path(path).map_or(Ok(L::Nil), |t| {
@@ -445,10 +448,7 @@ impl UserData for Object {
                 }
             }
             if matches!(key.as_str(), "Touched" | "TouchEnded")
-                && matches!(
-                    d.class(id),
-                    Some(C::Part | C::MeshPart | C::SpawnLocation | C::Seat | C::VehicleSeat)
-                )
+                && d.class(id).is_some_and(C::is_base_part)
             {
                 return Ok(L::UserData(lua.create_userdata(ContactSignal(
                     id,
@@ -511,7 +511,19 @@ impl UserData for Object {
                     // the Luau service layer, which sees the same scene through `Object`.
                     if matches!(
                         class,
-                        "Tool" | "Seat" | "VehicleSeat" | "Accessory" | "Humanoid"
+                        "Tool"
+                            | "Seat"
+                            | "VehicleSeat"
+                            | "Accessory"
+                            | "Humanoid"
+                            | "Sound"
+                            | "Animator"
+                            | "AnimationController"
+                            | "ParticleEmitter"
+                            | "Trail"
+                            | "TextBox"
+                            | "ImageButton"
+                            | "TextButton"
                     ) {
                         drop(d);
                         let found: Option<mlua::Table> = hook(lua, "member")?.call((
@@ -567,22 +579,64 @@ impl UserData for Object {
                         L::Nil => String::new(),
                         L::UserData(u) => {
                             let target = u.borrow::<Object>()?.0;
-                            if !matches!(
-                                d.class(target),
-                                Some(
-                                    C::Part
-                                        | C::MeshPart
-                                        | C::SpawnLocation
-                                        | C::Seat
-                                        | C::VehicleSeat
-                                )
-                            ) {
+                            if !d.class(target).is_some_and(C::is_base_part) {
                                 return Err(Error::runtime(format!("{k} expects a BasePart")));
                             }
                             d.path_of(target)
                                 .ok_or_else(|| Error::runtime("removed instance"))?
                         }
                         _ => return Err(Error::runtime(format!("{k} expects a BasePart or nil"))),
+                    };
+                    d.set_property(id, &k, Value::Text(path))
+                        .map_err(Error::external)?;
+                    drop(d);
+                    return notify_property(lua, id, k);
+                }
+                (Some(C::Beam | C::Trail), "Attachment0" | "Attachment1") => {
+                    let path = match &v {
+                        L::Nil => String::new(),
+                        L::UserData(u) => {
+                            let target = u.borrow::<Object>()?.0;
+                            if d.class(target) != Some(C::Attachment) {
+                                return Err(Error::runtime(format!("{k} expects an Attachment")));
+                            }
+                            d.path_of(target)
+                                .ok_or_else(|| Error::runtime("removed instance"))?
+                        }
+                        _ => return Err(Error::runtime(format!("{k} expects an Attachment or nil"))),
+                    };
+                    d.set_property(id, &k, Value::Text(path))
+                        .map_err(Error::external)?;
+                    drop(d);
+                    return notify_property(lua, id, k);
+                }
+                (Some(C::BillboardGui | C::SurfaceGui), "Adornee") => {
+                    let path = match &v {
+                        L::Nil => String::new(),
+                        L::UserData(u) => {
+                            let target = u.borrow::<Object>()?.0;
+                            d.path_of(target)
+                                .ok_or_else(|| Error::runtime("removed instance"))?
+                        }
+                        _ => return Err(Error::runtime("Adornee expects an Instance or nil")),
+                    };
+                    d.set_property(id, &k, Value::Text(path))
+                        .map_err(Error::external)?;
+                    drop(d);
+                    return notify_property(lua, id, k);
+                }
+                (Some(C::Sound), "SoundGroup") => {
+                    let path = match &v {
+                        L::Nil => String::new(),
+                        L::UserData(u) => {
+                            let target = u.borrow::<Object>()?.0;
+                            if d.class(target) != Some(C::SoundGroup) {
+                                return Err(Error::runtime("SoundGroup expects a SoundGroup"));
+                            }
+                            d.path_of(target)
+                                .ok_or_else(|| Error::runtime("removed instance"))?
+                        }
+                        _ => return Err(Error::runtime("SoundGroup expects a SoundGroup or nil")),
                     };
                     d.set_property(id, &k, Value::Text(path))
                         .map_err(Error::external)?;

@@ -270,3 +270,5 @@ Remaining: exact draw-call telemetry, interactive GPU and desktop QA, complete c
 ## Doğrulama
 
 Linux: `cargo test -p purna_core -p purna_physics -p purna_script` — 11 çekirdek, 15 fizik, 12 Luau testi geçti. Bu sonuç editör, GPU veya Windows testi değildir. Windows EXE ve etkileşimli masaüstü doğrulaması yapılmadı. Push yapılmadı.
+
+- **Batch 3–5 + C++ Scripting + Logos:** 31 Roblox class objects promoted and wired (`Sound`, `SoundGroup`, `Decal`, `Texture`, `SurfaceAppearance`, `SurfaceLight`, `Animation`, `Animator`, `AnimationController`, `ParticleEmitter`, `Fire`, `Smoke`, `Sparkles`, `Beam`, `Trail`, `TextBox`, `ImageButton`, `ScrollingFrame`, `UIListLayout`, `UIGridLayout`, `UICorner`, `UIStroke`, `UIPadding`, `BillboardGui`, `SurfaceGui`, `Sky`, `Atmosphere`, `BloomEffect`, `ColorCorrectionEffect`, `WedgePart`, `CornerWedgePart`), official C++ game scripting front-end (`crates/purna_script/src/cpp.rs` + `include/Purna.hpp` + C++ examples), and updated vector brand logo & Explorer icons.

@@ -1,6 +1,7 @@
 // Adapted from yuxbie/engine (Sentez Engine), owner's permission
 //! Session-local Luau VM. Scene ownership is lent to the VM only during calls.
 mod cframe;
+pub mod cpp;
 mod error_text;
 mod number_format;
 mod remote;
@@ -144,8 +145,13 @@ fn require(lua: &Lua, object: mlua::AnyUserData) -> Result<L> {
     }
     let env = environment(lua, root, ws, Some(id))?;
     lua.set_named_registry_value(&busy, true)?;
+    let lowered = if cpp::is_cpp(&source) {
+        cpp::transpile(&source).map_err(Error::runtime)?
+    } else {
+        source
+    };
     let result = lua
-        .load(source)
+        .load(lowered)
         .set_name(name)
         .set_environment(env)
         .eval::<L>();
@@ -392,9 +398,14 @@ impl Runtime {
         self.enter(d);
         let result = (|| -> Result<L> {
             let env = environment(&self.lua, root, ws, id)?;
+            let lowered = if cpp::is_cpp(source) {
+                cpp::transpile(source).map_err(Error::runtime)?
+            } else {
+                source.to_owned()
+            };
             let f = self
                 .lua
-                .load(source)
+                .load(lowered)
                 .set_name(&name)
                 .set_environment(env)
                 .into_function()?;

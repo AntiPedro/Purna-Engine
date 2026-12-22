@@ -116,5 +116,6 @@ fn reflection() {
     assert_eq!(API.default_value("Humanoid", "WalkSpeed").unwrap(), 16);
     assert!(API.icon("Part").is_some());
     assert!(LAYOUT.hidden.iter().any(|k| k == "Source"));
-    assert_eq!(support("Animator"), Support::Placeholder);
+    assert_eq!(support("Animator"), Support::Partial);
+    assert_eq!(support("BlurEffect"), Support::Placeholder);
 }
