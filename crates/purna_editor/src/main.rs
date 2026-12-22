@@ -7,12 +7,12 @@ mod code;
 mod icons;
 mod interaction;
 mod kit;
-#[cfg(test)]
-mod shot;
 mod panels;
 mod play;
 mod ribbon;
 mod session;
+#[cfg(test)]
+mod shot;
 mod theme;
 mod trace;
 mod viewport;

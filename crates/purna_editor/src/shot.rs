@@ -100,8 +100,12 @@ fn raster(
                         let yy = (yy.max(0.) as usize).min(tex.h - 1);
                         tex.px[yy * tex.w + xx]
                     };
-                    let (p00, p10, p01, p11) =
-                        (get(ix, iy), get(ix + 1., iy), get(ix, iy + 1.), get(ix + 1., iy + 1.));
+                    let (p00, p10, p01, p11) = (
+                        get(ix, iy),
+                        get(ix + 1., iy),
+                        get(ix, iy + 1.),
+                        get(ix + 1., iy + 1.),
+                    );
                     let mut t = [0f32; 4];
                     for k in 0..4 {
                         t[k] = (p00[k] * (1. - tx) + p10[k] * tx) * (1. - ty)
@@ -131,7 +135,11 @@ fn raster(
         .collect()
 }
 
-fn shot(name: &str, light: bool, setup: impl FnOnce(&mut Editor, &mut DockState<Panel>, &egui::Context)) {
+fn shot(
+    name: &str,
+    light: bool,
+    setup: impl FnOnce(&mut Editor, &mut DockState<Panel>, &egui::Context),
+) {
     let (w, h) = (1440usize, 810usize);
     let ctx = egui::Context::default();
     theme::apply(&ctx, light);
@@ -144,7 +152,10 @@ fn shot(name: &str, light: bool, setup: impl FnOnce(&mut Editor, &mut DockState<
     for frame in 0..6 {
         let out = ctx.run(
             egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(w as f32, h as f32))),
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(w as f32, h as f32),
+                )),
                 time: Some(frame as f64 * 0.1),
                 ..Default::default()
             },
@@ -155,8 +166,25 @@ fn shot(name: &str, light: bool, setup: impl FnOnce(&mut Editor, &mut DockState<
         std::thread::sleep(std::time::Duration::from_millis(60));
     }
     let p = theme::Pal::new(!light);
-    let rgb = raster(&textures, &last.unwrap(), w, h, [p.bg.r() as f32 / 255., p.bg.g() as f32 / 255., p.bg.b() as f32 / 255.]);
-    image::save_buffer(format!("/tmp/engine/shots/{name}.png"), &rgb, w as u32, h as u32, image::ColorType::Rgb8).unwrap();
+    let rgb = raster(
+        &textures,
+        &last.unwrap(),
+        w,
+        h,
+        [
+            p.bg.r() as f32 / 255.,
+            p.bg.g() as f32 / 255.,
+            p.bg.b() as f32 / 255.,
+        ],
+    );
+    image::save_buffer(
+        format!("/tmp/engine/shots/{name}.png"),
+        &rgb,
+        w as u32,
+        h as u32,
+        image::ColorType::Rgb8,
+    )
+    .unwrap();
 }
 
 #[test]
@@ -183,6 +211,9 @@ fn screenshots() {
         e.sync_tabs(d);
     });
     shot("light-insert", true, |e, _, _| {
-        e.insert_at(e.model.service(C::ServerScriptService), egui::pos2(1175., 350.));
+        e.insert_at(
+            e.model.service(C::ServerScriptService),
+            egui::pos2(1175., 350.),
+        );
     });
 }
