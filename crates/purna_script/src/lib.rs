@@ -1,6 +1,7 @@
 // Adapted from yuxbie/engine (Sentez Engine), owner's permission
 //! Session-local Luau VM. Scene ownership is lent to the VM only during calls.
 mod cframe;
+mod cpp;
 mod error_text;
 mod number_format;
 mod remote;
@@ -143,9 +144,10 @@ fn require(lua: &Lua, object: mlua::AnyUserData) -> Result<L> {
         return Err(Error::runtime("circular require"));
     }
     let env = environment(lua, root, ws, Some(id))?;
+    let source = cpp::prepare(&name, &source).map_err(Error::runtime)?;
     lua.set_named_registry_value(&busy, true)?;
     let result = lua
-        .load(source)
+        .load(&*source)
         .set_name(name)
         .set_environment(env)
         .eval::<L>();
@@ -290,6 +292,37 @@ impl Runtime {
         filters.set("Include", 1)?;
         filters.set_readonly(true);
         enums.set("RaycastFilterType", filters)?;
+        let priority = lua.create_table()?;
+        for (name, value) in [
+            ("Idle", 0),
+            ("Movement", 1),
+            ("Action", 2),
+            ("Action2", 3),
+            ("Action3", 4),
+            ("Action4", 5),
+            ("Core", 1000),
+        ] {
+            priority.set(name, value)?;
+        }
+        priority.set_readonly(true);
+        enums.set("AnimationPriority", priority)?;
+        for (enum_name, names) in [
+            (
+                "NormalId",
+                &["Right", "Top", "Back", "Left", "Bottom", "Front"][..],
+            ),
+            (
+                "RollOffMode",
+                &["Inverse", "Linear", "LinearSquare", "InverseTapered"][..],
+            ),
+        ] {
+            let table = lua.create_table()?;
+            for (i, name) in names.iter().enumerate() {
+                table.set(*name, i)?;
+            }
+            table.set_readonly(true);
+            enums.set(enum_name, table)?;
+        }
         enums.set_readonly(true);
         lua.globals().set("Enum", enums)?;
         cframe::install(&lua)?;
@@ -392,9 +425,10 @@ impl Runtime {
         self.enter(d);
         let result = (|| -> Result<L> {
             let env = environment(&self.lua, root, ws, id)?;
+            let source = cpp::prepare(&name, source).map_err(Error::runtime)?;
             let f = self
                 .lua
-                .load(source)
+                .load(&*source)
                 .set_name(&name)
                 .set_environment(env)
                 .into_function()?;
@@ -720,6 +754,11 @@ impl Runtime {
     }
 }
 mod diagnostics;
+pub use cpp::{
+    is_cpp, prepare as prepare_source, transpile as transpile_cpp, TEMPLATE as CPP_TEMPLATE,
+};
 pub use diagnostics::{syntax_error, validate};
+#[cfg(test)]
+mod class_tests;
 #[cfg(test)]
 mod tests;

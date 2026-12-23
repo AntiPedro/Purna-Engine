@@ -10,17 +10,25 @@ pub fn validate(d: &DataModel) -> Result<()> {
             continue;
         }
         if let Some(Value::Text(text)) = d.property(id, "Source") {
-            lua.load(text)
-                .set_name(d.name(id).unwrap_or("Script"))
-                .into_function()?;
+            let name = d.name(id).unwrap_or("Script");
+            let text = super::cpp::prepare(name, text).map_err(Error::runtime)?;
+            lua.load(&*text).set_name(name).into_function()?;
         }
     }
     Ok(())
 }
 /// Return a 1-based Luau syntax diagnostic without running the source.
 pub fn syntax_error(name: &str, source: &str) -> Option<(usize, String)> {
+    let source = if super::cpp::is_cpp(source) {
+        match super::cpp::transpile(source) {
+            Ok(lowered) => std::borrow::Cow::Owned(lowered),
+            Err((line, msg)) => return Some((line, format!("{name}:{line}  C++ error: {msg}"))),
+        }
+    } else {
+        std::borrow::Cow::Borrowed(source)
+    };
     let error = Lua::new()
-        .load(source)
+        .load(&*source)
         .set_name(name)
         .into_function()
         .err()?

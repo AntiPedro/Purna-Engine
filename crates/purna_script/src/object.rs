@@ -10,6 +10,22 @@ fn remote_class(lua: &Lua, o: &Object, class: C, method: &str) -> Result<()> {
     }
     Ok(())
 }
+/// Properties stored as dotted full names that scripts see as Instances, with the classes they accept.
+fn ref_targets(class: C, key: &str) -> Option<&'static [C]> {
+    const PARTS: &[C] = &[
+        C::Part,
+        C::MeshPart,
+        C::SpawnLocation,
+        C::Seat,
+        C::VehicleSeat,
+    ];
+    match (class, key) {
+        (C::WeldConstraint | C::Weld, "Part0" | "Part1") => Some(PARTS),
+        (C::Beam | C::Trail, "Attachment0" | "Attachment1") => Some(&[C::Attachment]),
+        (C::Sound, "SoundGroup") => Some(&[C::SoundGroup]),
+        _ => None,
+    }
+}
 impl UserData for Object {
     fn add_methods<M: UserDataMethods<Self>>(m: &mut M) {
         m.add_method("IsA", |lua, o, base: String| {
@@ -388,7 +404,7 @@ impl UserData for Object {
                     drop(d);
                     return hook(lua, "objectSignal")?.call::<L>((format!("{id:?}"), key));
                 }
-                (Some(C::WeldConstraint | C::Weld), "Part0" | "Part1") => {
+                (Some(cls), _) if ref_targets(cls, &key).is_some() => {
                     return Ok(match d.property(id, &key) {
                         Some(Value::Text(path)) => {
                             d.resolve_path(path).map_or(Ok(L::Nil), |t| {
@@ -511,7 +527,15 @@ impl UserData for Object {
                     // the Luau service layer, which sees the same scene through `Object`.
                     if matches!(
                         class,
-                        "Tool" | "Seat" | "VehicleSeat" | "Accessory" | "Humanoid"
+                        "Tool"
+                            | "Seat"
+                            | "VehicleSeat"
+                            | "Accessory"
+                            | "Humanoid"
+                            | "Sound"
+                            | "SoundService"
+                            | "Animator"
+                            | "ParticleEmitter"
                     ) {
                         drop(d);
                         let found: Option<mlua::Table> = hook(lua, "member")?.call((
@@ -562,22 +586,17 @@ impl UserData for Object {
                     };
                     return hook(lua, "setRemoteInvoke")?.call::<()>((format!("{id:?}"), side, v));
                 }
-                (Some(C::WeldConstraint | C::Weld), "Part0" | "Part1") => {
+                (Some(cls), _) if ref_targets(cls, &k).is_some() => {
+                    let allowed = ref_targets(cls, &k).unwrap_or_default();
                     let path = match &v {
                         L::Nil => String::new(),
                         L::UserData(u) => {
                             let target = u.borrow::<Object>()?.0;
-                            if !matches!(
-                                d.class(target),
-                                Some(
-                                    C::Part
-                                        | C::MeshPart
-                                        | C::SpawnLocation
-                                        | C::Seat
-                                        | C::VehicleSeat
-                                )
-                            ) {
-                                return Err(Error::runtime(format!("{k} expects a BasePart")));
+                            if !d.class(target).is_some_and(|t| allowed.contains(&t)) {
+                                return Err(Error::runtime(format!(
+                                    "{k} expects a {}",
+                                    allowed.first().map_or("valid Instance", |c| c.name())
+                                )));
                             }
                             d.path_of(target)
                                 .ok_or_else(|| Error::runtime("removed instance"))?
@@ -658,8 +677,11 @@ impl UserData for Object {
                         Value::Vector3(a)
                     }
                 }
+                // Any text property (SoundId, AnimationId, Texture, ToolTip ...) except script source.
                 L::String(s)
-                    if matches!(k.as_str(), "Text" | "Target" | "CollisionGroup" | "Value")
+                    if (matches!(k.as_str(), "Text" | "Target" | "CollisionGroup" | "Value")
+                        || (k != "Source"
+                            && matches!(d.property(id, &k), Some(Value::Text(_)))))
                         && s.as_bytes().len() <= 4096 =>
                 {
                     Value::Text(s.to_str()?.to_owned())
@@ -674,6 +696,15 @@ impl UserData for Object {
                     return notify_property(lua, id, k);
                 }
                 L::Integer(n) if matches!(d.property(id, &k), Some(Value::Enum(_))) => {
+                    Value::Enum(n as usize)
+                }
+                // C++ and Luau integer literals are doubles: accept whole numbers for enums.
+                L::Number(n)
+                    if n.is_finite()
+                        && n.fract() == 0.
+                        && n >= 0.
+                        && matches!(d.property(id, &k), Some(Value::Enum(_))) =>
+                {
                     Value::Enum(n as usize)
                 }
                 L::Integer(n) => Value::Number(n as f64),
