@@ -28,3 +28,11 @@ Rules: never reorder persisted class IDs, add a Luau assertion per method, and o
 - `Seat` and `VehicleSeat` are base parts (rendered, simulated, weldable; `ClassName::is_base_part`). A player touching an enabled seat sits down after a 1.5 s exit cool-down; a fresh Space press, `Humanoid.Sit = false`, death or `Disabled` stands up. `Seat:Sit(humanoid)`, `Seat.Occupant`, `Humanoid.SeatPart` and `Humanoid.Seated` work. `VehicleSeat.Throttle/Steer` follow W/S and A/D while seated; driving constraints is up to scripts, like Roblox. The seated character is pinned (anchored) to the seat; no sit animation yet.
 - `Tool`: lives in `Player.Backpack` (a Folder filled from `StarterPack` on spawn) or in a character. `Equipped(mouse)`, `Unequipped`, `Activated`, `Deactivated`, `Tool:Activate()`, `Humanoid:EquipTool/UnequipTools`. In Play, keys 1-9 equip, left mouse activates, Backspace drops (`CanBeDropped`), and a tool lying in Workspace is picked up when its Handle is within 5 studs. The Handle follows the right hand (`GripPos` offsets it). `mouse` is a stub (`Hit`, `X`, `Y`, `Button1Down/Up`). No hotbar GUI yet.
 - `Accessory`: `Humanoid:AddAccessory/GetAccessories/RemoveAccessories`, or parent it to a character. The Handle follows Head/UpperTorso/LowerTorso by `AccessoryType`; `AttachmentPos` offsets it.
+
+## Native parts, constraints and movers
+
+`WedgePart`, `CornerWedgePart`, `TrussPart` (a solid block; climbing is not implemented),
+`HingeConstraint`, `BallSocketConstraint`, `PrismaticConstraint`, `SpringConstraint`,
+`RopeConstraint`, `RodConstraint` (set `Attachment0`/`Attachment1`), `LinearVelocity`,
+`AngularVelocity`, `VectorForce`, `Torque`, `AlignPosition`, `AlignOrientation`
+(child of a part or of its Attachment). Behavior is simplified compared with Roblox.

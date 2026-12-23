@@ -701,10 +701,7 @@ fn parts(m: &DataModel, id: InstanceId) -> usize {
     m.children(id)
         .iter()
         .map(|&child| {
-            usize::from(matches!(
-                m.class(child),
-                Some(C::Part | C::MeshPart | C::SpawnLocation | C::Seat | C::VehicleSeat)
-            )) + parts(m, child)
+            usize::from(m.class(child).is_some_and(|c| c.is_base_part())) + parts(m, child)
         })
         .sum()
 }

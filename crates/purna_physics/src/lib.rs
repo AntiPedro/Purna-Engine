@@ -220,10 +220,7 @@ fn parts(d: &DataModel) -> Vec<InstanceId> {
     let mut stack = vec![d.service(C::Workspace)];
     while let Some(i) = stack.pop() {
         stack.extend(d.children(i));
-        if matches!(
-            d.class(i),
-            Some(C::Part | C::MeshPart | C::SpawnLocation | C::Seat | C::VehicleSeat)
-        ) {
+        if d.class(i).is_some_and(|c| c.is_base_part()) {
             ids.push(i)
         }
     }
@@ -463,6 +460,18 @@ impl World {
                     d.class(id),
                     Some(
                         C::Constraint
+                            | C::HingeConstraint
+                            | C::BallSocketConstraint
+                            | C::PrismaticConstraint
+                            | C::SpringConstraint
+                            | C::RopeConstraint
+                            | C::RodConstraint
+                            | C::LinearVelocity
+                            | C::AngularVelocity
+                            | C::VectorForce
+                            | C::Torque
+                            | C::AlignPosition
+                            | C::AlignOrientation
                             | C::Motor6D
                             | C::Attachment
                             | C::Vehicle
@@ -915,6 +924,7 @@ impl World {
                 }
             }
             self.animate_motors();
+            self.apply_movers(d);
             self.wheels();
             self.jump = false;
             if substep == 0 {

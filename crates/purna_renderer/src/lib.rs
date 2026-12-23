@@ -208,10 +208,7 @@ impl World {
                     ]);
                 }
             }
-            if !matches!(
-                model.class(id),
-                Some(C::Part | C::MeshPart | C::SpawnLocation | C::Seat | C::VehicleSeat)
-            ) {
+            if !model.class(id).is_some_and(|c| c.is_base_part()) {
                 continue;
             }
             out.insert(model, id);

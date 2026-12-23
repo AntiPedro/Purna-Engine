@@ -388,7 +388,18 @@ impl UserData for Object {
                     drop(d);
                     return hook(lua, "objectSignal")?.call::<L>((format!("{id:?}"), key));
                 }
-                (Some(C::WeldConstraint | C::Weld), "Part0" | "Part1") => {
+                (Some(C::WeldConstraint | C::Weld), "Part0" | "Part1")
+                | (
+                    Some(
+                        C::HingeConstraint
+                        | C::BallSocketConstraint
+                        | C::PrismaticConstraint
+                        | C::SpringConstraint
+                        | C::RopeConstraint
+                        | C::RodConstraint,
+                    ),
+                    "Attachment0" | "Attachment1",
+                ) => {
                     return Ok(match d.property(id, &key) {
                         Some(Value::Text(path)) => {
                             d.resolve_path(path).map_or(Ok(L::Nil), |t| {
@@ -445,10 +456,7 @@ impl UserData for Object {
                 }
             }
             if matches!(key.as_str(), "Touched" | "TouchEnded")
-                && matches!(
-                    d.class(id),
-                    Some(C::Part | C::MeshPart | C::SpawnLocation | C::Seat | C::VehicleSeat)
-                )
+                && d.class(id).is_some_and(|c| c.is_base_part())
             {
                 return Ok(L::UserData(lua.create_userdata(ContactSignal(
                     id,
@@ -562,27 +570,40 @@ impl UserData for Object {
                     };
                     return hook(lua, "setRemoteInvoke")?.call::<()>((format!("{id:?}"), side, v));
                 }
-                (Some(C::WeldConstraint | C::Weld), "Part0" | "Part1") => {
+                (Some(C::WeldConstraint | C::Weld), "Part0" | "Part1")
+                | (
+                    Some(
+                        C::HingeConstraint
+                        | C::BallSocketConstraint
+                        | C::PrismaticConstraint
+                        | C::SpringConstraint
+                        | C::RopeConstraint
+                        | C::RodConstraint,
+                    ),
+                    "Attachment0" | "Attachment1",
+                ) => {
                     let path = match &v {
                         L::Nil => String::new(),
                         L::UserData(u) => {
                             let target = u.borrow::<Object>()?.0;
-                            if !matches!(
-                                d.class(target),
-                                Some(
-                                    C::Part
-                                        | C::MeshPart
-                                        | C::SpawnLocation
-                                        | C::Seat
-                                        | C::VehicleSeat
-                                )
-                            ) {
-                                return Err(Error::runtime(format!("{k} expects a BasePart")));
+                            let ok = d.class(target).is_some_and(|c| {
+                                if k.starts_with("Attachment") {
+                                    c == C::Attachment
+                                } else {
+                                    c.is_base_part()
+                                }
+                            });
+                            if !ok {
+                                return Err(Error::runtime(format!(
+                                    "{k} got the wrong kind of Instance"
+                                )));
                             }
                             d.path_of(target)
                                 .ok_or_else(|| Error::runtime("removed instance"))?
                         }
-                        _ => return Err(Error::runtime(format!("{k} expects a BasePart or nil"))),
+                        _ => {
+                            return Err(Error::runtime(format!("{k} got the wrong kind of value")))
+                        }
                     };
                     d.set_property(id, &k, Value::Text(path))
                         .map_err(Error::external)?;

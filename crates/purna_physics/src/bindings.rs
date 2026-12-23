@@ -9,6 +9,7 @@ pub(super) struct Bindings {
     weightless: BTreeSet<InstanceId>,
     joints: BTreeMap<InstanceId, (Spec, ImpulseJointHandle)>,
     cars: BTreeMap<InstanceId, ([f32; 3], f32, f32)>,
+    movers: Vec<(InstanceId, InstanceId)>,
 }
 fn number(d: &DataModel, id: InstanceId, key: &str) -> f32 {
     match d.property(id, key) {
@@ -26,7 +27,16 @@ fn joint(d: &DataModel, id: InstanceId) -> Option<Joint> {
     }
     let length = number(d, id, "Length");
     let axis = vector(d, id, "Axis");
-    Some(match d.property(id, "Kind")? {
+    let kind = match d.class(id)? {
+        C::BallSocketConstraint => Value::Enum(1),
+        C::HingeConstraint => Value::Enum(2),
+        C::PrismaticConstraint => Value::Enum(3),
+        C::RopeConstraint => Value::Enum(4),
+        C::SpringConstraint => Value::Enum(5),
+        C::RodConstraint => Value::Enum(6),
+        _ => d.property(id, "Kind")?.clone(),
+    };
+    Some(match kind {
         Value::Enum(0) => Joint::Weld,
         Value::Enum(1) => Joint::BallSocket,
         Value::Enum(2) => Joint::Hinge(axis),
@@ -49,12 +59,9 @@ fn euler(d: &DataModel, id: InstanceId) -> Rotation {
 }
 fn weld_parts(d: &DataModel, id: InstanceId) -> Option<(InstanceId, InstanceId)> {
     let part = |key| match d.property(id, key) {
-        Some(Value::Text(path)) => d.resolve_path(path).filter(|&p| {
-            matches!(
-                d.class(p),
-                Some(C::Part | C::MeshPart | C::SpawnLocation | C::Seat | C::VehicleSeat)
-            )
-        }),
+        Some(Value::Text(path)) => d
+            .resolve_path(path)
+            .filter(|&p| d.class(p).is_some_and(|c| c.is_base_part())),
         _ => None,
     };
     Some((part("Part0")?, part("Part1")?)).filter(|(a, b)| a != b)
@@ -93,6 +100,48 @@ fn welds(d: &DataModel) -> Vec<InstanceId> {
     }
     found.sort();
     found
+}
+fn is_joint(c: C) -> bool {
+    matches!(
+        c,
+        C::HingeConstraint
+            | C::BallSocketConstraint
+            | C::PrismaticConstraint
+            | C::SpringConstraint
+            | C::RopeConstraint
+            | C::RodConstraint
+    )
+}
+fn is_mover(c: C) -> bool {
+    matches!(
+        c,
+        C::LinearVelocity
+            | C::AngularVelocity
+            | C::VectorForce
+            | C::Torque
+            | C::AlignPosition
+            | C::AlignOrientation
+    )
+}
+/// Joints and movers anywhere in Workspace, in a stable order.
+fn declared(d: &DataModel) -> Vec<InstanceId> {
+    let mut found = vec![];
+    let mut stack = vec![d.service(C::Workspace)];
+    while let Some(i) = stack.pop() {
+        stack.extend(d.children(i));
+        if d.class(i).is_some_and(|c| is_joint(c) || is_mover(c)) {
+            found.push(i);
+        }
+    }
+    found.sort();
+    found
+}
+/// The attachment named by a dotted path, such as `Workspace.Door.Hinge`.
+fn attachment(d: &DataModel, id: InstanceId, key: &str) -> Option<Attachment> {
+    let Some(Value::Text(path)) = d.property(id, key) else {
+        return None;
+    };
+    Attachment::from_model(d, d.resolve_path(path)?)
 }
 /// A rebuilt weld keeps its joint while the same two parts stay welded, even if they drifted.
 fn same(a: &Spec, b: &Spec) -> bool {
@@ -185,6 +234,44 @@ impl World {
         self.bindings.weightless = next;
     }
 
+    /// Applied before every fixed step, so properties changed by scripts take effect at once.
+    pub(super) fn apply_movers(&mut self, d: &DataModel) {
+        for &(id, part) in &self.bindings.movers {
+            let Some(link) = self.links.get(&part) else {
+                continue;
+            };
+            let Some(body) = self.sim.bodies.get_mut(link.body) else {
+                continue;
+            };
+            if !body.is_dynamic() {
+                continue;
+            }
+            let v = |k| {
+                Vector::from_array(vector(d, id, k).map(|n| if n.is_finite() { n } else { 0. }))
+            };
+            let response = number(d, id, "Responsiveness").clamp(0., 100.);
+            match d.class(id) {
+                Some(C::LinearVelocity) => body.set_linvel(v("Vector"), true),
+                Some(C::AngularVelocity) => body.set_angvel(v("Vector"), true),
+                Some(C::VectorForce) => body.apply_impulse(v("Vector") * STEP, true),
+                Some(C::Torque) => body.apply_torque_impulse(v("Vector") * STEP, true),
+                Some(C::AlignPosition) => {
+                    let max = number(d, id, "MaxVelocity").max(0.);
+                    let wanted = (v("Position") - body.translation()) * response;
+                    body.set_linvel(wanted.clamp_length_max(max), true);
+                }
+                Some(C::AlignOrientation) => {
+                    let mut error = euler(d, id) * body.rotation().inverse();
+                    if error.w < 0. {
+                        error = -error;
+                    }
+                    body.set_angvel(error.to_scaled_axis() * response, true);
+                }
+                _ => (),
+            }
+        }
+    }
+
     fn bind(&mut self, old: &mut Bindings, id: InstanceId, spec: Spec) {
         if let Some((previous, handle)) = old.joints.remove(&id) {
             if same(&previous, &spec) {
@@ -247,6 +334,29 @@ impl World {
             };
             let Some(kind) = joint(d, id) else { continue };
             self.bind(&mut old, id, (a, b, kind));
+        }
+        for id in declared(d) {
+            if !enabled(id) {
+                continue;
+            }
+            let Some(class) = d.class(id) else { continue };
+            if is_joint(class) {
+                let ends = attachment(d, id, "Attachment0").zip(attachment(d, id, "Attachment1"));
+                if let (Some((a, b)), Some(kind)) = (ends, joint(d, id)) {
+                    if self.links.contains_key(&a.part) && self.links.contains_key(&b.part) {
+                        self.bind(&mut old, id, (a, b, kind));
+                    }
+                }
+            } else {
+                // A mover drives its parent part, or the part that owns its parent Attachment.
+                let mut part = d.parent(id);
+                if part.and_then(|p| d.class(p)) == Some(C::Attachment) {
+                    part = part.and_then(|p| d.parent(p));
+                }
+                if let Some(part) = part.filter(|p| self.links.contains_key(p)) {
+                    self.bindings.movers.push((id, part));
+                }
+            }
         }
         for id in welds(d) {
             if let Some(spec) = weld(d, id) {

@@ -270,7 +270,17 @@ impl DataModel {
         parent: InstanceId,
     ) -> Result<InstanceId, CoreError> {
         self.validate_parent(class, parent)?;
-        Ok(self.alloc(class, class.name(), Some(parent)))
+        let id = self.alloc(class, class.name(), Some(parent));
+        // Shape indices follow `SHAPES` in classes.rs.
+        let shape = match class {
+            ClassName::WedgePart => Some(3),
+            ClassName::CornerWedgePart => Some(4),
+            _ => None,
+        };
+        if let Some(shape) = shape {
+            self.set_property(id, "Shape", Value::Enum(shape))?;
+        }
+        Ok(id)
     }
 
     fn validate_parent(&self, child: ClassName, id: InstanceId) -> Result<(), CoreError> {
@@ -734,10 +744,7 @@ impl DataModel {
         self.locked(id) || self.children(id).iter().any(|&i| self.protected_tree(i))
     }
     pub fn place_new(&mut self, id: InstanceId) {
-        if !matches!(
-            self.class(id),
-            Some(ClassName::Part | ClassName::MeshPart | ClassName::Seat | ClassName::VehicleSeat)
-        ) {
+        if !self.class(id).is_some_and(|c| c.is_base_part()) {
             return;
         }
         let Some(Value::Vector3(size)) = self.property(id, "Size").cloned() else {

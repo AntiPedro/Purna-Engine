@@ -329,3 +329,80 @@ fn fixed_rate_and_overload_budget() {
         assert_eq!(w.completed_steps, 248);
     }
 }
+
+fn anchored_attachment(d: &mut DataModel, pos: [f32; 3], name: &str) -> (InstanceId, InstanceId) {
+    let part = block(d, pos);
+    d.set_name(part, name).unwrap();
+    let a = d.create(C::Attachment, part).unwrap();
+    (part, a)
+}
+
+#[test]
+fn constraint_classes_hold_a_hanging_part() {
+    for class in [
+        C::HingeConstraint,
+        C::BallSocketConstraint,
+        C::PrismaticConstraint,
+        C::SpringConstraint,
+        C::RopeConstraint,
+        C::RodConstraint,
+    ] {
+        let mut d = DataModel::new();
+        let (top, _) = anchored_attachment(&mut d, [12., 30., 0.], "Top");
+        let (low, _) = anchored_attachment(&mut d, [12., 26., 0.], "Low");
+        d.set_property(top, "Anchored", Value::Bool(true)).unwrap();
+        let j = d.create(class, top).unwrap();
+        for (k, v) in [
+            ("Attachment0", "Workspace.Top.Attachment"),
+            ("Attachment1", "Workspace.Low.Attachment"),
+        ] {
+            d.set_property(j, k, Value::Text(v.into())).unwrap();
+        }
+        let mut w = World::default();
+        run(&mut w, &mut d, 240);
+        // A free part would be resting on the floor by now.
+        let y = vector(&d, low, "Position")[1];
+        assert!(y > 15., "{class:?} {y}");
+    }
+}
+
+#[test]
+fn mover_classes_move_their_part() {
+    for (class, key, value) in [
+        (C::LinearVelocity, "Vector", [5., 0., 0.]),
+        (C::VectorForce, "Vector", [4000., 0., 0.]),
+        (C::AlignPosition, "Position", [20., 20., 0.]),
+        (C::AngularVelocity, "Vector", [0., 3., 0.]),
+        (C::Torque, "Vector", [0., 500., 0.]),
+        (C::AlignOrientation, "Rotation", [0., 90., 0.]),
+    ] {
+        let mut d = DataModel::new();
+        let part = block(&mut d, [12., 20., 0.]);
+        let m = d.create(class, part).unwrap();
+        d.set_property(m, key, Value::Vector3(value)).unwrap();
+        let mut w = World::default();
+        run(&mut w, &mut d, 60);
+        let p = vector(&d, part, "Position");
+        let r = vector(&d, part, "Rotation");
+        match class {
+            C::LinearVelocity | C::VectorForce | C::AlignPosition => {
+                assert!(p[0] > 13., "{class:?} {p:?}")
+            }
+            _ => assert!(r[1].abs() > 10., "{class:?} {r:?}"),
+        }
+    }
+}
+
+#[test]
+fn wedge_and_truss_classes_are_solid() {
+    for class in [C::WedgePart, C::CornerWedgePart, C::TrussPart] {
+        let mut d = DataModel::new();
+        let id = d.create(class, d.service(C::Workspace)).unwrap();
+        d.set_property(id, "Position", Value::Vector3([12., 8., 0.]))
+            .unwrap();
+        let mut w = World::default();
+        run(&mut w, &mut d, 240);
+        let y = vector(&d, id, "Position")[1];
+        assert!(y > 0. && y < 7., "{class:?} {y}");
+    }
+}
