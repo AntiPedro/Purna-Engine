@@ -8,3 +8,7 @@ purna_core = {path="../purna_core"}
 mlua = {version="0.11", features=["luau","vendored","send"]}
 purna_physics = {path="../purna_physics"}
 glam = "=0.33.12"
+wasmi = "2.0.6"
+
+[dev-dependencies]
+wat = "1.264.0"

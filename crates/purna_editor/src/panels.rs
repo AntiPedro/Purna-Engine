@@ -127,6 +127,26 @@ impl Editor {
         }
         self.panes.error(format!("Missing {name}"))
     }
+    /// Inserts a Script whose Source is the C++ starter template.
+    pub(super) fn add_cpp_script(&mut self, parent: InstanceId) -> Result<()> {
+        self.add(parent, C::Script)?;
+        let id = self.selection.ok_or("Script missing")?;
+        let mut name = "CppScript".to_owned();
+        let mut n = 2;
+        while self
+            .model
+            .children(parent)
+            .iter()
+            .any(|&c| c != id && self.model.name(c) == Some(&name))
+        {
+            name = format!("CppScript{n}");
+            n += 1;
+        }
+        self.model.set_name(id, &name)?;
+        self.model
+            .set_property(id, "Source", Value::Text(purna_script::CPP_TEMPLATE.into()))?;
+        Ok(())
+    }
     pub(super) fn insert_at(&mut self, parent: InstanceId, pos: egui::Pos2) {
         self.selection = Some(parent);
         self.panes.search.clear();
@@ -141,6 +161,7 @@ impl Editor {
             return;
         };
         let mut selected = None;
+        let mut cpp = false;
         let area = egui::Area::new("Insert Object".into())
             .order(egui::Order::Foreground)
             .fixed_pos(pos)
@@ -209,8 +230,29 @@ impl Editor {
                                 }
                             }
                         }
+                        let q = self.panes.search.to_lowercase();
+                        if class.accepts_child(C::Script)
+                            && ["script", "c++", "cpp", "wasm"]
+                                .iter()
+                                .any(|k| k.contains(&q))
+                        {
+                            kit::caption(ui, tr("Scripts"));
+                            if ui
+                                .add_sized(
+                                    [ui.available_width(), 21.],
+                                    egui::Button::image_and_text(
+                                        icon(ui, "Script", 15.),
+                                        RichText::new("Script (C++)"),
+                                    )
+                                    .frame(false),
+                                )
+                                .on_hover_text("C++ compiled to WebAssembly (needs wasi-sdk)")
+                                .clicked()
+                            {
+                                cpp = true
+                            }
+                        }
                         if !self.panes.search.is_empty() {
-                            let q = self.panes.search.to_lowercase();
                             let api = &*purna_core::schema::API;
                             let mut stubs: Vec<_> = api
                                 .classes
@@ -237,8 +279,12 @@ impl Editor {
                     });
                 });
             });
-        if let Some(c) = selected {
-            match self.add(parent, c) {
+        if selected.is_some() || cpp {
+            let added = match selected {
+                Some(c) => self.add(parent, c),
+                None => self.add_cpp_script(parent),
+            };
+            match added {
                 Ok(()) => {
                     self.query.clear();
                     self.panes.open.insert(parent);

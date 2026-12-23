@@ -515,6 +515,31 @@ mod tests {
         Ok(())
     }
     #[test]
+    fn cpp_script_is_inserted_saved_and_played() -> Result<()> {
+        let mut editor = Editor::default();
+        let parent = editor.model.service(C::ServerScriptService);
+        editor.add_cpp_script(parent)?;
+        editor.add_cpp_script(parent)?;
+        let id = editor.selection.ok_or("script missing")?;
+        assert_eq!(editor.model.name(id), Some("CppScript2"));
+        let source = Value::Text(purna_script::CPP_TEMPLATE.into());
+        assert_eq!(editor.model.property(id, "Source"), Some(&source));
+        let restored = DataModel::from_purna(&editor.model.to_purna()?)?;
+        let again = restored.child(parent, "CppScript2").ok_or("not saved")?;
+        assert_eq!(restored.property(again, "Source"), Some(&source));
+        assert!(purna_script::is_cpp(purna_script::CPP_TEMPLATE));
+        assert!(purna_script::syntax_error("CppScript", purna_script::CPP_TEMPLATE).is_none());
+        // Compiling and running needs wasi-sdk; the purna_script tests cover that path.
+        if purna_script::find_wasi_sdk().is_some() {
+            let mut model = restored;
+            let play = purna_runtime::Play::start(&mut model, purna_runtime::Mode::Run)?;
+            assert!(!play.has_errors());
+            let part = model.child(model.service(C::Workspace), "CppPart");
+            assert!(part.is_some(), "C++ Start() should have created CppPart");
+        }
+        Ok(())
+    }
+    #[test]
     fn nested_folders_survive_project_roundtrip() -> Result<()> {
         let mut editor = Editor::default();
         editor.insert(C::Model)?;

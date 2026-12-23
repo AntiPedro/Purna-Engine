@@ -1,10 +1,15 @@
 // Adapted from yuxbie/engine (Sentez Engine), owner's permission
 //! Session-local Luau VM. Scene ownership is lent to the VM only during calls.
 mod cframe;
+mod cpp;
 mod error_text;
 mod number_format;
 mod remote;
 mod services;
+pub use cpp::{
+    compile as compile_cpp, find_sdk as find_wasi_sdk, is_cpp, HEADER as CPP_HEADER,
+    TEMPLATE as CPP_TEMPLATE,
+};
 use mlua::{
     Error, Function, Lua, MetaMethod, MultiValue, Result, UserData, UserDataMethods, Value as L,
     Vector,
@@ -169,6 +174,7 @@ pub struct Runtime {
     advance: Function,
     lua: Lua,
     updates: Vec<(String, Function)>,
+    cpp: Vec<cpp::Script>,
     hovered: Vec<InstanceId>,
 }
 impl Runtime {
@@ -359,6 +365,7 @@ impl Runtime {
             advance,
             started: 0,
             updates: vec![],
+            cpp: vec![],
             hovered: vec![],
         })
     }
@@ -387,6 +394,12 @@ impl Runtime {
             .and_then(|i| d.name(i))
             .unwrap_or("CommandBar")
             .to_owned();
+        if cpp::is_cpp(source) {
+            return match cpp::compile(&name, source) {
+                Ok(wasm) => self.run_wasm(d, id, &name, &wasm),
+                Err(e) => vec![Message::Error(format!("{name}: {e}"))],
+            };
+        }
         let root = d.root();
         let ws = d.service(C::Workspace);
         self.enter(d);
@@ -413,6 +426,44 @@ impl Runtime {
             _ => {}
         }
         logs
+    }
+    /// Runs a script that is already compiled to WebAssembly (what C++ scripts become).
+    pub fn run_wasm(
+        &mut self,
+        d: &mut DataModel,
+        id: Option<InstanceId>,
+        name: &str,
+        wasm: &[u8],
+    ) -> Vec<Message> {
+        let (root, ws) = (d.root(), d.service(C::Workspace));
+        self.enter(d);
+        let mut errors = vec![];
+        let loaded = cpp::Script::load(&self.lua, name, id, root, ws, wasm).and_then(|mut s| {
+            let r = s.start().and_then(|_| s.pump());
+            r.map(|_| s)
+        });
+        match loaded {
+            Ok(s) => {
+                self.cpp.push(s);
+                if id.is_some() {
+                    self.started += 1;
+                }
+            }
+            Err(e) => errors.push(Message::Error(format!("{name}: {e}"))),
+        }
+        let mut logs = self.leave(d);
+        logs.extend(errors);
+        logs
+    }
+    /// Delivers queued signal callbacks to C++ modules; a failing module is dropped.
+    fn pump_cpp(&mut self, errors: &mut Vec<Message>) {
+        self.cpp.retain_mut(|s| match s.pump() {
+            Ok(()) => true,
+            Err(e) => {
+                errors.push(Message::Error(format!("{}: {e}", s.name)));
+                false
+            }
+        });
     }
     /// Marks this VM as one half of a Play session: remote events and prompt signals are queued
     /// for [`Runtime::take_outbox`] instead of looping back into this VM.
@@ -672,6 +723,7 @@ impl Runtime {
                 }
             }
         }
+        self.pump_cpp(&mut errors);
         let mut logs = self.leave(d);
         logs.extend(errors);
         logs
@@ -689,10 +741,13 @@ impl Runtime {
         }
         self.enter(d);
         let result = self.advance.call::<()>((dt, true));
-        let mut logs = self.leave(d);
+        let mut errors = vec![];
         if let Err(e) = result {
-            logs.push(Message::Error(error_text::roblox_message(&e)));
+            errors.push(Message::Error(error_text::roblox_message(&e)));
         }
+        self.pump_cpp(&mut errors);
+        let mut logs = self.leave(d);
+        logs.extend(errors);
         logs
     }
     pub fn pre_simulation(&mut self, d: &mut DataModel, dt: f32) -> Vec<Message> {
@@ -714,6 +769,14 @@ impl Runtime {
                 false
             }
         });
+        self.cpp.retain_mut(|s| match s.update(dt) {
+            Ok(()) => true,
+            Err(e) => {
+                errors.push(Message::Error(format!("{}: {e}", s.name)));
+                false
+            }
+        });
+        self.pump_cpp(&mut errors);
         let mut logs = self.leave(d);
         logs.extend(errors);
         logs
@@ -721,5 +784,7 @@ impl Runtime {
 }
 mod diagnostics;
 pub use diagnostics::{syntax_error, validate};
+#[cfg(test)]
+mod cpp_tests;
 #[cfg(test)]
 mod tests;
