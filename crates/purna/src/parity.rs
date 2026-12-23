@@ -3,7 +3,10 @@ use purna_core::schema::API;
 
 const OBJECT: &str = include_str!("../../purna_script/src/object.rs");
 const SERVICES: &str = include_str!("../../purna_script/src/services.rs");
-const TESTS: &str = include_str!("../../purna_script/src/tests.rs");
+const TESTS: &str = concat!(
+    include_str!("../../purna_script/src/tests.rs"),
+    include_str!("../../purna_script/src/class_tests.rs")
+);
 
 fn inventory() -> (usize, Vec<(String, bool)>) {
     let mut total = 0;
@@ -41,6 +44,11 @@ fn inventory() -> (usize, Vec<(String, bool)>) {
                 ("Tool" | "Seat" | "VehicleSeat" | "Accessory" | "Humanoid", _) => {
                     SERVICES.contains(&format!("{name}=function(id"))
                 }
+                ("Sound" | "SoundService" | "Animator" | "ParticleEmitter", _) => {
+                    SERVICES.contains(&format!("{name}=function(id"))
+                }
+                ("HttpService", _) => SERVICES.contains(&format!("function http:{name}(")),
+                ("AnimationTrack", _) => SERVICES.contains(&format!("function tr:{name}(")),
                 ("Debris", _) => SERVICES.contains(&format!("function debris:{name}(")),
                 ("RunService", _) => SERVICES.contains(&format!("function run:{name}(")),
                 ("CollectionService", _) => {
@@ -90,6 +98,21 @@ fn distinguishes_class_owners() {
         "Tool.Activate",
         "Humanoid.EquipTool",
         "Humanoid.AddAccessory",
+        "Humanoid.LoadAnimation",
+        "Sound.Play",
+        "Sound.Pause",
+        "Sound.Resume",
+        "Sound.Stop",
+        "SoundService.PlayLocalSound",
+        "Animator.LoadAnimation",
+        "Animator.GetPlayingAnimationTracks",
+        "AnimationTrack.Play",
+        "AnimationTrack.Stop",
+        "AnimationTrack.AdjustSpeed",
+        "ParticleEmitter.Emit",
+        "HttpService.JSONEncode",
+        "HttpService.JSONDecode",
+        "HttpService.GenerateGUID",
     ] {
         assert!(
             methods.contains(&(method.into(), true)),

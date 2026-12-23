@@ -19,6 +19,8 @@ Windows x86_64 is the intended target (DX12 first, Vulkan fallback).
 > **The editor has not been verified on a physical GPU or on Windows by the original author**, so treat
 > Windows behavior as untested.
 
+> **Game scripts are written in C++** (a C++17 subset, see [docs/CPP.md](docs/CPP.md)); Luau scripts still run.
+
 ## What is in the repository
 
 | Area | State |

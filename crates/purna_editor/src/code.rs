@@ -5,12 +5,16 @@ fn highlight(ui: &Ui, buf: &str, _: f32) -> std::sync::Arc<egui::Galley> {
     let mut job = egui::text::LayoutJob::default();
     let mut rest = buf;
     let light = !ui.visuals().dark_mode;
+    let cpp = purna_script::is_cpp(buf);
     while let Some(c) = rest.chars().next() {
         let mut len = c.len_utf8();
         let mut color = ui.visuals().text_color();
-        if rest.starts_with("--") {
+        if (!cpp && rest.starts_with("--")) || (cpp && rest.starts_with("//")) {
             len = rest.find('\n').unwrap_or(rest.len());
             color = Color32::from_rgb(105, 158, 125)
+        } else if cpp && c == '#' {
+            len = rest.find('\n').unwrap_or(rest.len());
+            color = Color32::from_rgb(222, 134, 193)
         } else if matches!(c, '\'' | '"' | '`') {
             let mut escaped = false;
             for ch in rest[len..].chars() {
@@ -30,6 +34,20 @@ fn highlight(ui: &Ui, buf: &str, _: f32) -> std::sync::Arc<egui::Galley> {
                 .find(|x: char| !x.is_alphanumeric() && x != '_')
                 .unwrap_or(rest.len());
             color = match &rest[..len] {
+                "int" | "float" | "double" | "bool" | "char" | "void" | "auto" | "const"
+                | "static" | "struct" | "class" | "enum" | "namespace" | "using" | "public"
+                | "private" | "protected" | "virtual" | "override" | "new" | "delete" | "this"
+                | "switch" | "case" | "default" | "try" | "catch" | "throw" | "nullptr"
+                | "true" | "false" | "return" | "if" | "else" | "for" | "while" | "do"
+                | "break" | "continue" | "std" | "string" | "vector" | "map" | "cout" | "endl"
+                    if cpp =>
+                {
+                    if light {
+                        Color32::from_rgb(120, 50, 180)
+                    } else {
+                        Color32::from_rgb(205, 152, 255)
+                    }
+                }
                 "local" | "function" | "end" | "return" | "if" | "then" | "else" | "elseif"
                 | "do" | "repeat" | "until" | "while" | "for" | "in" | "nil" | "true" | "false"
                 | "and" | "or" | "not" | "break" | "continue" | "type" => {

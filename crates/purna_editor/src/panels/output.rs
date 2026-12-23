@@ -92,7 +92,9 @@ impl Editor {
                         .desired_width((ui.available_width() - 80.).max(10.))
                         .margin(egui::Margin::symmetric(10, 6))
                         .font(theme::mono(12.5))
-                        .hint_text("Luau Command Bar • Enter to execute"),
+                        .hint_text(
+                            "Command Bar: Luau, or C++ (start with // C++) • Enter to execute",
+                        ),
                 );
                 if (kit::button(ui, "Run", Some("play"), kit::Kind::Primary).clicked()
                     || r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)))

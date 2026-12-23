@@ -7,8 +7,9 @@
 | 0 | Part, MeshPart, Model, Folder, Humanoid, lights, scripts, GUI basics, Camera, services | existing |
 | 1 | IntValue, NumberValue, StringValue, BoolValue, Color3Value, Vector3Value, ObjectValue, CFrameValue, BindableEvent, BindableFunction, Debris | done |
 | 2 | WeldConstraint, Weld (physics joints); ClickDetector, ProximityPrompt (Play picking and the E key) | done (`partial`) |
-| 3 | Sound, SoundGroup (needs an audio backend); Decal, Texture, SurfaceAppearance (needs renderer slots) | planned |
-| 4 | Animator, Animation, AnimationTrack; ParticleEmitter, Beam, Trail, Fire, Smoke, Sparkles | planned |
+| 3 | Sound, SoundGroup, Decal, Texture | done (`partial`: no audio device, no decal rendering); SurfaceAppearance planned |
+| 4 | Animator, Animation, AnimationTrack; ParticleEmitter, Beam, Trail, Fire, Smoke, Sparkles | done (`partial`: no bone poses, no particle drawing) |
+| 7 | Configuration, HttpService | done (`partial`: HttpService is JSON/GUID/URL only, no network) |
 | 5 | TextBox, ImageButton, ScrollingFrame, UI layout/modifier objects, BillboardGui, SurfaceGui | planned |
 | 6a | RemoteEvent, RemoteFunction (cross-VM during Play) | done (`partial`) |
 | 6b | Tool, Accessory, Seat, VehicleSeat | done (`partial`) |
@@ -28,3 +29,13 @@ Rules: never reorder persisted class IDs, add a Luau assertion per method, and o
 - `Seat` and `VehicleSeat` are base parts (rendered, simulated, weldable; `ClassName::is_base_part`). A player touching an enabled seat sits down after a 1.5 s exit cool-down; a fresh Space press, `Humanoid.Sit = false`, death or `Disabled` stands up. `Seat:Sit(humanoid)`, `Seat.Occupant`, `Humanoid.SeatPart` and `Humanoid.Seated` work. `VehicleSeat.Throttle/Steer` follow W/S and A/D while seated; driving constraints is up to scripts, like Roblox. The seated character is pinned (anchored) to the seat; no sit animation yet.
 - `Tool`: lives in `Player.Backpack` (a Folder filled from `StarterPack` on spawn) or in a character. `Equipped(mouse)`, `Unequipped`, `Activated`, `Deactivated`, `Tool:Activate()`, `Humanoid:EquipTool/UnequipTools`. In Play, keys 1-9 equip, left mouse activates, Backspace drops (`CanBeDropped`), and a tool lying in Workspace is picked up when its Handle is within 5 studs. The Handle follows the right hand (`GripPos` offsets it). `mouse` is a stub (`Hit`, `X`, `Y`, `Button1Down/Up`). No hotbar GUI yet.
 - `Accessory`: `Humanoid:AddAccessory/GetAccessories/RemoveAccessories`, or parent it to a character. The Handle follows Head/UpperTorso/LowerTorso by `AccessoryType`; `AttachmentPos` offsets it.
+
+## Batch 3, 4 and 7 notes (C++ scripting milestone)
+
+All behaviour is in `services.rs` (Luau layer) and covered by `class_tests.rs`; scripts can be Luau or C++.
+
+- `Sound`: `Play/Pause/Resume/Stop`, `IsPlaying/IsPaused/IsLoaded`, `Playing`, `TimePosition`, `PlaybackSpeed`, `Looped` and the signals `Played, Paused, Resumed, Stopped, Ended, DidLoop`, plus `SoundService:PlayLocalSound`. Setting `Playing` or `TimePosition` from a script works. **No audio is produced** (no audio device or decoder); `TimeLength` is a writable property because the asset cannot be read. `SoundGroup` holds `Volume` and is referenced through `Sound.SoundGroup`.
+- `Animation`/`Animator`/`AnimationTrack`: `Animator:LoadAnimation`, `Humanoid:LoadAnimation` (creates the Animator), `GetPlayingAnimationTracks`, `StepAnimations`, `AnimationPlayed`; tracks have `Play/Stop/AdjustSpeed/AdjustWeight`, `IsPlaying`, `TimePosition`, `Speed`, `WeightCurrent/Target` with fades, `Priority`, `Looped`, `Stopped/Ended/DidLoop`. `Animation.Length` and `Animation.Looped` are Purna properties that stand in for the animation asset; **no bones are posed yet**. `Enum.AnimationPriority`, `Enum.NormalId`, `Enum.RollOffMode` were added.
+- `ParticleEmitter`: `Emit`, `Clear`, `Enabled`, `Rate`, `Lifetime` (seconds), and `GetParticleCount()` (Purna extension) run a logical particle pool; nothing is drawn. `Fire`, `Smoke`, `Sparkles`, `Beam`, `Trail`, `Decal`, `Texture` are data classes with the Roblox property names (saved, editable, scriptable); `Beam`/`Trail` `Attachment0/1` are Instances stored by full name (siblings need different names). Rendering them is not implemented.
+- `Configuration` is a container for value objects, folders and scripts. `HttpService` (`GetService("HttpService")`): `JSONEncode` (sorted keys, `[]` for empty tables), `JSONDecode`, `GenerateGUID`, `UrlEncode`; `GetAsync/PostAsync/RequestAsync` raise an error because Purna has no network backend.
+- Text properties of any class can now be set from scripts (`SoundId`, `Texture`, `AnimationId` ...), except script `Source`. Whole numbers are accepted for enum properties.

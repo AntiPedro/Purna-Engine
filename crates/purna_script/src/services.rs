@@ -660,6 +660,318 @@ local function gameStep(dt)
  seatStep()
  follow()
 end
+-- Sound, SoundGroup, Animator, AnimationTrack, ParticleEmitter, HttpService ---------------
+-- All state lives in this VM and advances on simulation time (`dt`). Purna has no audio device or
+-- animation decoder yet, so a Sound/Track runs its clock (TimeLength / Animation.Length) without
+-- producing audio or bone poses.
+local SND,TRK,PRT={}, {}, {}
+local effectsClock=0
+local function fireObj(id,key,...) objectSignal(id,key)[2](...) end
+local function isAlive(obj) return (pcall(function() return obj.ClassName end)) end
+local function soundState(id,obj)
+ local st=SND[id]
+ if not st then st={obj=obj,playing=false,paused=false,pos=0,written=0,loops=0} SND[id]=st end
+ return st
+end
+local function soundPlay(id,obj)
+ local st=soundState(id,obj)
+ if st.playing and not st.paused then return end
+ local resumed=st.paused
+ if not st.playing then st.pos=obj.TimePosition st.written=st.pos end
+ st.playing,st.paused=true,false
+ obj.Playing=true
+ fireObj(id,resumed and 'Resumed' or 'Played',obj.SoundId)
+end
+local function soundPause(id,obj)
+ local st=soundState(id,obj)
+ if not st.playing or st.paused then return end
+ st.paused=true
+ obj.Playing=false
+ fireObj(id,'Paused',obj.SoundId)
+end
+local function soundStop(id,obj)
+ local st=soundState(id,obj)
+ local was=st.playing
+ st.playing,st.paused,st.pos,st.written,st.loops=false,false,0,0,0
+ obj.Playing=false
+ obj.TimePosition=0
+ if was then fireObj(id,'Stopped',obj.SoundId) end
+end
+local function soundTick(id,st,dt)
+ local obj=st.obj
+ local active=st.playing and not st.paused
+ local want=obj.Playing
+ if want and not active then soundPlay(id,obj) active=true
+ elseif not want and active then soundPause(id,obj) active=false end
+ if not active then return end
+ local seek=obj.TimePosition
+ if math.abs(seek-st.written)>1e-4 then st.pos=seek end
+ st.pos+=dt*obj.PlaybackSpeed
+ local len=obj.TimeLength
+ if len>0 and st.pos>=len then
+  if obj.Looped then
+   st.pos=st.pos%len
+   st.loops+=1
+   fireObj(id,'DidLoop',obj.SoundId,st.loops)
+  else
+   local sid=obj.SoundId
+   st.playing,st.paused,st.pos,st.written,st.loops=false,false,0,0,0
+   obj.Playing=false
+   obj.TimePosition=0
+   fireObj(id,'Ended',sid)
+   return
+  end
+ end
+ st.written=st.pos
+ obj.TimePosition=st.pos
+end
+-- Animation tracks -----------------------------------------------------------------------
+local function trackStep(tr,dt)
+ local s=tr.__s
+ if not tr.IsPlaying then return end
+ local step=dt*tr.Speed
+ tr.TimePosition+=step
+ if s.weight<s.target then s.weight=math.min(s.target,s.weight+(s.fade>0 and dt/s.fade or 1))
+ elseif s.weight>s.target then s.weight=math.max(s.target,s.weight-(s.fade>0 and dt/s.fade or 1)) end
+ tr.WeightCurrent=s.weight
+ if tr.Length>0 and tr.TimePosition>=tr.Length and not s.stopping then
+  if tr.Looped then
+   tr.TimePosition=tr.TimePosition%tr.Length
+   s.fireLoop()
+  else
+   tr.TimePosition=tr.Length
+   tr:Stop(0)
+  end
+ end
+ if s.stopping and s.weight<=0 then
+  tr.IsPlaying=false
+  s.stopping=false
+  s.fireEnded()
+ end
+end
+local function newTrack(animatorId,anim)
+ local stopped,fireStopped=signal()
+ local ended,fireEnded=signal()
+ local loop,fireLoop=signal()
+ local keyframe=signal()
+ local tr={Animation=anim,Length=anim.Length,Looped=anim.Looped,Priority=0,Speed=1,TimePosition=0,
+  WeightCurrent=0,WeightTarget=1,IsPlaying=false,Stopped=stopped,Ended=ended,DidLoop=loop,
+  KeyframeReached=keyframe,Name='AnimationTrack',ClassName='AnimationTrack'}
+ local s={weight=0,target=1,fade=0.1,stopping=false,fireEnded=fireEnded,fireLoop=function() fireLoop() end}
+ tr.__s=s
+ function tr:Play(fade,weight,speed)
+  fade=fade or 0.1
+  s.fade,s.target,s.stopping=fade,weight or 1,false
+  self.WeightTarget=s.target
+  if speed then self.Speed=speed end
+  if fade<=0 then s.weight=s.target self.WeightCurrent=s.weight end
+  if not self.IsPlaying then
+   self.IsPlaying=true
+   self.TimePosition=0
+   if animatorId then fireObj(animatorId,'AnimationPlayed',self) end
+  end
+ end
+ function tr:Stop(fade)
+  if not self.IsPlaying or s.stopping then return end
+  s.fade,s.target,s.stopping=fade or 0.1,0,true
+  self.WeightTarget=0
+  fireStopped()
+  if s.fade<=0 then s.weight=0 self.WeightCurrent=0 self.IsPlaying=false s.stopping=false fireEnded() end
+ end
+ function tr:AdjustSpeed(speed) self.Speed=speed end
+ function tr:AdjustWeight(weight,fade)
+  s.target,s.fade=weight,fade or 0.1
+  self.WeightTarget=weight
+  if s.fade<=0 then s.weight=weight self.WeightCurrent=weight end
+ end
+ function tr:Destroy() self:Stop(0) TRK[self]=nil end
+ TRK[tr]=animatorId or true
+ return tr
+end
+local function animatorOf(humanoid)
+ for _,child in ipairs(humanoid:GetChildren()) do
+  if child.ClassName=='Animator' then return child end
+ end
+ return Instance.new('Animator',humanoid)
+end
+-- ParticleEmitter: a logical particle pool (count and lifetimes), ready for a renderer ----
+local function emitterState(id,obj)
+ local st=PRT[id]
+ if not st then st={obj=obj,born={},acc=0} PRT[id]=st end
+ return st
+end
+local function emitterSpawn(st,n)
+ local life=math.max(0.001,st.obj.Lifetime)
+ for _=1,n do
+  if #st.born>=5000 then break end
+  table.insert(st.born,effectsClock+life)
+ end
+end
+local function emitterTick(st,dt)
+ local obj=st.obj
+ if obj.Enabled and obj.Rate>0 then
+  st.acc+=obj.Rate*dt
+  local n=math.floor(st.acc)
+  st.acc-=n
+  emitterSpawn(st,n)
+ end
+ local keep={}
+ for _,death in ipairs(st.born) do if death>effectsClock then table.insert(keep,death) end end
+ st.born=keep
+end
+local scanClock=0
+local function effectsStep(dt)
+ effectsClock+=dt
+ scanClock-=dt
+ if scanClock<=0 then
+  scanClock=0.25
+  for _,item in ipairs(ofClass('Sound')) do
+   local id=item[2]
+   if not SND[id] then
+    local st=soundState(id,item[1])
+    if item[1].Playing then soundPlay(id,item[1]) end
+   end
+  end
+  for _,item in ipairs(ofClass('ParticleEmitter')) do emitterState(item[2],item[1]) end
+ end
+ for id,st in pairs(SND) do
+  if isAlive(st.obj) then soundTick(id,st,dt) else SND[id]=nil end
+ end
+ for tr in pairs(TRK) do trackStep(tr,dt) end
+ for id,st in pairs(PRT) do
+  if isAlive(st.obj) then emitterTick(st,dt) else PRT[id]=nil end
+ end
+end
+-- HttpService -----------------------------------------------------------------------------
+local escapes={['"']='\\"',['\\']='\\\\',['\b']='\\b',['\f']='\\f',['\n']='\\n',['\r']='\\r',['\t']='\\t'}
+local function jsonString(s)
+ return '"'..string.gsub(s,'[%c"\\]',function(c) return escapes[c] or string.format('\\u%04x',string.byte(c)) end)..'"'
+end
+local function jsonEncode(v,depth)
+ depth=depth or 0
+ if depth>100 then error('Cannot convert table: nesting too deep') end
+ local t=type(v)
+ if t=='nil' then return 'null'
+ elseif t=='boolean' then return tostring(v)
+ elseif t=='number' then
+  if v~=v or v==math.huge or v==-math.huge then error('Cannot convert number to JSON') end
+  if v==math.floor(v) and math.abs(v)<1e15 then return string.format('%d',v) end
+  return string.format('%.14g',v)
+ elseif t=='string' then return jsonString(v)
+ elseif t=='table' then
+  local n=#v
+  local array,count=true,0
+  for k in pairs(v) do
+   count+=1
+   if type(k)~='number' or k<1 or k>n or k~=math.floor(k) then array=false end
+  end
+  local out={}
+  if array and count==n then
+   for i=1,n do out[i]=jsonEncode(v[i],depth+1) end
+   return '['..table.concat(out,',')..']'
+  end
+  for k,x in pairs(v) do
+   if type(k)~='string' then error('Cannot convert table with non-string keys to JSON') end
+   table.insert(out,jsonString(k)..':'..jsonEncode(x,depth+1))
+  end
+  table.sort(out)
+  return '{'..table.concat(out,',')..'}'
+ end
+ error('Cannot convert '..typeof(v)..' to JSON')
+end
+local function jsonDecode(s)
+ assert(type(s)=='string','JSONDecode expects a string')
+ local pos=1
+ local function ws() pos=string.find(s,'[^ \t\r\n]',pos) or #s+1 end
+ local function fail(msg) error('Can\'t parse JSON: '..msg..' at position '..pos,0) end
+ local value
+ local unescape={b='\b',f='\f',n='\n',r='\r',t='\t',['"']='"',['\\']='\\',['/']='/'}
+ local function str()
+  pos+=1
+  local out={}
+  while true do
+   local c=string.sub(s,pos,pos)
+   if c=='' then fail('unterminated string') end
+   if c=='"' then pos+=1 break end
+   if c=='\\' then
+    local e=string.sub(s,pos+1,pos+1)
+    if e=='u' then
+     local cp=tonumber(string.sub(s,pos+2,pos+5),16)
+     if not cp then fail('bad unicode escape') end
+     table.insert(out,utf8.char(cp))
+     pos+=6
+    elseif unescape[e] then table.insert(out,unescape[e]) pos+=2
+    else fail('bad escape') end
+   else table.insert(out,c) pos+=1 end
+  end
+  return table.concat(out)
+ end
+ function value()
+  ws()
+  local c=string.sub(s,pos,pos)
+  if c=='{' then
+   pos+=1
+   local t={}
+   ws()
+   if string.sub(s,pos,pos)=='}' then pos+=1 return t end
+   while true do
+    ws()
+    if string.sub(s,pos,pos)~='"' then fail('expected a string key') end
+    local k=str()
+    ws()
+    if string.sub(s,pos,pos)~=':' then fail('expected :') end
+    pos+=1
+    t[k]=value()
+    ws()
+    local d=string.sub(s,pos,pos)
+    pos+=1
+    if d=='}' then return t elseif d~=',' then fail('expected , or }') end
+   end
+  elseif c=='[' then
+   pos+=1
+   local t,n={},0
+   ws()
+   if string.sub(s,pos,pos)==']' then pos+=1 return t end
+   while true do
+    n+=1
+    t[n]=value()
+    ws()
+    local d=string.sub(s,pos,pos)
+    pos+=1
+    if d==']' then return t elseif d~=',' then fail('expected , or ]') end
+   end
+  elseif c=='"' then return str()
+  elseif string.sub(s,pos,pos+3)=='true' then pos+=4 return true
+  elseif string.sub(s,pos,pos+4)=='false' then pos+=5 return false
+  elseif string.sub(s,pos,pos+3)=='null' then pos+=4 return nil
+  end
+  local num=string.match(s,'^-?%d+%.?%d*[eE]?[+-]?%d*',pos)
+  if not num then fail('unexpected character') end
+  pos+=#num
+  local n=tonumber(num)
+  if not n then fail('bad number') end
+  return n
+ end
+ local result=value()
+ ws()
+ if pos<=#s then fail('trailing characters') end
+ return result
+end
+local http={Name='HttpService',HttpEnabled=false}
+function http:GenerateGUID(wrap)
+ local guid=string.gsub('xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx','[xy]',function(c)
+  return string.format('%x',c=='x' and math.random(0,15) or math.random(8,11))
+ end)
+ if wrap==false then return guid end
+ return '{'..guid..'}'
+end
+function http:JSONEncode(value) return jsonEncode(value) end
+function http:JSONDecode(text) return jsonDecode(text) end
+function http:UrlEncode(text)
+ return (string.gsub(tostring(text),'[^%w%-_%.~]',function(c) return string.format('%%%02X',string.byte(c)) end))
+end
+local function noNetwork() error('Http requests are not available: Purna runs offline and HttpService has no network backend',2) end
+http.GetAsync,http.PostAsync,http.RequestAsync=noNetwork,noNetwork,noNetwork
 -- Members the Rust bindings ask for when a key is not a property or child.
 local members={
  Tool={
@@ -695,6 +1007,55 @@ members.VehicleSeat={
  Sit=members.Seat.Sit,
  ThrottleFloat=function(id,obj) return obj.Throttle end,
  SteerFloat=function(id,obj) return obj.Steer end,
+}
+members.Sound={
+ Played=function(id) return objectSignal(id,'Played')[1] end,
+ Paused=function(id) return objectSignal(id,'Paused')[1] end,
+ Resumed=function(id) return objectSignal(id,'Resumed')[1] end,
+ Stopped=function(id) return objectSignal(id,'Stopped')[1] end,
+ Ended=function(id) return objectSignal(id,'Ended')[1] end,
+ DidLoop=function(id) return objectSignal(id,'DidLoop')[1] end,
+ Play=function(id,obj) return function() soundPlay(id,obj) end end,
+ Pause=function(id,obj) return function() soundPause(id,obj) end end,
+ Stop=function(id,obj) return function() soundStop(id,obj) end end,
+ Resume=function(id,obj) return function()
+  local st=soundState(id,obj)
+  if st.paused then soundPlay(id,obj) end
+ end end,
+ IsPlaying=function(id,obj) local st=SND[id] return st~=nil and st.playing and not st.paused end,
+ IsPaused=function(id,obj) local st=SND[id] return st~=nil and st.paused end,
+ IsLoaded=function() return true end,
+}
+members.SoundService={
+ PlayLocalSound=function(id,obj) return function(_,sound) sound:Play() end end,
+}
+members.Animator={
+ AnimationPlayed=function(id) return objectSignal(id,'AnimationPlayed')[1] end,
+ LoadAnimation=function(id,obj) return function(_,anim)
+  assert(type(anim)=='userdata' and anim.ClassName=='Animation','LoadAnimation expects an Animation')
+  return newTrack(id,anim)
+ end end,
+ GetPlayingAnimationTracks=function(id,obj) return function()
+  local out={}
+  for tr,owner in pairs(TRK) do if owner==id and tr.IsPlaying then table.insert(out,tr) end end
+  return out
+ end end,
+ StepAnimations=function(id,obj) return function(_,dt)
+  for tr,owner in pairs(TRK) do if owner==id then trackStep(tr,dt) end end
+ end end,
+}
+members.Humanoid.LoadAnimation=function(id,obj) return function(_,anim) return animatorOf(obj):LoadAnimation(anim) end end
+members.ParticleEmitter={
+ Emit=function(id,obj) return function(_,n)
+  emitterSpawn(emitterState(id,obj),n or 1)
+ end end,
+ Clear=function(id,obj) return function() emitterState(id,obj).born={} end end,
+ GetParticleCount=function(id,obj) return function()
+  local st=emitterState(id,obj)
+  local n=0
+  for _,death in ipairs(st.born) do if death>effectsClock then n+=1 end end
+  return n
+ end end,
 }
 local function member(id,obj,class,key)
  local group=members[class]
@@ -766,13 +1127,14 @@ hooks={
   return f(...)
  end,
 }
-return {CollectionService=collection,RunService=run,TweenService=tween,UserInputService=input,InputService=input,Debris=debris}, function(dt,postPhase)
+return {HttpService=http,CollectionService=collection,RunService=run,TweenService=tween,UserInputService=input,InputService=input,Debris=debris}, function(dt,postPhase)
  if postPhase then
   after(dt)
   beat(dt)
   draw(dt)
   promptStep(dt)
   gameStep(dt)
+  effectsStep(dt)
   return
  end
  now+=dt
