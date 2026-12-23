@@ -1328,3 +1328,36 @@ fn vehicle_seats_report_throttle_and_steer() {
     );
     assert_eq!(out, vec![Message::Print("ok".into())]);
 }
+
+#[test]
+fn native_part_joint_and_mover_classes_work_from_scripts() {
+    let mut vm = Runtime::new().unwrap();
+    let mut d = DataModel::new();
+    let out = vm.run(
+        &mut d,
+        None,
+        r#"
+        for _, name in {'WedgePart', 'CornerWedgePart', 'TrussPart'} do
+            local part = Instance.new(name, workspace)
+            assert(part.ClassName == name and part:IsA('BasePart'))
+            part.Anchored = true
+        end
+        local a = Instance.new('Attachment', workspace.WedgePart)
+        for _, name in {'HingeConstraint', 'BallSocketConstraint', 'PrismaticConstraint',
+            'SpringConstraint', 'RopeConstraint', 'RodConstraint'} do
+            local joint = Instance.new(name, workspace.WedgePart)
+            joint.Attachment0 = a
+            assert(joint.Attachment0 == a)
+            assert(not pcall(function() joint.Attachment1 = workspace.TrussPart end))
+        end
+        for _, name in {'LinearVelocity', 'AngularVelocity', 'VectorForce', 'Torque'} do
+            local mover = Instance.new(name, workspace.TrussPart)
+            mover.Vector = Vector3.new(1, 2, 3)
+            assert(mover.Vector.Y == 2)
+        end
+        Instance.new('AlignPosition', workspace.TrussPart).Position = Vector3.new(0, 9, 0)
+        Instance.new('AlignOrientation', workspace.TrussPart).Rotation = Vector3.new(0, 90, 0)
+    "#,
+    );
+    assert_eq!(out, vec![], "{out:?}");
+}

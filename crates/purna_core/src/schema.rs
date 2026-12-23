@@ -8,10 +8,31 @@ pub enum Support {
     Partial,
     Placeholder,
 }
+/// Classes implemented natively after the imported catalog was written.
+const NATIVE: &[&str] = &[
+    "WedgePart",
+    "CornerWedgePart",
+    "TrussPart",
+    "HingeConstraint",
+    "BallSocketConstraint",
+    "PrismaticConstraint",
+    "SpringConstraint",
+    "RopeConstraint",
+    "RodConstraint",
+    "LinearVelocity",
+    "AngularVelocity",
+    "VectorForce",
+    "Torque",
+    "AlignPosition",
+    "AlignOrientation",
+];
 /// Full means complete for the native Purna class contract, not API parity.
 pub fn support(name: &str) -> Support {
     if matches!(name, "Vehicle" | "Motor6D") {
         return Support::Partial;
+    }
+    if NATIVE.contains(&name) {
+        return Support::Full;
     }
     match API
         .classes

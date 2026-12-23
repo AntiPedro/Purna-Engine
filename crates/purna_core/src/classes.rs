@@ -419,6 +419,9 @@ impl ClassName {
         matches!(
             self,
             ClassName::Part
+                | ClassName::WedgePart
+                | ClassName::CornerWedgePart
+                | ClassName::TrussPart
                 | ClassName::MeshPart
                 | ClassName::SpawnLocation
                 | ClassName::Seat
@@ -436,7 +439,14 @@ impl ClassName {
     /// Public mutations cannot add services, or insert objects into leaf instances.
     pub fn accepts_child(self, child: Self) -> bool {
         // Seats are parts: they take whatever a part takes.
-        let base = if matches!(self, ClassName::Seat | ClassName::VehicleSeat) {
+        let base = if matches!(
+            self,
+            ClassName::Seat
+                | ClassName::VehicleSeat
+                | ClassName::WedgePart
+                | ClassName::CornerWedgePart
+                | ClassName::TrussPart
+        ) {
             ClassName::Part
         } else {
             self
@@ -645,9 +655,25 @@ impl ClassName {
                 const PROPS: &[PropDef] = &[p("Value", "Data", PropKind::Vector3([0.; 3]))];
                 PROPS
             }
-            ClassName::Part | ClassName::MeshPart | ClassName::Seat | ClassName::VehicleSeat => {
-                PART_PROPS
-            }
+            ClassName::Part
+            | ClassName::WedgePart
+            | ClassName::CornerWedgePart
+            | ClassName::TrussPart
+            | ClassName::MeshPart
+            | ClassName::Seat
+            | ClassName::VehicleSeat => PART_PROPS,
+            ClassName::HingeConstraint
+            | ClassName::BallSocketConstraint
+            | ClassName::PrismaticConstraint
+            | ClassName::SpringConstraint
+            | ClassName::RopeConstraint
+            | ClassName::RodConstraint => JOINT_PROPS,
+            ClassName::LinearVelocity
+            | ClassName::AngularVelocity
+            | ClassName::VectorForce
+            | ClassName::Torque => VECTOR_MOVER_PROPS,
+            ClassName::AlignPosition => ALIGN_POSITION_PROPS,
+            ClassName::AlignOrientation => ALIGN_ORIENTATION_PROPS,
             ClassName::Tool => TOOL_PROPS,
             ClassName::Accessory => ACCESSORY_PROPS,
             ClassName::SpawnLocation => SPAWN_PROPS,
@@ -910,6 +936,30 @@ const WELD_PROPS: &[PropDef] = &[
     p("Enabled", "Behavior", PropKind::Bool(true)),
     p("Part0", "Data", PropKind::Text("")),
     p("Part1", "Data", PropKind::Text("")),
+];
+const JOINT_PROPS: &[PropDef] = &[
+    p("Enabled", "Behavior", PropKind::Bool(true)),
+    p("Attachment0", "Joint", PropKind::Text("")),
+    p("Attachment1", "Joint", PropKind::Text("")),
+    p("Axis", "Joint", PropKind::Vector3([1., 0., 0.])),
+    p("Length", "Joint", PropKind::Number(4.)),
+    p("Stiffness", "Joint", PropKind::Number(150.)),
+    p("Damping", "Joint", PropKind::Number(12.)),
+];
+const VECTOR_MOVER_PROPS: &[PropDef] = &[
+    p("Enabled", "Behavior", PropKind::Bool(true)),
+    p("Vector", "Mover", PropKind::Vector3([0.; 3])),
+];
+const ALIGN_POSITION_PROPS: &[PropDef] = &[
+    p("Enabled", "Behavior", PropKind::Bool(true)),
+    p("Position", "Mover", PropKind::Vector3([0.; 3])),
+    p("Responsiveness", "Mover", PropKind::Number(10.)),
+    p("MaxVelocity", "Mover", PropKind::Number(100.)),
+];
+const ALIGN_ORIENTATION_PROPS: &[PropDef] = &[
+    p("Enabled", "Behavior", PropKind::Bool(true)),
+    p("Rotation", "Mover", PropKind::Vector3([0.; 3])),
+    p("Responsiveness", "Mover", PropKind::Number(10.)),
 ];
 const CLICK_PROPS: &[PropDef] = &[p(
     "MaxActivationDistance",
