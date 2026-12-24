@@ -44,9 +44,13 @@ void Update(float dt) { /* every frame */ }
 - No C++ exceptions (`-fno-exceptions`), no threads, no file/network access (WASI is stubbed:
   stdout/stderr, clock, random only). Callbacks cannot yield; there is no `task.wait`.
 - Only `Instance`, `CFrame`, `Vector3`, `Color3`, `Enum`, `math` statics are reachable.
-- The compiled module is not stored in the `.purna` file, so a machine that plays a scene with C++ scripts
-  needs wasi-sdk (or a warm cache). Packaging precompiled modules is not done.
-- Compilation runs synchronously on the first Play (about 2 s per script); the editor UI waits.
+- `purna build` compiles every C++ `Script`/`LocalScript` and stores the modules in the package, so
+  players need no wasi-sdk. The `.purna` file itself holds only source.
+- In the editor, Play builds uncached scripts on a background thread and starts when they are ready.
+  `purna run` and the command bar still compile synchronously.
+- `wasmi` measured on a 2-core Linux sandbox (release): a float loop runs about 6x slower than native,
+  and a property get + set pair costs about 6 us (it still goes through the Luau object layer). See
+  [PERFORMANCE.md](PERFORMANCE.md).
 - Not verified: Windows, macOS, other wasi-sdk versions.
 
 ## Tests

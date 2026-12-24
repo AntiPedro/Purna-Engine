@@ -1,3 +1,11 @@
+# Culling, fog, performance (branch feat/cpp-engine)
+
+- Culling: mesh, skinned-clip and interpolated-pose bounds replace the unit-box assumption. Static primitive parts did not reproduce any culling fault in offscreen pixel tests.
+- Fog: `Lighting.FogColor/FogStart/FogEnd` and `Atmosphere.Density/Color` drive the shader; sky and transparent objects use the same curve. The old hard-coded 32..185 haze is gone, so default scenes are now clear.
+- Performance: see `docs/PERFORMANCE.md`. C++ builds in the background on Play; packaged games carry compiled modules.
+- Not started: removing Luau (direct Rust host API, porting `services.rs` game systems and examples to C++) and the remaining placeholder classes / asset materials.
+- Verified on Linux with Mesa lavapipe only. No Windows, DX12, physical GPU or interactive UI check.
+
 # Branch merge: real C++ (wasm) + 13 classes
 
 `feat/cpp-wasm-scripting` is the base; from `feat/cpp-scripting-and-classes` only the classes, their tests, icons and logo were taken. The C++-to-Luau transpiler (`cpp/parse.rs`, `cpp/gen.rs`) was not taken. New classes (`partial`): Sound, SoundGroup, Animation, Animator (+ AnimationTrack), ParticleEmitter, Fire, Smoke, Sparkles, Beam, Trail, Decal, Texture, Configuration, HttpService. Sound and animation run a logical clock only (no audio device, no bone poses) and nothing new is rendered.

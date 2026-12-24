@@ -726,9 +726,8 @@ impl Renderer {
             let start = Instant::now();
             // Interpolated and skinned poses change without a new model revision.
             let shadow_key = (model.revision(), cascades, self.shadows);
-            let shadows_dirty = self.shadow_key != Some(shadow_key)
-                || !self.display.is_empty()
-                || self.skin.is_some();
+            let posed = !self.display.is_empty() || self.skin.is_some();
+            let shadows_dirty = posed || self.shadow_key != Some(shadow_key);
             let shadow_ranges = cascades.map(|matrix| {
                 if !self.shadows || !shadows_dirty {
                     return 0..0;
@@ -813,7 +812,8 @@ impl Renderer {
                     &batches[1..transparent.unwrap_or(scene_end)],
                 )
             });
-            self.shadow_key = Some(shadow_key);
+            // A map drawn from a transient pose must not be reused once the pose is gone.
+            self.shadow_key = (!posed).then_some(shadow_key);
             // Drop packed copies of geometry nothing else holds any more.
             self.packed
                 .retain(|_, (g, _)| std::sync::Arc::strong_count(g) > 1);

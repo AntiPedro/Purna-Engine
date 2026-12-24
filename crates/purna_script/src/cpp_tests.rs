@@ -224,3 +224,53 @@ fn compile_errors_runtime_errors_and_limits_are_reported() {
     // Luau keeps working next to C++.
     assert_eq!(prints(&vm.run(&mut d, None, "print('luau')")), ["luau"]);
 }
+
+/// `cargo test --release -p purna_script interpreter_speed -- --ignored --nocapture`
+#[test]
+#[ignore = "benchmark"]
+fn interpreter_speed() {
+    use std::time::Instant;
+    fn native(n: u32) -> f32 {
+        (0..n).fold(0.0f32, |acc, i| {
+            let x = std::hint::black_box(i as f32 * 0.001);
+            acc + x * x - x * 0.5
+        })
+    }
+    let cases = [
+        (
+            "200k float loop iterations",
+            "void Update(float) { float acc = 0; for (unsigned i = 0; i < 200000; ++i) { volatile float x = i * 0.001f; acc += x * x - x * 0.5f; } volatile float keep = acc; }",
+        ),
+        (
+            "1000 property get+set",
+            "Instance p; void Start() { p = Instance::New(\"Part\", purna::workspace()); } void Update(float) { for (int i = 0; i < 1000; ++i) { Vector3 v = p[\"Position\"]; p[\"Position\"] = v + Vector3(0, 0.001f, 0); } }",
+        ),
+    ];
+    for (label, body) in cases {
+        let source = format!("#include <Purna.hpp>\n{body}\n");
+        let Some(wasm) = compile("Bench", &source) else {
+            return;
+        };
+        let mut vm = Runtime::new().unwrap();
+        let mut d = DataModel::new();
+        let logs = vm.run_wasm(&mut d, None, "Bench", &wasm);
+        assert!(logs.is_empty(), "{logs:?}");
+        let start = Instant::now();
+        for _ in 0..20 {
+            let logs = vm.tick(&mut d, 1. / 60.);
+            assert!(logs.is_empty(), "{logs:?}");
+        }
+        println!(
+            "| {label} | wasm {:.2} ms |",
+            start.elapsed().as_secs_f64() * 50.
+        );
+    }
+    let start = Instant::now();
+    for _ in 0..20 {
+        std::hint::black_box(native(200_000));
+    }
+    println!(
+        "| 200k float loop iterations | native Rust {:.2} ms |",
+        start.elapsed().as_secs_f64() * 50.
+    );
+}

@@ -322,7 +322,7 @@ impl World {
                 } else {
                     self.tree.update(slot, b)
                 }
-            } else if structural && id != ws {
+            } else if structural && m.class(id) == Some(C::Part) {
                 self.insert(m, id);
                 self.tree.append(self.slot_bounds(self.ids.len() - 1));
             }
@@ -591,6 +591,17 @@ mod tests {
             UNIT
         ));
         assert_eq!(World::extract(&DataModel::new()).visible(vp, &[]).len(), 2);
+    }
+    #[test]
+    fn lighting_edit_in_the_same_batch_as_a_new_part() -> Result<(), purna_core::CoreError> {
+        let mut d = DataModel::new();
+        let mut world = World::extract(&d);
+        d.create(C::Part, d.service(C::Workspace))?;
+        d.set_property(d.service(C::Lighting), "FogEnd", Number(90.))?;
+        world.sync(&d);
+        assert_eq!(world.ids.len(), World::extract(&d).ids.len());
+        assert_eq!(world.fog[5], 90.);
+        Ok(())
     }
     #[test]
     fn extraction_tracks_nested_parts() -> Result<(), purna_core::CoreError> {

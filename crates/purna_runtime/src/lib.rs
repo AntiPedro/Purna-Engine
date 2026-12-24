@@ -353,3 +353,39 @@ fn remote_events_and_prompts_cross_the_server_client_boundary(
     assert!(printed.contains(&"server click Player"), "{printed:?}");
     Ok(())
 }
+
+/// `cargo test --release -p purna_runtime play_cost -- --ignored --nocapture`
+#[test]
+#[ignore = "benchmark"]
+fn play_cost() -> Result<(), Box<dyn std::error::Error>> {
+    println!("| parts | kind | start ms | frame ms |");
+    for count in [100, 1000, 10000] {
+        for anchored in [true, false] {
+            let mut d = DataModel::new();
+            let ws = d.service(purna_core::ClassName::Workspace);
+            for i in 0..count {
+                let id = d.create(purna_core::ClassName::Part, ws)?;
+                let p = [
+                    (i % 100) as f32 * 6. - 300.,
+                    8.,
+                    (i / 100) as f32 * 6. - 300.,
+                ];
+                d.set_property(id, "Position", purna_core::Value::Vector3(p))?;
+                d.set_property(id, "Anchored", purna_core::Value::Bool(anchored))?;
+            }
+            let start = std::time::Instant::now();
+            let mut play = Play::start(&mut d, Mode::Run)?;
+            let started = start.elapsed().as_secs_f64() * 1000.;
+            let start = std::time::Instant::now();
+            for _ in 0..30 {
+                play.advance(&mut d, 1. / 60., &Input::default());
+            }
+            println!(
+                "| {count} | {} | {started:.1} | {:.2} |",
+                if anchored { "anchored" } else { "falling" },
+                start.elapsed().as_secs_f64() * 1000. / 30.
+            );
+        }
+    }
+    Ok(())
+}
