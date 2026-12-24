@@ -7,8 +7,9 @@
 | 0 | Part, MeshPart, Model, Folder, Humanoid, lights, scripts, GUI basics, Camera, services | existing |
 | 1 | IntValue, NumberValue, StringValue, BoolValue, Color3Value, Vector3Value, ObjectValue, CFrameValue, BindableEvent, BindableFunction, Debris | done |
 | 2 | WeldConstraint, Weld (physics joints); ClickDetector, ProximityPrompt (Play picking and the E key) | done (`partial`) |
-| 3 | Sound, SoundGroup (needs an audio backend); Decal, Texture, SurfaceAppearance (needs renderer slots) | planned |
-| 4 | Animator, Animation, AnimationTrack; ParticleEmitter, Beam, Trail, Fire, Smoke, Sparkles | planned |
+| 3 | Sound, SoundGroup, Decal, Texture | done (`partial`: no audio device, no decal rendering); SurfaceAppearance planned |
+| 4 | Animator, Animation, AnimationTrack; ParticleEmitter, Beam, Trail, Fire, Smoke, Sparkles | done (`partial`: no bone poses, no particle drawing) |
+| 7 | Configuration, HttpService | done (`partial`: HttpService is JSON/GUID/URL only, no network) |
 | 5 | TextBox, ImageButton, ScrollingFrame, UI layout/modifier objects, BillboardGui, SurfaceGui | planned |
 | 6a | RemoteEvent, RemoteFunction (cross-VM during Play) | done (`partial`) |
 | 6b | Tool, Accessory, Seat, VehicleSeat | done (`partial`) |
@@ -36,3 +37,13 @@ Rules: never reorder persisted class IDs, add a Luau assertion per method, and o
 `RopeConstraint`, `RodConstraint` (set `Attachment0`/`Attachment1`), `LinearVelocity`,
 `AngularVelocity`, `VectorForce`, `Torque`, `AlignPosition`, `AlignOrientation`
 (child of a part or of its Attachment). Behavior is simplified compared with Roblox.
+
+## Batch 3, 4 and 7 notes (C++ scripting milestone)
+
+All behaviour is in `services.rs` (Luau layer) and covered by `class_tests.rs`; scripts can be Luau or C++.
+
+- `Sound`: `Play/Pause/Resume/Stop`, `IsPlaying/IsPaused/IsLoaded`, `Playing`, `TimePosition`, `PlaybackSpeed`, `Looped` and the signals `Played, Paused, Resumed, Stopped, Ended, DidLoop`, plus `SoundService:PlayLocalSound`. Setting `Playing` or `TimePosition` from a script works. **No audio is produced** (no audio device or decoder); `TimeLength` is a writable property because the asset cannot be read. `SoundGroup` holds `Volume` and is referenced through `Sound.SoundGroup`.
+- `Animation`/`Animator`/`AnimationTrack`: `Animator:LoadAnimation`, `Humanoid:LoadAnimation` (creates the Animator), `GetPlayingAnimationTracks`, `StepAnimations`, `AnimationPlayed`; tracks have `Play/Stop/AdjustSpeed/AdjustWeight`, `IsPlaying`, `TimePosition`, `Speed`, `WeightCurrent/Target` with fades, `Priority`, `Looped`, `Stopped/Ended/DidLoop`. `Animation.Length` and `Animation.Looped` are Purna properties that stand in for the animation asset; **no bones are posed yet**. `Enum.AnimationPriority`, `Enum.NormalId`, `Enum.RollOffMode` were added.
+- `ParticleEmitter`: `Emit`, `Clear`, `Enabled`, `Rate`, `Lifetime` (seconds), and `GetParticleCount()` (Purna extension) run a logical particle pool; nothing is drawn. `Fire`, `Smoke`, `Sparkles`, `Beam`, `Trail`, `Decal`, `Texture` are data classes with the Roblox property names (saved, editable, scriptable); `Beam`/`Trail` `Attachment0/1` are Instances stored by full name (siblings need different names). Rendering them is not implemented.
+- `Configuration` is a container for value objects, folders and scripts. `HttpService` (`GetService("HttpService")`): `JSONEncode` (sorted keys, `[]` for empty tables), `JSONDecode`, `GenerateGUID`, `UrlEncode`; `GetAsync/PostAsync/RequestAsync` raise an error because Purna has no network backend.
+- Text properties of any class can now be set from scripts (`SoundId`, `Texture`, `AnimationId` ...), except script `Source`. Whole numbers are accepted for enum properties.

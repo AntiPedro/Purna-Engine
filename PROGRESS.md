@@ -1,3 +1,7 @@
+# Branch merge: real C++ (wasm) + 13 classes
+
+`feat/cpp-wasm-scripting` is the base; from `feat/cpp-scripting-and-classes` only the classes, their tests, icons and logo were taken. The C++-to-Luau transpiler (`cpp/parse.rs`, `cpp/gen.rs`) was not taken. New classes (`partial`): Sound, SoundGroup, Animation, Animator (+ AnimationTrack), ParticleEmitter, Fire, Smoke, Sparkles, Beam, Trail, Decal, Texture, Configuration, HttpService. Sound and animation run a logical clock only (no audio device, no bone poses) and nothing new is rendered.
+
 # Class batch 6b - Tool, Accessory, Seat, VehicleSeat + icons and logo
 
 `Tool`, `Accessory`, `Seat` and `VehicleSeat` are `partial` and work in Play (see `docs/CLASSES.md`, Batch 6b): backpack and hotbar (keys 1-9, left mouse, Backspace), pickup by walking into a loose tool, `Humanoid:EquipTool/UnequipTools/AddAccessory`, seating with `Occupant`/`SeatPart`/`Seated`, `VehicleSeat` throttle and steer. Seats are real base parts now (`ClassName::is_base_part`). New Luau tests cover each path and `parity.rs` checks that the new methods are bound and called. Explorer icons were added for every working class that used the generic fallback (Tool, Seat, VehicleSeat, Accessory, welds, click/prompt, remotes, bindables, value objects). The brand logo is now tightly cropped (512 px, transparent) and `logo.svg` matches it.

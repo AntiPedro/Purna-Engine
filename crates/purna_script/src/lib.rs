@@ -148,6 +148,11 @@ fn require(lua: &Lua, object: mlua::AnyUserData) -> Result<L> {
         return Err(Error::runtime("circular require"));
     }
     let env = environment(lua, root, ws, Some(id))?;
+    if cpp::is_cpp(&source) {
+        return Err(Error::runtime(
+            "require of a C++ ModuleScript is not supported",
+        ));
+    }
     lua.set_named_registry_value(&busy, true)?;
     let result = lua
         .load(source)
@@ -296,6 +301,37 @@ impl Runtime {
         filters.set("Include", 1)?;
         filters.set_readonly(true);
         enums.set("RaycastFilterType", filters)?;
+        let priority = lua.create_table()?;
+        for (name, value) in [
+            ("Idle", 0),
+            ("Movement", 1),
+            ("Action", 2),
+            ("Action2", 3),
+            ("Action3", 4),
+            ("Action4", 5),
+            ("Core", 1000),
+        ] {
+            priority.set(name, value)?;
+        }
+        priority.set_readonly(true);
+        enums.set("AnimationPriority", priority)?;
+        for (enum_name, names) in [
+            (
+                "NormalId",
+                &["Right", "Top", "Back", "Left", "Bottom", "Front"][..],
+            ),
+            (
+                "RollOffMode",
+                &["Inverse", "Linear", "LinearSquare", "InverseTapered"][..],
+            ),
+        ] {
+            let table = lua.create_table()?;
+            for (i, name) in names.iter().enumerate() {
+                table.set(*name, i)?;
+            }
+            table.set_readonly(true);
+            enums.set(enum_name, table)?;
+        }
         enums.set_readonly(true);
         lua.globals().set("Enum", enums)?;
         cframe::install(&lua)?;
@@ -784,6 +820,8 @@ impl Runtime {
 }
 mod diagnostics;
 pub use diagnostics::{syntax_error, validate};
+#[cfg(test)]
+mod class_tests;
 #[cfg(test)]
 mod cpp_tests;
 #[cfg(test)]
