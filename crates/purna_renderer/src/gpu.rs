@@ -279,7 +279,7 @@ impl Renderer {
             min_filter: FilterMode::Linear,
             ..Default::default()
         });
-        let uniform = cache.buffer(d, "camera", 816, BufferUsages::UNIFORM);
+        let uniform = cache.buffer(d, "camera", 848, BufferUsages::UNIFORM);
         let light_matrix = ["near", "mid", "far", "horizon"]
             .map(|key| cache.buffer(d, key, 64, BufferUsages::UNIFORM));
         let light_group = std::array::from_fn(|i| {
@@ -582,6 +582,7 @@ impl Renderer {
                 Some(Number(x)) => x.clamp(0., 2.) as f32,
                 _ => 0.6,
             });
+            params.extend(world.fog);
             q.write_buffer(&self.uniform, 0, bytemuck::cast_slice(&params));
             self.vertices.clear();
             for p in [[-1., -1., 1.], [3., -1., 1.], [-1., 3., 1.]] {

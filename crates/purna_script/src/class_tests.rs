@@ -359,3 +359,25 @@ fn class_rules_and_persistence() {
         assert!(K::INSERTABLE.iter().any(|c| c.name() == name), "{name}");
     }
 }
+
+#[test]
+fn cpp_scripts_control_fog_and_atmosphere() {
+    if cpp::find_sdk().is_none() {
+        assert!(std::env::var_os("PURNA_REQUIRE_WASI").is_none());
+        eprintln!("SKIPPED C++ fog test: wasi-sdk not found");
+        return;
+    }
+    let src = r#"#include <Purna.hpp>
+void Start() {
+    Instance lighting = purna::game().FindFirstChild("Lighting");
+    lighting["FogColor"] = Color3(1, 0, 0);
+    lighting["FogStart"] = 5;
+    lighting["FogEnd"] = 80;
+    Instance air = Instance::New("Atmosphere", lighting);
+    air["Density"] = 0.5;
+    float end = lighting["FogEnd"];
+    float density = air["Density"];
+    std::cout << end << " " << density << std::endl;
+}"#;
+    assert_eq!(play(src, 0.1), ["80 0.5"]);
+}

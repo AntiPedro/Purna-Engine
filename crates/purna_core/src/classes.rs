@@ -777,6 +777,7 @@ impl ClassName {
             ClassName::Constraint => CONSTRAINT_PROPS,
             ClassName::Vehicle => VEHICLE_PROPS,
             ClassName::Lighting => LIGHTING_PROPS,
+            ClassName::Atmosphere => ATMOSPHERE_PROPS,
             ClassName::PointLight | ClassName::SpotLight => LOCAL_LIGHT,
             ClassName::StarterPlayer => RIG_PROPS,
             _ => &[],
@@ -1227,5 +1228,15 @@ const LIGHTING_PROPS: &[PropDef] = &[
         "Appearance",
         PropKind::Color3([0.27, 0.27, 0.27]),
     ),
-    p("FogEnd", "Appearance", PropKind::Number(100_000.0)),
+    p("FogColor", "Fog", PropKind::Color3([0.75, 0.75, 0.75])),
+    p("FogStart", "Fog", PropKind::Number(0.0)),
+    p("FogEnd", "Fog", PropKind::Number(100_000.0)),
+];
+const ATMOSPHERE_PROPS: &[PropDef] = &[
+    p("Density", "Appearance", PropKind::Number(0.395)),
+    p(
+        "Color",
+        "Appearance",
+        PropKind::Color3([0.7843, 0.6667, 0.4235]),
+    ),
 ];

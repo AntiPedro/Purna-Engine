@@ -304,3 +304,60 @@ fn skinned_bounds_cover_the_whole_clip() {
     // The bend really does leave the unit box that culling used to assume.
     assert!(widest.max_element() > 0.5, "{widest}");
 }
+
+fn close(a: [u8; 4], rgb: [f32; 3]) -> bool {
+    (0..3).all(|i| (f32::from(a[i]) - rgb[i] * 255.).abs() <= 3.)
+}
+
+/// FogColor/Start/End and Atmosphere reach the shader, apply on the next frame through incremental
+/// sync, and treat opaque, transparent and sky pixels alike.
+#[test]
+fn fog_follows_lighting_and_atmosphere() {
+    let Some(g) = gpu() else { return };
+    let camera = test_camera();
+    let size = [160, 90];
+    let centre = 45 * 160 + 80;
+    let horizon = 45 * 160 + 2;
+    let green = [0.1, 0.8, 0.2];
+    for alpha in [0.0, 0.5] {
+        let mut m = empty_scene();
+        let part = red_part(&mut m, C::Part, [0., 0., 50.], [20., 20., 1.]);
+        m.set_property(part, "Transparency", Value::Number(alpha))
+            .unwrap();
+        let light = m.service(C::Lighting);
+        let mut r = Renderer::new(&g.d);
+        let clear = render(&g, &mut r, &m, camera, size);
+        assert!(red(clear[centre]) || alpha > 0., "{:?}", clear[centre]);
+        m.set_property(light, "FogColor", Value::Color3(green))
+            .unwrap();
+        m.set_property(light, "FogStart", Value::Number(10.))
+            .unwrap();
+        m.set_property(light, "FogEnd", Value::Number(40.)).unwrap();
+        let fogged = render(&g, &mut r, &m, camera, size);
+        assert!(
+            close(fogged[centre], green),
+            "{alpha}: {:?}",
+            fogged[centre]
+        );
+        assert!(close(fogged[horizon], green), "sky: {:?}", fogged[horizon]);
+        // Beyond the part's distance the surface is untouched.
+        m.set_property(light, "FogStart", Value::Number(500.))
+            .unwrap();
+        m.set_property(light, "FogEnd", Value::Number(900.))
+            .unwrap();
+        let far = render(&g, &mut r, &m, camera, size);
+        if alpha == 0. {
+            assert!(far[centre][1].abs_diff(clear[centre][1]) <= 2);
+        }
+        let air = m.create(C::Atmosphere, light).unwrap();
+        m.set_property(air, "Color", Value::Color3(green)).unwrap();
+        m.set_property(air, "Density", Value::Number(1.)).unwrap();
+        let hazy = render(&g, &mut r, &m, camera, size);
+        assert!(hazy[centre][1] > far[centre][1], "atmosphere ignored");
+        m.set_property(air, "Density", Value::Number(0.)).unwrap();
+        let none = render(&g, &mut r, &m, camera, size);
+        if alpha == 0. {
+            assert!(none[centre][1].abs_diff(clear[centre][1]) <= 2);
+        }
+    }
+}

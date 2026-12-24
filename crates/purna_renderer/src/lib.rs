@@ -166,6 +166,8 @@ struct World {
     /// Clip-wide bound of the geometry that is currently skinned.
     posed: Option<(Geometry, Vec3)>,
     light: [f32; 4],
+    /// Fog colour (rgb, unused) followed by start, end, atmosphere density (negative: none).
+    fog: [f32; 8],
     local: Vec<[f32; 12]>,
 }
 impl World {
@@ -175,14 +177,7 @@ impl World {
             Some(Number(x)) => *x as f32,
             _ => def,
         };
-        let light = model.service(C::Lighting);
-        let angle = (number(light, "ClockTime", 14.) - 12.) * std::f32::consts::PI / 12.;
-        out.light = [
-            -0.64 * angle.sin(),
-            angle.cos(),
-            0.47,
-            number(light, "Brightness", 2.).clamp(0., 6.) * 0.5,
-        ];
+        out.environment(model);
         let mut stack = vec![model.service(C::Workspace)];
         while let Some(id) = stack.pop() {
             stack.extend_from_slice(model.children(id));
@@ -237,6 +232,38 @@ impl World {
         );
         out
     }
+    /// Sun and fog: cheap to refresh, independent of the number of parts.
+    fn environment(&mut self, model: &DataModel) {
+        let number = |id, key, def| match model.property(id, key) {
+            Some(Number(x)) => *x as f32,
+            _ => def,
+        };
+        let light = model.service(C::Lighting);
+        let angle = (number(light, "ClockTime", 14.) - 12.) * std::f32::consts::PI / 12.;
+        self.light = [
+            -0.64 * angle.sin(),
+            angle.cos(),
+            0.47,
+            number(light, "Brightness", 2.).clamp(0., 6.) * 0.5,
+        ];
+        let atmosphere = model
+            .children(light)
+            .iter()
+            .copied()
+            .find(|&i| model.class(i) == Some(C::Atmosphere));
+        let (source, key, fallback) = match atmosphere {
+            Some(id) => (id, "Color", [0.7843, 0.6667, 0.4235]),
+            None => (light, "FogColor", [0.75; 3]),
+        };
+        let [r, g, b] = match model.property(source, key) {
+            Some(Color3(c)) => *c,
+            _ => fallback,
+        };
+        let start = number(light, "FogStart", 0.).max(0.);
+        let end = number(light, "FogEnd", 100_000.).max(0.);
+        let density = atmosphere.map_or(-1., |id| number(id, "Density", 0.395).clamp(0., 1.));
+        self.fog = [r, g, b, 0., start, end, density, 0.];
+    }
     fn insert(&mut self, model: &DataModel, id: InstanceId) {
         let slot = self.ids.len();
         self.ids.push(id);
@@ -263,13 +290,19 @@ impl World {
         let structural = self.hierarchy != m.tree_revision();
         let ws = m.service(C::Workspace);
         // Only direct leaf Parts can change membership on this fast path.
+        // Lighting and Atmosphere edits (a script animating fog) must not rebuild the world.
+        if changes
+            .iter()
+            .any(|&id| matches!(m.class(id), Some(C::Lighting | C::Atmosphere)))
+        {
+            self.environment(m);
+        }
         if changes.iter().any(|&id| {
-            matches!(
-                m.class(id),
-                Some(C::Lighting | C::PointLight | C::SpotLight)
-            ) || self.light_owners.contains(&id)
+            matches!(m.class(id), Some(C::PointLight | C::SpotLight))
+                || self.light_owners.contains(&id)
                 || (structural
                     && id != ws
+                    && !matches!(m.class(id), Some(C::Lighting))
                     && (m.class(id) != Some(C::Part)
                         || m.parent(id) != Some(ws)
                         || !m.children(id).is_empty()))
