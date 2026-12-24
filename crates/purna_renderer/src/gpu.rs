@@ -410,6 +410,17 @@ impl Renderer {
     pub fn x4(&self) -> bool {
         self.msaa.is_some()
     }
+    /// The texture behind [`Self::view`], for readback in tests and captures.
+    #[cfg(test)]
+    pub(super) fn color_texture(&mut self, d: &Device) -> Texture {
+        let [width, height] = self.size;
+        let size = Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        };
+        self.cache.target(d, "color", size, COLOR)
+    }
     /// Current color attachment for external compositing.
     pub fn view(&self) -> &TextureView {
         &self.color
@@ -441,7 +452,12 @@ impl Renderer {
     ) {
         if !self.display.is_empty() {
             self.prepared = None;
-            self.display.clear();
+            for (slot, shown) in std::mem::take(&mut self.display).into_iter().enumerate() {
+                if shown.is_some() && slot < self.world.ids.len() {
+                    let b = self.world.slot_bounds(slot);
+                    self.world.tree.update(slot, b);
+                }
+            }
         }
         let mut poses = poses.peekable();
         if poses.peek().is_none() {
@@ -460,6 +476,13 @@ impl Renderer {
             let transform = Mat4::from_scale_rotation_translation(scale, q, Vec3::from(pos));
             let normal = Mat4::from_scale_rotation_translation(scale.recip(), q, Vec3::ZERO);
             self.display[slot] = Some((transform, normal));
+            // The broad phase must hold both the committed and the drawn pose.
+            let (a, ah) = self.world.slot_bounds(slot);
+            let (b, bh) = self.world.bounds_under(slot, transform);
+            let (lo, hi) = ((a - ah).min(b - bh), (a + ah).max(b + bh));
+            self.world
+                .tree
+                .update(slot, ((lo + hi) * 0.5, (hi - lo) * 0.5));
         }
     }
     /// Drive a single editor-preview geometry, including its shadow passes.
@@ -512,6 +535,15 @@ impl Renderer {
         if !reuse {
             let start = Instant::now();
             self.world.sync(model);
+            let posed = self.skin.as_ref().map(|s| (s.geometry.clone(), s.half));
+            let changed = match (&posed, &self.world.posed) {
+                (Some(a), Some(b)) => !std::sync::Arc::ptr_eq(&a.0, &b.0) || a.1 != b.1,
+                (None, None) => false,
+                _ => true,
+            };
+            if changed {
+                self.world.pose(posed);
+            }
             self.cpu_ms[0] = start.elapsed().as_secs_f64() * 1000.;
             let world = &self.world;
             let mut cascades = [Mat4::IDENTITY; 4];
@@ -559,13 +591,19 @@ impl Renderer {
             let mut order = if self.culler.is_some() {
                 let mut candidates = world.tree.visible(vp);
                 candidates.retain(|&i| {
+                    let model = self
+                        .display
+                        .get(i)
+                        .copied()
+                        .flatten()
+                        .map_or(world.transforms[i], |d| d.0);
                     world.enabled[i]
                         && world.colors[i][3] > 0.
-                        && (world.colors[i][3] >= 1. || visible(vp * world.transforms[i]))
+                        && (world.colors[i][3] >= 1. || visible(vp * model, world.local_half(i)))
                 });
                 candidates
             } else {
-                world.visible(vp)
+                world.visible(vp, &self.display)
             };
             self.cpu_ms[1] = start.elapsed().as_secs_f64() * 1000.;
             let batch_key = |i: usize| {
@@ -652,7 +690,10 @@ impl Renderer {
                         model: m.to_cols_array(),
                         normal: normal.to_cols_array(),
                         color: world.colors[i],
-                        material: [world.materials[i], 0., 0., 0.],
+                        material: {
+                            let h = world.local_half(i);
+                            [world.materials[i], h.x, h.y, h.z]
+                        },
                     });
                     if let Some((_, r)) = batches.last_mut() {
                         r.end += 1;
@@ -666,7 +707,7 @@ impl Renderer {
                 if !self.shadows {
                     return 0..0;
                 }
-                let mut list = world.visible(matrix);
+                let mut list = world.visible(matrix, &self.display);
                 list.retain(|&i| world.casts[i]);
                 list.sort_unstable_by_key(|&i| batch_key(i));
                 append(list, false)

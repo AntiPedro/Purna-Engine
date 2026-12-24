@@ -4,6 +4,8 @@ use purna_render::animation::Animation;
 
 pub(super) struct Skin {
     pub geometry: Geometry,
+    /// Bound over the whole clip, so culling never depends on the current pose.
+    pub half: glam::Vec3,
     pipeline: ComputePipeline,
     group: BindGroup,
     palette: Buffer,
@@ -18,6 +20,7 @@ impl Skin {
         {
             return Err("Mismatched skin geometry".into());
         }
+        let half = clip.half_extent()?;
         let module = d.create_shader_module(ShaderModuleDescriptor {
             label: Some("Linear blend skin"),
             source: ShaderSource::Wgsl(include_str!("skin.wgsl").into()),
@@ -60,6 +63,7 @@ impl Skin {
         });
         Ok(Self {
             geometry,
+            half,
             pipeline,
             group,
             palette,

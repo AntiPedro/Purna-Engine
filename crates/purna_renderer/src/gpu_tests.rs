@@ -1,0 +1,306 @@
+//! Offscreen pixel tests. They run on any Vulkan/GL/DX12 adapter (Mesa lavapipe is enough) and are
+//! skipped without one unless `PURNA_REQUIRE_GPU` is set.
+use super::*;
+use purna_core::Value;
+use purna_gfx::wgpu::*;
+
+pub(crate) struct Gpu {
+    pub d: Device,
+    pub q: Queue,
+}
+pub(crate) fn gpu() -> Option<Gpu> {
+    let instance = Instance::default();
+    let found = pollster::block_on(instance.request_adapter(&RequestAdapterOptions::default()))
+        .and_then(|a| {
+            let features =
+                a.features() & (Features::TIMESTAMP_QUERY | Features::INDIRECT_FIRST_INSTANCE);
+            pollster::block_on(a.request_device(
+                &DeviceDescriptor {
+                    required_features: features,
+                    ..Default::default()
+                },
+                None,
+            ))
+            .ok()
+        });
+    if found.is_none() {
+        assert!(
+            std::env::var_os("PURNA_REQUIRE_GPU").is_none(),
+            "no adapter"
+        );
+        eprintln!("SKIPPED GPU test: no adapter");
+    }
+    found.map(|(d, q)| Gpu { d, q })
+}
+/// Draw and read the colour target back as tightly packed RGBA.
+pub(crate) fn render(
+    g: &Gpu,
+    r: &mut Renderer,
+    m: &DataModel,
+    camera: Camera,
+    size: [u32; 2],
+) -> Vec<[u8; 4]> {
+    r.resize(&g.d, size);
+    r.draw(&g.d, &g.q, m, camera, false, false).unwrap();
+    let row = (size[0] * 4).next_multiple_of(256);
+    let buffer = g.d.create_buffer(&BufferDescriptor {
+        label: None,
+        size: u64::from(row) * u64::from(size[1]),
+        usage: BufferUsages::COPY_DST | BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let texture = r.color_texture(&g.d);
+    let mut enc = g.d.create_command_encoder(&Default::default());
+    enc.copy_texture_to_buffer(
+        texture.as_image_copy(),
+        TexelCopyBufferInfo {
+            buffer: &buffer,
+            layout: TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(row),
+                rows_per_image: None,
+            },
+        },
+        texture.size(),
+    );
+    g.q.submit([enc.finish()]);
+    buffer.slice(..).map_async(MapMode::Read, |r| r.unwrap());
+    g.d.poll(Maintain::Wait);
+    let data = buffer.slice(..).get_mapped_range();
+    data.chunks(row as usize)
+        .flat_map(|line| line[..size[0] as usize * 4].as_chunks::<4>().0.to_vec())
+        .collect()
+}
+
+fn red(p: [u8; 4]) -> bool {
+    u16::from(p[0]) > u16::from(p[1]) * 2 && u16::from(p[0]) > u16::from(p[2]) * 2 && p[0] > 40
+}
+
+/// Camera at the origin looking down +Z, no default scenery in the way.
+fn test_camera() -> Camera {
+    Camera {
+        eye: Vec3::ZERO,
+        fov: 1.05,
+        yaw: 0.,
+        pitch: 0.,
+        distance: 10.,
+    }
+}
+fn empty_scene() -> DataModel {
+    let mut m = DataModel::new();
+    let ws = m.service(C::Workspace);
+    for child in m.children(ws).to_vec() {
+        if m.class(child).is_some_and(|c| c.is_base_part()) {
+            m.destroy(child).unwrap();
+        }
+    }
+    m
+}
+fn red_part(m: &mut DataModel, class: C, pos: [f32; 3], size: [f32; 3]) -> InstanceId {
+    let id = m.create(class, m.service(C::Workspace)).unwrap();
+    m.set_property(id, "Position", Value::Vector3(pos)).unwrap();
+    m.set_property(id, "Size", Value::Vector3(size)).unwrap();
+    m.set_property(id, "Color", Value::Color3([1., 0., 0.]))
+        .unwrap();
+    m.set_property(id, "CastShadow", Value::Bool(false))
+        .unwrap();
+    id
+}
+
+/// A long bar whose centre is far outside the frustum but whose tip reaches into the picture.
+/// Every screen edge and several aspect ratios; opaque (GPU culled) and transparent (CPU culled).
+#[test]
+fn parts_with_only_a_tip_on_screen_are_drawn() {
+    let Some(g) = gpu() else { return };
+    let camera = test_camera();
+    let mut failures = vec![];
+    for size in [[320u32, 180], [180, 320], [480, 160]] {
+        let aspect = size[0] as f32 / size[1] as f32;
+        let half_y = 10. * (1.05f32 / 2.).tan();
+        let half_x = half_y * aspect;
+        for alpha in [0.0, 0.3] {
+            for (sx, sy) in [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)] {
+                let mut m = empty_scene();
+                // The bar ends 1.5 studs inside the edge and extends 40 studs outwards.
+                let (hx, hy) = (half_x - 1.5, half_y - 1.5);
+                let pos = [sx * (hx + 20.), sy * (hy + 20.), 10.];
+                let bar = [
+                    if sx != 0. { 40. } else { 1. },
+                    if sy != 0. { 40. } else { 1. },
+                    0.2,
+                ];
+                let id = red_part(&mut m, C::Part, pos, bar);
+                m.set_property(id, "Transparency", Value::Number(alpha))
+                    .unwrap();
+                let mut r = Renderer::new(&g.d);
+                let image = render(&g, &mut r, &m, camera, size);
+                if !image.iter().any(|&p| red(p)) {
+                    failures.push((size, alpha, sx, sy));
+                }
+            }
+        }
+    }
+    assert!(failures.is_empty(), "culled although visible: {failures:?}");
+}
+
+/// Many parts through incremental sync, compared pixel for pixel with a fresh renderer.
+#[test]
+fn many_parts_edits_match_a_fresh_renderer() {
+    let Some(g) = gpu() else { return };
+    let camera = test_camera();
+    let size = [256, 144];
+    let mut m = empty_scene();
+    let ids: Vec<_> = (0..300)
+        .map(|i| {
+            let (x, y) = ((i % 20) as f32 * 2. - 19., (i / 20) as f32 * 2. - 14.);
+            red_part(&mut m, C::Part, [x, y, 18. + (i % 7) as f32], [1.; 3])
+        })
+        .collect();
+    let mut kept = Renderer::new(&g.d);
+    render(&g, &mut kept, &m, camera, size);
+    for step in 0..4 {
+        for (i, &id) in ids.iter().enumerate().skip(step).step_by(9) {
+            let x = (i % 37) as f32 - 18.;
+            m.set_property(id, "Position", Value::Vector3([x, step as f32 * 3., 16.]))
+                .unwrap();
+        }
+        red_part(
+            &mut m,
+            C::Part,
+            [-12. + step as f32 * 8., -8., 14.],
+            [2.; 3],
+        );
+        let a = render(&g, &mut kept, &m, camera, size);
+        let b = render(&g, &mut Renderer::new(&g.d), &m, camera, size);
+        let diff = a
+            .iter()
+            .zip(&b)
+            .filter(|(a, b)| red(**a) != red(**b))
+            .count();
+        assert!(diff < 8, "step {step}: {diff} pixels differ");
+    }
+}
+
+/// Imported geometry is not guaranteed to fit the unit box (hand edited or older files).
+#[test]
+fn mesh_vertices_outside_the_unit_box_are_not_culled() {
+    let Some(g) = gpu() else { return };
+    let camera = test_camera();
+    let mut m = empty_scene();
+    // Centre is off screen to the right; one long triangle reaches back to the middle.
+    let id = red_part(&mut m, C::MeshPart, [14., 0., 10.], [1.; 3]);
+    let tri = [[-15., 0.5, 0.], [0., -0.5, 0.], [0., 0.5, 0.]];
+    let both: Vec<_> = tri.iter().chain(tri.iter().rev()).copied().collect();
+    m.set_geometry(id, both.into()).unwrap();
+    let image = render(&g, &mut Renderer::new(&g.d), &m, camera, [320, 180]);
+    assert!(image.iter().any(|&p| red(p)), "mesh tip was culled");
+}
+
+/// Random rotated boxes, cameras and edits: anything with a surface point inside the frustum
+/// must survive the hierarchy and box tests.
+#[test]
+fn fuzzed_visibility_is_conservative() {
+    let mut seed = 0x2545_f491_4f6c_dd1du64;
+    let mut rand = move |lo: f32, hi: f32| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        lo + (hi - lo) * (seed % 100_000) as f32 / 100_000.
+    };
+    let mut m = empty_scene();
+    let mut ids = vec![];
+    for _ in 0..200 {
+        let pos = [rand(-60., 60.), rand(-30., 30.), rand(-60., 60.)];
+        let size = [rand(0.2, 40.), rand(0.2, 6.), rand(0.2, 6.)];
+        let id = red_part(&mut m, C::Part, pos, size);
+        let rot = [rand(-180., 180.), rand(-180., 180.), rand(-180., 180.)];
+        m.set_property(id, "Rotation", Value::Vector3(rot)).unwrap();
+        ids.push(id);
+    }
+    let mut world = World::extract(&m);
+    for round in 0..40 {
+        for k in 0..5 {
+            let id = ids[(round * 7 + k * 31) % ids.len()];
+            let pos = [rand(-60., 60.), rand(-30., 30.), rand(-60., 60.)];
+            m.set_property(id, "Position", Value::Vector3(pos)).unwrap();
+            let size = [rand(0.2, 40.), rand(0.2, 6.), rand(0.2, 6.)];
+            m.set_property(id, "Size", Value::Vector3(size)).unwrap();
+        }
+        ids.push(red_part(
+            &mut m,
+            C::Part,
+            [rand(-20., 20.), 0., rand(-20., 20.)],
+            [2.; 3],
+        ));
+        world.sync(&m);
+        let camera = Camera {
+            eye: Vec3::new(rand(-20., 20.), rand(-10., 10.), rand(-20., 20.)),
+            fov: rand(0.4, 2.),
+            yaw: rand(-std::f32::consts::PI, std::f32::consts::PI),
+            pitch: rand(-1.4, 1.4),
+            distance: 10.,
+        };
+        let vp = camera.matrix(rand(0.4, 3.));
+        let seen: std::collections::HashSet<_> = world.visible(vp, &[]).into_iter().collect();
+        for (slot, matrix) in world.transforms.iter().enumerate() {
+            let inside = (0..6 * 36).any(|i| {
+                let (face, u, v) = (
+                    i / 36,
+                    (i % 6) as f32 / 5. - 0.5,
+                    (i / 6 % 6) as f32 / 5. - 0.5,
+                );
+                let side = if face % 2 == 0 { 0.5 } else { -0.5 };
+                let p = match face / 2 {
+                    0 => Vec3::new(side, u, v),
+                    1 => Vec3::new(u, side, v),
+                    _ => Vec3::new(u, v, side),
+                };
+                let c = vp * *matrix * p.extend(1.);
+                c.w > 0.1 && c.x.abs() < c.w && c.y.abs() < c.w && c.z > 0. && c.z < c.w
+            });
+            assert!(!inside || seen.contains(&slot), "round {round} slot {slot}");
+        }
+    }
+}
+
+/// A posed (skinned) or interpolated object must be culled by what is drawn, not by where the
+/// committed Part is.
+#[test]
+fn interpolated_pose_entering_the_screen_is_drawn() {
+    let Some(g) = gpu() else { return };
+    let camera = test_camera();
+    for alpha in [0.0, 0.3] {
+        let mut m = empty_scene();
+        let id = red_part(&mut m, C::Part, [40., 0., 10.], [1.; 3]);
+        m.set_property(id, "Transparency", Value::Number(alpha))
+            .unwrap();
+        let mut r = Renderer::new(&g.d);
+        r.presentation(&m, std::iter::once((id, [0., 0., 10.], [0., 0., 0., 1.])));
+        let image = render(&g, &mut r, &m, camera, [320, 180]);
+        assert!(image.iter().any(|&p| red(p)), "alpha {alpha}");
+    }
+}
+
+#[test]
+fn skinned_bounds_cover_the_whole_clip() {
+    let clip = purna_render::animation::Animation::load(std::path::Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/hinge.gltf"
+    )))
+    .unwrap();
+    let half = clip.half_extent().unwrap();
+    let mut widest = Vec3::ZERO;
+    for step in 0..97 {
+        let pose = clip.palette(step as f32 * 0.0413).unwrap();
+        for [p, j, w] in &clip.influences {
+            let p = Vec3::new(p[0], p[1], p[2]);
+            let q = (0..4).fold(Vec3::ZERO, |q, i| {
+                q + pose[j[i] as usize].transform_point3(p) * w[i]
+            });
+            widest = widest.max(q.abs());
+        }
+    }
+    assert!(widest.cmple(half + 1e-4).all(), "{widest} outside {half}");
+    // The bend really does leave the unit box that culling used to assume.
+    assert!(widest.max_element() > 0.5, "{widest}");
+}

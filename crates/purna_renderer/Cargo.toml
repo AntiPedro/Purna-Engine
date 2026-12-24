@@ -12,3 +12,6 @@ glam="=0.33.12"
 bytemuck={version="1",features=["derive"]}
 
 image={version="0.25",default-features=false,features=["png"]}
+
+[dev-dependencies]
+pollster = "0.4"

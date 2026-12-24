@@ -61,7 +61,9 @@ impl Cache {
             dimension: TextureDimension::D2,
             mip_level_count: 1,
             sample_count: 1,
-            usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING,
+            usage: TextureUsages::RENDER_ATTACHMENT
+                | TextureUsages::TEXTURE_BINDING
+                | TextureUsages::COPY_SRC,
             view_formats: &[],
         });
         self.targets.insert(key, t.clone());

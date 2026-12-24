@@ -5,8 +5,9 @@ struct Draw { indices:u32, count:atomic<u32>, start:u32, base:i32, first:u32, ca
 @group(0) @binding(1) var<storage,read> objects:array<ObjectData>;
 @group(0) @binding(2) var<storage,read_write> compact:array<ObjectData>;
 @group(0) @binding(3) var<storage,read_write> draws:array<Draw>;
-fn inside(p:vec4f)->bool {
-    return p.w+.5*dot(abs(p.xyz),vec3f(1.))>=0.;
+// material.yzw holds the local half extents of the mesh.
+fn inside(p:vec4f, half:vec3f)->bool {
+    return p.w+dot(abs(p.xyz),half)>=0.;
 }
 @compute @workgroup_size(64)
 fn cull(@builtin(global_invocation_id) id:vec3u, @builtin(num_workgroups) groups:vec3u) {
@@ -15,7 +16,8 @@ fn cull(@builtin(global_invocation_id) id:vec3u, @builtin(num_workgroups) groups
         let slot=first+i;
         let rows=transpose(vp*objects[slot].model);
         let w=rows[3];
-        if inside(w+rows[0]) && inside(w-rows[0]) && inside(w+rows[1]) && inside(w-rows[1]) && inside(rows[2]) && inside(w-rows[2]) {
+        let h=objects[slot].material.yzw;
+        if inside(w+rows[0],h) && inside(w-rows[0],h) && inside(w+rows[1],h) && inside(w-rows[1],h) && inside(rows[2],h) && inside(w-rows[2],h) {
             let dst=first+atomicAdd(&draws[id.y].count,1u);
             compact[dst]=objects[slot];
         }

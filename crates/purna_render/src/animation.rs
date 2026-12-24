@@ -179,6 +179,42 @@ impl Animation {
         }
         Ok(out)
     }
+    /// Symmetric bound of every posed vertex over the clip, in normalized local space.
+    ///
+    /// A skinned point is a weighted average of the joint-transformed point, so the union of the
+    /// transformed per-joint boxes contains it. Poses are sampled 240 times with 2 % slack.
+    pub fn half_extent(&self) -> Result<Vec3, String> {
+        let mut boxes = vec![None::<(Vec3, Vec3)>; self.skin.joints.len()];
+        for [p, joints, weights] in &self.influences {
+            let p = Vec4::from(*p).truncate();
+            for i in 0..4 {
+                if weights[i] > 0. {
+                    let b = boxes[joints[i] as usize].get_or_insert((p, p));
+                    *b = (b.0.min(p), b.1.max(p));
+                }
+            }
+        }
+        let mut half = Vec3::ZERO;
+        const SAMPLES: u32 = 240;
+        for step in 0..SAMPLES {
+            let pose = self.palette(self.clip.duration * step as f32 / SAMPLES as f32)?;
+            for (m, b) in pose.iter().zip(&boxes) {
+                let Some((lo, hi)) = b else { continue };
+                for corner in 0..8 {
+                    let pick = |axis: usize| {
+                        if corner >> axis & 1 == 0 {
+                            lo[axis]
+                        } else {
+                            hi[axis]
+                        }
+                    };
+                    let point = m.transform_point3(Vec3::new(pick(0), pick(1), pick(2)));
+                    half = half.max(point.abs());
+                }
+            }
+        }
+        Ok(half * 1.02)
+    }
     pub fn palette(&self, seconds: f32) -> Result<Vec<Mat4>, String> {
         if !seconds.is_finite() {
             return Err("Invalid clip time".into());
