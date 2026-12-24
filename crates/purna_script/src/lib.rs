@@ -7,7 +7,8 @@ mod number_format;
 mod remote;
 mod services;
 pub use cpp::{
-    compile as compile_cpp, find_sdk as find_wasi_sdk, is_cpp, HEADER as CPP_HEADER,
+    compile as compile_cpp, cpp_sources, find_sdk as find_wasi_sdk, is_cpp,
+    is_ready as is_cpp_ready, module_key, preload as preload_cpp, HEADER as CPP_HEADER,
     TEMPLATE as CPP_TEMPLATE,
 };
 use mlua::{

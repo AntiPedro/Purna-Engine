@@ -7,7 +7,7 @@ use crate::cframe::Frame;
 use glam::{Mat3, Quat, Vec3};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{LazyLock, Mutex};
 use wasmi::{
     AsContext, AsContextMut, Caller, Config, Engine, ExternType, Linker, Memory, Module, Store,
     StoreLimits, StoreLimitsBuilder, TypedFunc, Val,
@@ -113,12 +113,62 @@ const FLAGS: &[&str] = &[
     "-Wl,--max-memory=67108864",
 ];
 
+/// Modules (or compiler diagnostics) known to this process, by [`module_key`].
+static MEMO: LazyLock<Mutex<HashMap<u64, Built>>> = LazyLock::new(Default::default);
+/// A compiled module, or the diagnostics that explain why there is none.
+type Built = std::result::Result<Vec<u8>, String>;
+
+/// Stable identity of a compiled module: API header, compiler flags and source (FNV-1a).
+pub fn module_key(source: &str) -> u64 {
+    [HEADER, source]
+        .into_iter()
+        .chain(FLAGS.iter().copied())
+        .flat_map(|part| part.bytes().chain([0]))
+        .fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x100_0000_01b3)
+        })
+}
+fn memo() -> std::sync::MutexGuard<'static, HashMap<u64, Built>> {
+    MEMO.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+fn cached_path(key: u64) -> PathBuf {
+    cache_dir().join(format!("{key:016x}.wasm"))
+}
+/// Register a module shipped with a packaged game, so no compiler is needed.
+pub fn preload(key: u64, wasm: Vec<u8>) {
+    memo().insert(key, Ok(wasm));
+}
+/// Whether [`compile`] would return without starting the compiler.
+pub fn is_ready(source: &str) -> bool {
+    let key = module_key(source);
+    memo().contains_key(&key) || cached_path(key).is_file()
+}
+/// C++ `Script`/`LocalScript` sources anywhere in the model, as (name, source).
+pub fn cpp_sources(d: &DataModel) -> Vec<(String, String)> {
+    let mut found = vec![];
+    let mut stack = vec![d.root()];
+    while let Some(id) = stack.pop() {
+        stack.extend_from_slice(d.children(id));
+        if !matches!(d.class(id), Some(C::Script | C::LocalScript)) {
+            continue;
+        }
+        if let Some(purna_core::Value::Text(source)) = d.property(id, "Source") {
+            if is_cpp(source) {
+                found.push((d.name(id).unwrap_or("Script").to_owned(), source.clone()));
+            }
+        }
+    }
+    found
+}
+
 /// Compile one C++ script to a WebAssembly module (cached by content hash).
 pub fn compile(name: &str, source: &str) -> std::result::Result<Vec<u8>, String> {
-    use std::hash::{Hash, Hasher};
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    (HEADER, source, FLAGS).hash(&mut hasher);
-    let cached = cache_dir().join(format!("{:016x}.wasm", hasher.finish()));
+    let key = module_key(source);
+    if let Some(known) = memo().get(&key) {
+        return known.clone();
+    }
+    let cached = cached_path(key);
     if let Ok(bytes) = std::fs::read(&cached) {
         return Ok(bytes);
     }
@@ -153,10 +203,19 @@ pub fn compile(name: &str, source: &str) -> std::result::Result<Vec<u8>, String>
             .arg(&src)
             .arg("-o")
             .arg(&out)
-            .stdout(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::piped())
             .spawn()
             .map_err(|e| format!("cannot start clang++: {e}"))?;
+        let mut pipe = child.stderr.take();
+        let reader = std::thread::spawn(move || {
+            use std::io::Read;
+            let mut buf = vec![];
+            if let Some(e) = pipe.as_mut() {
+                let _ = e.read_to_end(&mut buf);
+            }
+            String::from_utf8_lossy(&buf).into_owned()
+        });
         let started = Instant::now();
         let status = loop {
             if let Some(s) = child.try_wait().map_err(|e| e.to_string())? {
@@ -168,19 +227,16 @@ pub fn compile(name: &str, source: &str) -> std::result::Result<Vec<u8>, String>
             }
             std::thread::sleep(Duration::from_millis(20));
         };
-        let mut text = String::new();
-        if let Some(mut e) = child.stderr.take() {
-            use std::io::Read;
-            let mut buf = vec![];
-            let _ = e.read_to_end(&mut buf);
-            text = String::from_utf8_lossy(&buf).into_owned();
-        }
+        let text = reader.join().unwrap_or_default();
         if !status.success() {
             let text = text.replace(&format!("{}/", work.display()), "");
-            return Err(format!(
+            let message = format!(
                 "C++ error:\n{}",
                 text.chars().take(3000).collect::<String>()
-            ));
+            );
+            // Diagnostics depend only on the source: do not recompile it on the UI thread.
+            memo().insert(key, Err(message.clone()));
+            return Err(message);
         }
         std::fs::read(&out).map_err(|e| e.to_string())
     })();

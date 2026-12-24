@@ -60,6 +60,8 @@ fn layout() -> DockState<Panel> {
 struct Editor {
     assistant: assistant::Assistant,
     play: Option<play::Running>,
+    /// Background C++ build that Play is waiting for.
+    compiling: Option<(std::thread::JoinHandle<()>, String)>,
     history: interaction::History,
     viewport: viewport::Viewport,
     session: Session,
@@ -536,6 +538,26 @@ mod tests {
             assert!(!play.has_errors());
             let part = model.child(model.service(C::Workspace), "CppPart");
             assert!(part.is_some(), "C++ Start() should have created CppPart");
+        }
+        // Play from the editor builds in the background and starts when the build is done.
+        if purna_script::find_wasi_sdk().is_some() {
+            editor.model.set_property(
+                id,
+                "Source",
+                Value::Text(format!(
+                    "{}\n// {:?}",
+                    purna_script::CPP_TEMPLATE,
+                    std::time::Instant::now()
+                )),
+            )?;
+            editor.control("Play")?;
+            assert!(editor.play.is_none() && editor.compiling.is_some());
+            while editor.compiling.is_some() {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+                editor.poll_compile()?;
+            }
+            assert!(editor.play.is_some());
+            editor.control("Stop")?;
         }
         Ok(())
     }

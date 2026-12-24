@@ -13,24 +13,66 @@ use purna_renderer::{Camera, Renderer};
 use purna_runtime::{Input, Mode, Play};
 use std::{collections::HashSet, env, fs, io::Write, sync::OnceLock, time::Instant};
 static PROJECT: OnceLock<String> = OnceLock::new();
+/// Scene only (no compiled scripts).
 const MAGIC: &[u8] = b"PURNAPK1";
-fn project(data: &[u8]) -> Result<Option<&str>> {
-    let Some(data) = data.strip_suffix(MAGIC) else {
-        return Ok(None);
-    };
+/// Scene preceded by the compiled WebAssembly of its C++ scripts.
+const MAGIC_WASM: &[u8] = b"PURNAPK2";
+/// Split `...payload | u64 length` from the end of `data`.
+fn take(data: &[u8]) -> Result<(&[u8], &[u8])> {
     let (content, len) = data
         .split_at_checked(data.len().checked_sub(8).ok_or("Bad header")?)
         .ok_or("Bad trailer")?;
     let size = usize::try_from(u64::from_le_bytes(len.try_into()?))?;
-    Ok(Some(std::str::from_utf8(
-        &content[content.len().checked_sub(size).ok_or("Truncated scene")?..],
-    )?))
+    Ok(content.split_at(content.len().checked_sub(size).ok_or("Truncated package")?))
+}
+fn append(out: &mut Vec<u8>, payload: &[u8]) {
+    out.extend_from_slice(payload);
+    out.extend_from_slice(&(payload.len() as u64).to_le_bytes());
+}
+/// Trailer of a packaged game: compiled modules, scene, magic.
+fn package(scene: &str, modules: &[(u64, Vec<u8>)]) -> Vec<u8> {
+    let mut blob = vec![];
+    for (key, wasm) in modules {
+        append(&mut blob, wasm);
+        blob.extend_from_slice(&key.to_le_bytes());
+    }
+    let mut out = vec![];
+    append(&mut out, &blob);
+    append(&mut out, scene.as_bytes());
+    out.extend_from_slice(MAGIC_WASM);
+    out
+}
+/// Register the modules of a PURNAPK2 package.
+fn load_modules(data: &[u8]) -> Result<()> {
+    let Some(data) = data.strip_suffix(MAGIC_WASM) else {
+        return Ok(());
+    };
+    let mut blob = take(take(data)?.0)?.1;
+    while !blob.is_empty() {
+        let (rest, key) = blob
+            .split_at_checked(blob.len().checked_sub(8).ok_or("Bad module")?)
+            .ok_or("Bad module")?;
+        let (rest, wasm) = take(rest)?;
+        purna_script::preload_cpp(u64::from_le_bytes(key.try_into()?), wasm.to_vec());
+        blob = rest;
+    }
+    Ok(())
+}
+fn project(data: &[u8]) -> Result<Option<&str>> {
+    let Some(data) = data
+        .strip_suffix(MAGIC)
+        .or_else(|| data.strip_suffix(MAGIC_WASM))
+    else {
+        return Ok(None);
+    };
+    Ok(Some(std::str::from_utf8(take(data)?.1)?))
 }
 fn main() -> Result<()> {
     let exe = env::current_exe()?;
     let data = fs::read(&exe)?;
     let args: Vec<_> = env::args_os().skip(1).collect();
     let scene = if let Some(text) = project(&data)? {
+        load_modules(&data)?;
         text.to_owned()
     } else if let Some(command @ ("run" | "stats" | "--check")) =
         args.first().and_then(|a| a.to_str())
@@ -83,7 +125,16 @@ fn main() -> Result<()> {
         return Ok(());
     } else if args.first().is_some_and(|a| a == "build") {
         let text = fs::read_to_string(args.get(1).ok_or("purna build project.purna [output]")?)?;
-        DataModel::from_purna(&text)?;
+        // Compile now so the player never needs wasi-sdk.
+        let model = DataModel::from_purna(&text)?;
+        let modules = purna_script::cpp_sources(&model)
+            .iter()
+            .map(|(name, source)| {
+                purna_script::compile_cpp(name, source)
+                    .map(|wasm| (purna_script::module_key(source), wasm))
+                    .map_err(|e| format!("{name}: {e}"))
+            })
+            .collect::<std::result::Result<Vec<_>, _>>()?;
         let out = args.get(2).cloned().unwrap_or_else(|| {
             if cfg!(windows) {
                 "game.exe".into()
@@ -96,9 +147,7 @@ fn main() -> Result<()> {
             .create_new(true)
             .open(&out)?;
         file.write_all(&data)?;
-        file.write_all(text.as_bytes())?;
-        file.write_all(&(text.len() as u64).to_le_bytes())?;
-        file.write_all(MAGIC)?;
+        file.write_all(&package(&text, &modules))?;
         file.sync_all()?;
         fs::set_permissions(&out, fs::metadata(exe)?.permissions())?;
         return Ok(());
@@ -258,4 +307,23 @@ fn package_boundaries() -> Result<()> {
     assert_eq!(project(&bytes)?, Some("scene"));
     assert!(project(MAGIC).is_err());
     Ok(())
+}
+
+#[test]
+fn package_carries_scene_and_modules() {
+    let source = "// C++\n// shipped with the package, never compiled";
+    let key = purna_script::module_key(source);
+    let mut file = b"player executable".to_vec();
+    file.extend(package(
+        "scene text",
+        &[(key, vec![0, 97, 115, 109]), (7, vec![1])],
+    ));
+    assert_eq!(project(&file).unwrap(), Some("scene text"));
+    assert!(!purna_script::is_cpp_ready(source));
+    load_modules(&file).unwrap();
+    assert!(purna_script::is_cpp_ready(source));
+    assert_eq!(
+        purna_script::compile_cpp("Shipped", source).unwrap(),
+        [0, 97, 115, 109]
+    );
 }

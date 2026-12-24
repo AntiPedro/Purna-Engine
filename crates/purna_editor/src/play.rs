@@ -15,6 +15,7 @@ impl Editor {
     pub(super) fn control(&mut self, label: &str) -> Result<()> {
         match label {
             "Stop" => {
+                self.compiling = None;
                 if let Some(state) = self.play.take() {
                     state.sim.stop(&mut self.model);
                     self.session.dirty = state.dirty;
@@ -32,6 +33,9 @@ impl Editor {
             _ => {
                 if let Some(state) = &mut self.play {
                     state.sim.pause(false);
+                    return Ok(());
+                }
+                if self.compile_first(label) {
                     return Ok(());
                 }
                 self.checkpoint();
@@ -60,6 +64,38 @@ impl Editor {
             }
         }
         Ok(())
+    }
+    /// Start a background build when a C++ script has no module yet. Play resumes from
+    /// [`Self::poll_compile`], so the UI never waits for clang.
+    fn compile_first(&mut self, label: &str) -> bool {
+        if self.compiling.is_some() {
+            return true;
+        }
+        let mut sources = purna_script::cpp_sources(&self.model);
+        sources.retain(|(_, source)| !purna_script::is_cpp_ready(source));
+        if sources.is_empty() || purna_script::find_wasi_sdk().is_none() {
+            return false;
+        }
+        self.panes
+            .info(&format!("Compiling {} C++ script(s)…", sources.len()));
+        let worker = std::thread::spawn(move || {
+            for (name, source) in sources {
+                // Diagnostics are remembered and reported by Play itself.
+                let _ = purna_script::compile_cpp(&name, &source);
+            }
+        });
+        self.compiling = Some((worker, label.to_owned()));
+        true
+    }
+    pub(super) fn poll_compile(&mut self) -> Result<()> {
+        if !self.compiling.as_ref().is_some_and(|c| c.0.is_finished()) {
+            return Ok(());
+        }
+        let Some((worker, label)) = self.compiling.take() else {
+            return Ok(());
+        };
+        worker.join().map_err(|_| "C++ build thread failed")?;
+        self.control(&label)
     }
     /// ClickDetectors: hover and click under the cursor while the scene is playing.
     pub(super) fn play_pointer(&mut self, rect: egui::Rect, r: &egui::Response) {
@@ -90,6 +126,12 @@ impl Editor {
         }
     }
     pub(super) fn simulate(&mut self, ctx: &egui::Context) {
+        if self.compiling.is_some() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
+            if let Err(e) = self.poll_compile() {
+                self.panes.error(e.to_string());
+            }
+        }
         let Some(state) = self.play.as_mut() else {
             return;
         };
