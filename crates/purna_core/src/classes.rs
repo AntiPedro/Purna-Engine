@@ -1202,13 +1202,7 @@ const SCRIPT_PROPS: &[PropDef] = &[
         "Behavior",
         PropKind::Enum(&["Automatic", "Server", "Client"], 0),
     ),
-    p(
-        "Source",
-        "Data",
-        PropKind::Text(
-            "#include <Purna.hpp>\n\nvoid Start() {\n    std::cout << \"Hello, Purna!\" << std::endl;\n}\n",
-        ),
-    ),
+    p("Source", "Data", PropKind::Text("print(\"Hello, Purna!\")")),
 ];
 const LOCAL_LIGHT: &[PropDef] = &[
     p("Enabled", "Behavior", PropKind::Bool(true)),
