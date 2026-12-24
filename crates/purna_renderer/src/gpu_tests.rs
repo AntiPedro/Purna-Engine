@@ -361,3 +361,31 @@ fn fog_follows_lighting_and_atmosphere() {
         }
     }
 }
+
+/// Cached shadow maps must give the same picture as freshly drawn ones.
+#[test]
+fn reused_shadow_maps_match_a_fresh_renderer() {
+    let Some(g) = gpu() else { return };
+    let mut m = DataModel::new();
+    for i in 0..40 {
+        let pos = [(i % 8) as f32 * 3. - 10., 2., (i / 8) as f32 * 3.];
+        let id = red_part(&mut m, C::Part, pos, [1., 3., 1.]);
+        m.set_property(id, "CastShadow", Value::Bool(true)).unwrap();
+    }
+    let mut camera = Camera::default();
+    let mut kept = Renderer::new(&g.d);
+    let size = [256, 144];
+    for step in 0..6 {
+        camera.rotate(0.013, 0.002, false);
+        camera.translate(Vec3::new(0.11, 0., 0.07));
+        if step == 3 {
+            let light = m.service(C::Lighting);
+            m.set_property(light, "ClockTime", Value::Number(10.))
+                .unwrap();
+        }
+        let a = render(&g, &mut kept, &m, camera, size);
+        let b = render(&g, &mut Renderer::new(&g.d), &m, camera, size);
+        let diff = a.iter().zip(&b).filter(|(a, b)| a != b).count();
+        assert!(diff < 16, "step {step}: {diff} pixels differ");
+    }
+}

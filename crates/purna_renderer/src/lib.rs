@@ -1,4 +1,6 @@
 //! Purna's native scene renderer, independent of egui.
+#[cfg(test)]
+mod bench;
 mod cull;
 mod gpu;
 #[cfg(test)]
