@@ -1,0 +1,384 @@
+// Purna Engine C++ scripting API (MIT, independently authored).
+//
+// Scripts are ordinary C++20 compiled by wasi-sdk to WebAssembly (wasm32-wasi, reactor model,
+// no exceptions) and run inside the engine. Define any of
+//     void Start();            // once, when Play starts
+//     void Update(float dt);   // every frame (RunService.Heartbeat cadence)
+// and talk to the scene through Instance / Vector3 / Color3 / CFrame below.
+#pragma once
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <functional>
+#include <iostream>
+#include <string>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
+namespace purna_abi {
+// One marshalled value (56 bytes). Must match crates/purna_script/src/cpp.rs.
+enum Tag : uint32_t { NIL = 0, BOOL, NUMBER, STRING, REF, VEC3, CFRAME, ARRAY };
+struct Slot {
+    uint32_t tag;
+    uint32_t n;  // bool value, string length, ref handle or array length
+    union {
+        double num;
+        uint32_t ptr;  // guest address of string bytes or array of Slot
+        float f[12];
+    };
+};
+#define PURNA_IMPORT(name) __attribute__((import_module("purna"), import_name(name)))
+extern "C" {
+PURNA_IMPORT("log") void p_log(int32_t level, const char* p, uint32_t len);
+PURNA_IMPORT("get") void p_get(uint32_t h, const char* k, uint32_t kl, Slot* out);
+PURNA_IMPORT("set") void p_set(uint32_t h, const char* k, uint32_t kl, const Slot* v);
+PURNA_IMPORT("call")
+void p_call(uint32_t h, const char* n, uint32_t nl, const Slot* args, uint32_t nargs, Slot* out);
+PURNA_IMPORT("static_call")
+void p_static_call(const char* ns, uint32_t nsl, const char* fn, uint32_t fnl, const Slot* args,
+                   uint32_t nargs, Slot* out);
+PURNA_IMPORT("global") void p_global(const char* n, uint32_t nl, Slot* out);
+PURNA_IMPORT("connect") int32_t p_connect(uint32_t h, const char* e, uint32_t el, uint32_t cb);
+PURNA_IMPORT("disconnect") void p_disconnect(int32_t conn);
+}
+}  // namespace purna_abi
+
+struct Vector3 {
+    float x = 0, y = 0, z = 0;
+    Vector3() = default;
+    Vector3(float x, float y, float z) : x(x), y(y), z(z) {}
+    Vector3 operator+(Vector3 o) const { return {x + o.x, y + o.y, z + o.z}; }
+    Vector3 operator-(Vector3 o) const { return {x - o.x, y - o.y, z - o.z}; }
+    Vector3 operator-() const { return {-x, -y, -z}; }
+    Vector3 operator*(float s) const { return {x * s, y * s, z * s}; }
+    Vector3 operator/(float s) const { return {x / s, y / s, z / s}; }
+    bool operator==(Vector3 o) const { return x == o.x && y == o.y && z == o.z; }
+    float Dot(Vector3 o) const { return x * o.x + y * o.y + z * o.z; }
+    Vector3 Cross(Vector3 o) const {
+        return {y * o.z - z * o.y, z * o.x - x * o.z, x * o.y - y * o.x};
+    }
+    float Magnitude() const { return std::sqrt(Dot(*this)); }
+    Vector3 Unit() const {
+        float m = Magnitude();
+        return m > 0 ? *this / m : Vector3();
+    }
+    Vector3 Lerp(Vector3 o, float t) const { return *this + (o - *this) * t; }
+};
+inline Vector3 operator*(float s, Vector3 v) { return v * s; }
+
+struct Color3 {
+    float r = 0, g = 0, b = 0;
+    Color3() = default;
+    Color3(float r, float g, float b) : r(r), g(g), b(b) {}
+    static Color3 FromRGB(int r, int g, int b) { return {r / 255.f, g / 255.f, b / 255.f}; }
+};
+
+// Rotation is column-major (right, up, back); position is separate.
+struct CFrame {
+    Vector3 p;
+    float m[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+    CFrame() = default;
+    CFrame(float x, float y, float z) : p(x, y, z) {}
+    explicit CFrame(Vector3 v) : p(v) {}
+    static CFrame Angles(float rx, float ry, float rz);
+    Vector3 Position() const { return p; }
+    Vector3 RightVector() const { return {m[0], m[1], m[2]}; }
+    Vector3 UpVector() const { return {m[3], m[4], m[5]}; }
+    Vector3 LookVector() const { return {-m[6], -m[7], -m[8]}; }
+    Vector3 operator*(Vector3 v) const {
+        return {p.x + m[0] * v.x + m[3] * v.y + m[6] * v.z,
+                p.y + m[1] * v.x + m[4] * v.y + m[7] * v.z,
+                p.z + m[2] * v.x + m[5] * v.y + m[8] * v.z};
+    }
+    CFrame operator*(const CFrame& o) const {
+        CFrame r;
+        r.p = *this * o.p;
+        for (int c = 0; c < 3; ++c)
+            for (int row = 0; row < 3; ++row)
+                r.m[c * 3 + row] = m[row] * o.m[c * 3] + m[3 + row] * o.m[c * 3 + 1] +
+                                   m[6 + row] * o.m[c * 3 + 2];
+        return r;
+    }
+};
+
+class Instance;
+class Value {
+public:
+    purna_abi::Tag tag = purna_abi::NIL;
+    bool b = false;
+    double num = 0;
+    std::string str;
+    uint32_t handle = 0;
+    float f[12] = {};
+    std::vector<Value> items;
+
+    Value() = default;
+    Value(std::nullptr_t) {}
+    Value(bool v) : tag(purna_abi::BOOL), b(v) {}
+    Value(int v) : tag(purna_abi::NUMBER), num(v) {}
+    Value(unsigned v) : tag(purna_abi::NUMBER), num(v) {}
+    Value(float v) : tag(purna_abi::NUMBER), num(v) {}
+    Value(double v) : tag(purna_abi::NUMBER), num(v) {}
+    Value(const char* v) : tag(purna_abi::STRING), str(v) {}
+    Value(std::string v) : tag(purna_abi::STRING), str(std::move(v)) {}
+    Value(Vector3 v) : tag(purna_abi::VEC3) { f[0] = v.x, f[1] = v.y, f[2] = v.z; }
+    Value(Color3 v) : tag(purna_abi::VEC3) { f[0] = v.r, f[1] = v.g, f[2] = v.b; }
+    Value(const CFrame& c) : tag(purna_abi::CFRAME) {
+        f[0] = c.p.x, f[1] = c.p.y, f[2] = c.p.z;
+        for (int i = 0; i < 9; ++i) f[3 + i] = c.m[i];
+    }
+    inline Value(const Instance& i);
+
+    bool IsNil() const { return tag == purna_abi::NIL; }
+    template <class T> T As() const;
+
+    void Encode(purna_abi::Slot& s) const {
+        std::memset(&s, 0, sizeof s);
+        s.tag = tag;
+        switch (tag) {
+            case purna_abi::BOOL: s.n = b; break;
+            case purna_abi::NUMBER: s.num = num; break;
+            case purna_abi::STRING:
+                s.n = (uint32_t)str.size();
+                s.ptr = (uint32_t)(uintptr_t)str.data();
+                break;
+            case purna_abi::REF: s.n = handle; break;
+            case purna_abi::VEC3:
+            case purna_abi::CFRAME: std::memcpy(s.f, f, sizeof f); break;
+            default: s.tag = purna_abi::NIL;
+        }
+    }
+    // Takes ownership of host-malloc'd memory referenced by the slot.
+    static Value Decode(const purna_abi::Slot& s) {
+        Value v;
+        v.tag = (purna_abi::Tag)s.tag;
+        switch (s.tag) {
+            case purna_abi::BOOL: v.b = s.n != 0; break;
+            case purna_abi::NUMBER: v.num = s.num; break;
+            case purna_abi::STRING: {
+                char* p = (char*)(uintptr_t)s.ptr;
+                v.str.assign(p, s.n);
+                std::free(p);
+                break;
+            }
+            case purna_abi::REF: v.handle = s.n; break;
+            case purna_abi::VEC3:
+            case purna_abi::CFRAME: std::memcpy(v.f, s.f, sizeof v.f); break;
+            case purna_abi::ARRAY: {
+                auto* a = (purna_abi::Slot*)(uintptr_t)s.ptr;
+                for (uint32_t i = 0; i < s.n; ++i) v.items.push_back(Decode(a[i]));
+                std::free(a);
+                break;
+            }
+            default: v.tag = purna_abi::NIL;
+        }
+        return v;
+    }
+};
+
+using Args = std::vector<Value>;
+
+inline Value Call(uint32_t handle, const std::string& name, const Args& args) {
+    std::vector<purna_abi::Slot> slots(args.size() + 1);
+    for (size_t i = 0; i < args.size(); ++i) args[i].Encode(slots[i]);
+    purna_abi::Slot out{};
+    purna_abi::p_call(handle, name.data(), (uint32_t)name.size(), slots.data(),
+                      (uint32_t)args.size(), &out);
+    return Value::Decode(out);
+}
+inline Value StaticCall(const std::string& ns, const std::string& fn, const Args& args) {
+    std::vector<purna_abi::Slot> slots(args.size() + 1);
+    for (size_t i = 0; i < args.size(); ++i) args[i].Encode(slots[i]);
+    purna_abi::Slot out{};
+    purna_abi::p_static_call(ns.data(), (uint32_t)ns.size(), fn.data(), (uint32_t)fn.size(),
+                             slots.data(), (uint32_t)args.size(), &out);
+    return Value::Decode(out);
+}
+
+inline CFrame CFrame::Angles(float rx, float ry, float rz) {
+    return StaticCall("CFrame", "Angles", {rx, ry, rz}).As<CFrame>();
+}
+
+// A property being read or assigned: `part["Anchored"] = true; Vector3 p = part["Position"];`
+class Prop {
+    uint32_t h_;
+    std::string key_;
+public:
+    Prop(uint32_t h, std::string key) : h_(h), key_(std::move(key)) {}
+    Prop& operator=(const Value& v) {
+        purna_abi::Slot s;
+        v.Encode(s);
+        purna_abi::p_set(h_, key_.data(), (uint32_t)key_.size(), &s);
+        return *this;
+    }
+    Prop& operator=(const Prop& o) { return *this = static_cast<Value>(o); }
+    operator Value() const {
+        purna_abi::Slot out{};
+        purna_abi::p_get(h_, key_.data(), (uint32_t)key_.size(), &out);
+        return Value::Decode(out);
+    }
+    template <class T> T As() const { return static_cast<Value>(*this).As<T>(); }
+    template <class T, class = std::enable_if_t<!std::is_same_v<T, Value>>> operator T() const {
+        return As<T>();
+    }
+};
+
+class Connection {
+    int32_t id_ = -1;
+public:
+    Connection() = default;
+    explicit Connection(int32_t id) : id_(id) {}
+    void Disconnect() {
+        if (id_ >= 0) purna_abi::p_disconnect(id_);
+        id_ = -1;
+    }
+    bool Connected() const { return id_ >= 0; }
+};
+
+namespace purna_detail {
+inline std::vector<std::function<void(const Args&)>>& callbacks() {
+    static std::vector<std::function<void(const Args&)>> v;
+    return v;
+}
+}  // namespace purna_detail
+
+// Any scene object (or service / Luau table the engine hands out).
+class Instance {
+    uint32_t h_ = 0;
+public:
+    Instance() = default;
+    explicit Instance(uint32_t h) : h_(h) {}
+    uint32_t Handle() const { return h_; }
+    bool Valid() const { return h_ != 0; }
+    explicit operator bool() const { return h_ != 0; }
+    bool operator==(const Instance& o) const { return h_ == o.h_; }
+    bool operator!=(const Instance& o) const { return h_ != o.h_; }
+
+    static Instance New(const std::string& cls, Instance parent) {
+        return StaticCall("Instance", "new", {cls, Value(parent)}).As<Instance>();
+    }
+    static Instance New(const std::string& cls) {
+        return StaticCall("Instance", "new", {cls}).As<Instance>();
+    }
+
+    Prop operator[](const std::string& key) const { return Prop(h_, key); }
+    template <class T> T Get(const std::string& key) const { return Prop(h_, key).As<T>(); }
+    void Set(const std::string& key, const Value& v) const { Prop(h_, key) = v; }
+
+    // Generic method call: part.Call("FindFirstChild", {"Door"}).
+    Value Call(const std::string& method, const Args& args = {}) const {
+        return ::Call(h_, method, args);
+    }
+    Instance FindFirstChild(const std::string& name) const {
+        return Call("FindFirstChild", {name}).As<Instance>();
+    }
+    Instance WaitForChild(const std::string& name) const {
+        return Call("WaitForChild", {name}).As<Instance>();
+    }
+    Instance FindFirstChildOfClass(const std::string& cls) const {
+        return Call("FindFirstChildOfClass", {cls}).As<Instance>();
+    }
+    Instance GetService(const std::string& name) const {
+        return Call("GetService", {name}).As<Instance>();
+    }
+    std::vector<Instance> GetChildren() const { return List(Call("GetChildren")); }
+    std::vector<Instance> GetDescendants() const { return List(Call("GetDescendants")); }
+    Instance Clone() const { return Call("Clone").As<Instance>(); }
+    void Destroy() const { Call("Destroy"); }
+    bool IsA(const std::string& cls) const { return Call("IsA", {cls}).As<bool>(); }
+    std::string Name() const { return Get<std::string>("Name"); }
+    std::string ClassName() const { return Get<std::string>("ClassName"); }
+    Instance Parent() const { return Get<Instance>("Parent"); }
+    void SetParent(Instance p) const { Set("Parent", Value(p)); }
+
+    // part.Connect("Touched", [](Instance other) {...}); accepted callback shapes:
+    // (), (Instance), (double), (const Args&). Callbacks run after the current script entry.
+    template <class F> Connection Connect(const std::string& event, F fn) const {
+        std::function<void(const Args&)> cb;
+        if constexpr (std::is_invocable_v<F, const Args&>) {
+            cb = fn;
+        } else if constexpr (std::is_invocable_v<F, Instance>) {
+            cb = [fn](const Args& a) { fn(a.empty() ? Instance() : a[0].As<Instance>()); };
+        } else if constexpr (std::is_invocable_v<F, double>) {
+            cb = [fn](const Args& a) { fn(a.empty() ? 0.0 : a[0].As<double>()); };
+        } else {
+            static_assert(std::is_invocable_v<F>,
+                          "callback must take (), (Instance), (double) or (const Args&)");
+            cb = [fn](const Args&) { fn(); };
+        }
+        auto& list = purna_detail::callbacks();
+        list.push_back(std::move(cb));
+        return Connection(purna_abi::p_connect(h_, event.data(), (uint32_t)event.size(),
+                                               (uint32_t)(list.size() - 1)));
+    }
+
+private:
+    static std::vector<Instance> List(const Value& v) {
+        std::vector<Instance> out;
+        for (const Value& i : v.items)
+            if (i.tag == purna_abi::REF) out.emplace_back(i.handle);
+        return out;
+    }
+};
+
+inline Value::Value(const Instance& i) {
+    if (i.Valid()) {
+        tag = purna_abi::REF;
+        handle = i.Handle();
+    }
+}
+
+template <class T> T Value::As() const {
+    if constexpr (std::is_same_v<T, Value>) return *this;
+    else if constexpr (std::is_same_v<T, bool>)
+        return tag == purna_abi::BOOL ? b : (tag != purna_abi::NIL);
+    else if constexpr (std::is_arithmetic_v<T>)
+        return tag == purna_abi::NUMBER ? (T)num : (T)0;
+    else if constexpr (std::is_same_v<T, std::string>) return str;
+    else if constexpr (std::is_same_v<T, Vector3>) return Vector3{f[0], f[1], f[2]};
+    else if constexpr (std::is_same_v<T, Color3>) return Color3{f[0], f[1], f[2]};
+    else if constexpr (std::is_same_v<T, CFrame>) {
+        CFrame c;
+        c.p = {f[0], f[1], f[2]};
+        for (int i = 0; i < 9; ++i) c.m[i] = f[3 + i];
+        return c;
+    } else if constexpr (std::is_same_v<T, Instance>)
+        return tag == purna_abi::REF ? Instance(handle) : Instance();
+    else static_assert(sizeof(T) == 0, "unsupported Value conversion");
+}
+
+namespace purna {
+inline Instance global(const char* name) {
+    purna_abi::Slot out{};
+    purna_abi::p_global(name, (uint32_t)std::strlen(name), &out);
+    return Value::Decode(out).As<Instance>();
+}
+inline Instance game() { return global("game"); }
+inline Instance workspace() { return global("workspace"); }
+inline Instance script() { return global("script"); }
+inline void Print(const std::string& s) { purna_abi::p_log(0, s.data(), (uint32_t)s.size()); }
+inline void Warn(const std::string& s) { purna_abi::p_log(1, s.data(), (uint32_t)s.size()); }
+}  // namespace purna
+
+void Start() __attribute__((weak));
+void Update(float) __attribute__((weak));
+
+extern "C" {
+__attribute__((export_name("purna_start"))) inline void purna_start() {
+    if (Start) Start();
+}
+__attribute__((export_name("purna_update"))) inline void purna_update(float dt) {
+    if (Update) Update(dt);
+}
+__attribute__((export_name("purna_dispatch"))) inline void purna_dispatch(
+    uint32_t id, purna_abi::Slot* slots, uint32_t n) {
+    Args args;
+    for (uint32_t i = 0; i < n; ++i) args.push_back(Value::Decode(slots[i]));
+    auto& list = purna_detail::callbacks();
+    std::free(slots);  // the host allocated the slot array
+    if (id < list.size() && list[id]) list[id](args);
+}
+}

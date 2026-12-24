@@ -19,13 +19,15 @@ Windows x86_64 is the intended target (DX12 first, Vulkan fallback).
 > **The editor has not been verified on a physical GPU or on Windows by the original author**, so treat
 > Windows behavior as untested.
 
+> **Game scripts can be written in real C++20**, compiled to WebAssembly with wasi-sdk (see [docs/CPP.md](docs/CPP.md)); Luau scripts still run.
+
 ## What is in the repository
 
 | Area | State |
 |---|---|
 | Editor | Dockable layout (menu, ribbon, Explorer, Properties, Output, Luau command bar), selection, axis gizmos, snapping, copy/paste/duplicate, undo/redo, save/open `.purna` |
 | Scene model | Instance tree with services and a class schema driving Insert Object and Properties |
-| Scripting | Luau (via `mlua`) with separate Server and Client VMs, a subset of the Roblox-style API, a script editor with diagnostics |
+| Scripting | Luau (via `mlua`) with separate Server and Client VMs, a subset of the Roblox-style API, a script editor with diagnostics. Real C++20 scripts compiled with wasi-sdk to WebAssembly and run by `wasmi` ([docs/CPP.md](docs/CPP.md)) |
 | Physics | Rapier at a fixed 240 Hz step, kinematic character controller, joints, a simple vehicle |
 | Rendering | `wgpu` renderer with a directional light and cascaded shadows, point and spot lights, MSAA, instanced batches |
 | Assets | glTF/GLB and OBJ import |

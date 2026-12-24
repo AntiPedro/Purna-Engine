@@ -97,6 +97,35 @@ pub fn icon(ui: &Ui, key: &str, size: f32) -> egui::Image<'static> {
         "Vector3Value" => Some(("M12 12V3M12 12L20 17M12 12L4 17", [138, 198, 106])),
         "CFrameValue" => Some(("M12 12V3M12 12L20 17M12 12L4 17M3 3H7M3 3V7", [138, 198, 106])),
         "Duplicate" => Some(("M9 9H21V21H9ZM5 15H3V3H15V5", [204, 212, 223])),
+        "Sound" | "SoundGroup" => Some((
+            "M3 10H7L12 5V19L7 14H3ZM16 9Q19 12 16 15",
+            [78, 172, 225],
+        )),
+        "Animation" | "Animator" => Some((
+            "M5 4L19 12L5 20ZM19 4V20",
+            [129, 208, 171],
+        )),
+        "ParticleEmitter" | "Sparkles" => Some((
+            "M12 2L14 10L22 12L14 14L12 22L10 14L2 12L10 10Z",
+            [255, 214, 102],
+        )),
+        "Fire" => Some((
+            "M12 22C7 22 5 18 6 14C7 11 10 10 10 6C14 8 18 12 18 16C18 19 16 22 12 22Z",
+            [255, 122, 69],
+        )),
+        "Smoke" => Some((
+            "M7 19A4 4 0 0 1 6 11A5 5 0 0 1 16 9A4 4 0 0 1 17 19Z",
+            [170, 180, 195],
+        )),
+        "Beam" | "Trail" => Some(("M3 19Q8 4 13 12T21 5M3 22H9", [150, 200, 255])),
+        "Decal" | "Texture" => Some((
+            "M3 3H21V21H3ZM3 12H12V3M12 21V12H21",
+            [222, 134, 193],
+        )),
+        "Configuration" => Some((
+            "M4 6H20M4 12H20M4 18H20M8 4V8M15 10V14M9 16V20",
+            [204, 212, 223],
+        )),
         "Group" => Some((
             "M2 2H22V22H2ZM6 6H12V12H6ZM13 13H18V18H13Z",
             [204, 212, 223],

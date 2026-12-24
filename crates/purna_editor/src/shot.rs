@@ -178,8 +178,10 @@ fn shot(
             p.bg.b() as f32 / 255.,
         ],
     );
+    let dir = std::env::temp_dir().join("purna-shots");
+    std::fs::create_dir_all(&dir).unwrap();
     image::save_buffer(
-        format!("/tmp/engine/shots/{name}.png"),
+        dir.join(format!("{name}.png")),
         &rgb,
         w as u32,
         h as u32,

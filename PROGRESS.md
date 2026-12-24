@@ -1,3 +1,15 @@
+# Culling, fog, performance (branch feat/cpp-engine)
+
+- Culling: mesh, skinned-clip and interpolated-pose bounds replace the unit-box assumption. Static primitive parts did not reproduce any culling fault in offscreen pixel tests.
+- Fog: `Lighting.FogColor/FogStart/FogEnd` and `Atmosphere.Density/Color` drive the shader; sky and transparent objects use the same curve. The old hard-coded 32..185 haze is gone, so default scenes are now clear.
+- Performance: see `docs/PERFORMANCE.md`. C++ builds in the background on Play; packaged games carry compiled modules.
+- Not started: removing Luau (direct Rust host API, porting `services.rs` game systems and examples to C++) and the remaining placeholder classes / asset materials.
+- Verified on Linux with Mesa lavapipe only. No Windows, DX12, physical GPU or interactive UI check.
+
+# Branch merge: real C++ (wasm) + 13 classes
+
+`feat/cpp-wasm-scripting` is the base; from `feat/cpp-scripting-and-classes` only the classes, their tests, icons and logo were taken. The C++-to-Luau transpiler (`cpp/parse.rs`, `cpp/gen.rs`) was not taken. New classes (`partial`): Sound, SoundGroup, Animation, Animator (+ AnimationTrack), ParticleEmitter, Fire, Smoke, Sparkles, Beam, Trail, Decal, Texture, Configuration, HttpService. Sound and animation run a logical clock only (no audio device, no bone poses) and nothing new is rendered.
+
 # Class batch 6b - Tool, Accessory, Seat, VehicleSeat + icons and logo
 
 `Tool`, `Accessory`, `Seat` and `VehicleSeat` are `partial` and work in Play (see `docs/CLASSES.md`, Batch 6b): backpack and hotbar (keys 1-9, left mouse, Backspace), pickup by walking into a loose tool, `Humanoid:EquipTool/UnequipTools/AddAccessory`, seating with `Occupant`/`SeatPart`/`Seated`, `VehicleSeat` throttle and steer. Seats are real base parts now (`ClassName::is_base_part`). New Luau tests cover each path and `parity.rs` checks that the new methods are bound and called. Explorer icons were added for every working class that used the generic fallback (Tool, Seat, VehicleSeat, Accessory, welds, click/prompt, remotes, bindables, value objects). The brand logo is now tightly cropped (512 px, transparent) and `logo.svg` matches it.

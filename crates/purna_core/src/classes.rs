@@ -110,6 +110,7 @@ pub enum ClassName {
     Sparkles,
     Sound,
     SoundGroup,
+    Configuration,
 }
 
 impl ClassName {
@@ -201,6 +202,7 @@ impl ClassName {
         ClassName::Sparkles,
         ClassName::Sound,
         ClassName::SoundGroup,
+        ClassName::Configuration,
         ClassName::Attachment,
         ClassName::Constraint,
         ClassName::Vehicle,
@@ -297,6 +299,7 @@ impl ClassName {
             ClassName::Sparkles => "Sparkles",
             ClassName::Sound => "Sound",
             ClassName::SoundGroup => "SoundGroup",
+            ClassName::Configuration => "Configuration",
             ClassName::DataModel => "DataModel",
             ClassName::Workspace => "Workspace",
             ClassName::Players => "Players",
@@ -392,7 +395,7 @@ impl ClassName {
             | AlignPosition | AlignOrientation | LinearVelocity | AngularVelocity | VectorForce
             | Torque => Some("Physics"),
             IntValue | NumberValue | StringValue | BoolValue | ObjectValue | Color3Value
-            | Vector3Value | CFrameValue => Some("Values"),
+            | Vector3Value | CFrameValue | Configuration => Some("Values"),
             RemoteEvent | RemoteFunction | BindableEvent | BindableFunction => Some("Events"),
             TextBox
             | ImageButton
@@ -462,7 +465,21 @@ impl ClassName {
                     Workspace | Model | Folder | ReplicatedStorage | ServerStorage | StarterPack
                 )
             }
-            HumanoidDescription | Animator | Animation | AnimationController => {
+            Animation => {
+                return matches!(
+                    self,
+                    Model
+                        | Humanoid
+                        | Folder
+                        | ReplicatedStorage
+                        | ServerStorage
+                        | Workspace
+                        | Animator
+                        | AnimationController
+                        | Tool
+                )
+            }
+            HumanoidDescription | Animator | AnimationController => {
                 return matches!(self, Model | Humanoid | Folder | ReplicatedStorage)
             }
             Sky
@@ -488,6 +505,7 @@ impl ClassName {
                     self,
                     Workspace
                         | Folder
+                        | Configuration
                         | Model
                         | Part
                         | MeshPart
@@ -506,6 +524,7 @@ impl ClassName {
                         | ReplicatedStorage
                         | ServerStorage
                         | Folder
+                        | Configuration
                         | Model
                         | Part
                         | Tool
@@ -545,7 +564,21 @@ impl ClassName {
                 return matches!(self, Part | MeshPart | Attachment | SpawnLocation)
             }
             Sound | SoundGroup => {
-                return matches!(self, SoundService | Part | MeshPart | Folder | Workspace)
+                return matches!(
+                    self,
+                    SoundService
+                        | SoundGroup
+                        | Part
+                        | MeshPart
+                        | SpawnLocation
+                        | Attachment
+                        | Model
+                        | Tool
+                        | Folder
+                        | Workspace
+                        | ReplicatedStorage
+                        | ServerStorage
+                )
             }
             _ => {}
         }
@@ -556,6 +589,7 @@ impl ClassName {
                 Part | MeshPart
                     | Model
                     | Folder
+                    | Configuration
                     | Script
                     | LocalScript
                     | ModuleScript
@@ -597,10 +631,22 @@ impl ClassName {
                             | Vehicle
                     )
             }
+            Configuration => matches!(
+                child,
+                Folder
+                    | Configuration
+                    | Model
+                    | Part
+                    | MeshPart
+                    | Script
+                    | LocalScript
+                    | ModuleScript
+            ),
             Model | Folder | ReplicatedStorage | ServerStorage | StarterPack => matches!(
                 child,
                 Model
                     | Folder
+                    | Configuration
                     | Part
                     | MeshPart
                     | SpawnLocation
@@ -715,11 +761,23 @@ impl ClassName {
                 },
             ],
             ClassName::WeldConstraint | ClassName::Weld => WELD_PROPS,
+            ClassName::Sound => SOUND_PROPS,
+            ClassName::SoundGroup => SOUND_GROUP_PROPS,
+            ClassName::Animation => ANIMATION_PROPS,
+            ClassName::Decal => DECAL_PROPS,
+            ClassName::Texture => TEXTURE_PROPS,
+            ClassName::Fire => FIRE_PROPS,
+            ClassName::Smoke => SMOKE_PROPS,
+            ClassName::Sparkles => SPARKLES_PROPS,
+            ClassName::Beam => BEAM_PROPS,
+            ClassName::Trail => TRAIL_PROPS,
+            ClassName::ParticleEmitter => EMITTER_PROPS,
             ClassName::ClickDetector => CLICK_PROPS,
             ClassName::ProximityPrompt => PROMPT_PROPS,
             ClassName::Constraint => CONSTRAINT_PROPS,
             ClassName::Vehicle => VEHICLE_PROPS,
             ClassName::Lighting => LIGHTING_PROPS,
+            ClassName::Atmosphere => ATMOSPHERE_PROPS,
             ClassName::PointLight | ClassName::SpotLight => LOCAL_LIGHT,
             ClassName::StarterPlayer => RIG_PROPS,
             _ => &[],
@@ -974,6 +1032,130 @@ const PROMPT_PROPS: &[PropDef] = &[
     p("HoldDuration", "Behavior", PropKind::Number(0.)),
     p("MaxActivationDistance", "Behavior", PropKind::Number(10.)),
 ];
+
+const ROLL_OFF: &[&str] = &["Inverse", "Linear", "LinearSquare", "InverseTapered"];
+/// `TimeLength` is writable because Purna has no audio decoder to read it from the asset.
+const SOUND_PROPS: &[PropDef] = &[
+    p("SoundId", "Data", PropKind::Text("")),
+    p("Volume", "Data", PropKind::Number(0.5)),
+    p("PlaybackSpeed", "Data", PropKind::Number(1.)),
+    p("Looped", "Data", PropKind::Bool(false)),
+    p("Playing", "Data", PropKind::Bool(false)),
+    p("TimePosition", "Data", PropKind::Number(0.)),
+    p("TimeLength", "Data", PropKind::Number(0.)),
+    p("PlayOnRemove", "Behavior", PropKind::Bool(false)),
+    p("SoundGroup", "Data", PropKind::Text("")),
+    p("RollOffMode", "Emitter", PropKind::Enum(ROLL_OFF, 0)),
+    p("RollOffMinDistance", "Emitter", PropKind::Number(10.)),
+    p("RollOffMaxDistance", "Emitter", PropKind::Number(10000.)),
+];
+const SOUND_GROUP_PROPS: &[PropDef] = &[p("Volume", "Data", PropKind::Number(1.))];
+/// `Length` and `Looped` stand in for what Roblox reads from the animation asset.
+const ANIMATION_PROPS: &[PropDef] = &[
+    p("AnimationId", "Data", PropKind::Text("")),
+    p("Length", "Data", PropKind::Number(1.)),
+    p("Looped", "Data", PropKind::Bool(false)),
+];
+const FACES: &[&str] = &["Right", "Top", "Back", "Left", "Bottom", "Front"];
+const DECAL_PROPS: &[PropDef] = &[
+    p("Texture", "Appearance", PropKind::Text("")),
+    p("Face", "Appearance", PropKind::Enum(FACES, 5)),
+    p("Color3", "Appearance", PropKind::Color3([1.; 3])),
+    p("Transparency", "Appearance", PropKind::Number(0.)),
+    p("ZIndex", "Appearance", PropKind::Number(1.)),
+];
+const TEXTURE_PROPS: &[PropDef] = &[
+    p("Texture", "Appearance", PropKind::Text("")),
+    p("Face", "Appearance", PropKind::Enum(FACES, 5)),
+    p("Color3", "Appearance", PropKind::Color3([1.; 3])),
+    p("Transparency", "Appearance", PropKind::Number(0.)),
+    p("ZIndex", "Appearance", PropKind::Number(1.)),
+    p("StudsPerTileU", "Tiling", PropKind::Number(2.)),
+    p("StudsPerTileV", "Tiling", PropKind::Number(2.)),
+    p("OffsetStudsU", "Tiling", PropKind::Number(0.)),
+    p("OffsetStudsV", "Tiling", PropKind::Number(0.)),
+];
+const FIRE_PROPS: &[PropDef] = &[
+    p("Enabled", "Behavior", PropKind::Bool(true)),
+    p("Color", "Appearance", PropKind::Color3([0.93, 0.55, 0.27])),
+    p(
+        "SecondaryColor",
+        "Appearance",
+        PropKind::Color3([0.55, 0.31, 0.22]),
+    ),
+    p("Size", "Appearance", PropKind::Number(5.)),
+    p("Heat", "Appearance", PropKind::Number(9.)),
+    p("TimeScale", "Behavior", PropKind::Number(1.)),
+];
+const SMOKE_PROPS: &[PropDef] = &[
+    p("Enabled", "Behavior", PropKind::Bool(true)),
+    p("Color", "Appearance", PropKind::Color3([0.5; 3])),
+    p("Opacity", "Appearance", PropKind::Number(0.5)),
+    p("RiseVelocity", "Appearance", PropKind::Number(1.)),
+    p("Size", "Appearance", PropKind::Number(1.)),
+    p("TimeScale", "Behavior", PropKind::Number(1.)),
+];
+const SPARKLES_PROPS: &[PropDef] = &[
+    p("Enabled", "Behavior", PropKind::Bool(true)),
+    p(
+        "SparkleColor",
+        "Appearance",
+        PropKind::Color3([0.56, 0.1, 1.]),
+    ),
+    p("TimeScale", "Behavior", PropKind::Number(1.)),
+];
+/// `Attachment0`/`Attachment1` hold dotted full names, like `WeldConstraint.Part0`.
+const BEAM_PROPS: &[PropDef] = &[
+    p("Enabled", "Behavior", PropKind::Bool(true)),
+    p("Attachment0", "Data", PropKind::Text("")),
+    p("Attachment1", "Data", PropKind::Text("")),
+    p("Color", "Appearance", PropKind::Color3([1.; 3])),
+    p("Transparency", "Appearance", PropKind::Number(0.)),
+    p("Width0", "Appearance", PropKind::Number(1.)),
+    p("Width1", "Appearance", PropKind::Number(1.)),
+    p("Segments", "Appearance", PropKind::Number(10.)),
+    p("CurveSize0", "Appearance", PropKind::Number(0.)),
+    p("CurveSize1", "Appearance", PropKind::Number(0.)),
+    p("FaceCamera", "Appearance", PropKind::Bool(false)),
+    p("LightEmission", "Appearance", PropKind::Number(0.)),
+    p("LightInfluence", "Appearance", PropKind::Number(1.)),
+    p("Texture", "Appearance", PropKind::Text("")),
+    p("TextureLength", "Appearance", PropKind::Number(1.)),
+    p("TextureSpeed", "Appearance", PropKind::Number(1.)),
+];
+const TRAIL_PROPS: &[PropDef] = &[
+    p("Enabled", "Behavior", PropKind::Bool(true)),
+    p("Attachment0", "Data", PropKind::Text("")),
+    p("Attachment1", "Data", PropKind::Text("")),
+    p("Color", "Appearance", PropKind::Color3([1.; 3])),
+    p("Transparency", "Appearance", PropKind::Number(0.)),
+    p("Lifetime", "Appearance", PropKind::Number(2.)),
+    p("MinLength", "Appearance", PropKind::Number(0.1)),
+    p("MaxLength", "Appearance", PropKind::Number(0.)),
+    p("FaceCamera", "Appearance", PropKind::Bool(true)),
+    p("LightEmission", "Appearance", PropKind::Number(0.)),
+    p("LightInfluence", "Appearance", PropKind::Number(1.)),
+    p("Texture", "Appearance", PropKind::Text("")),
+];
+/// `Lifetime` is the average life in seconds (Roblox stores a NumberRange).
+const EMITTER_PROPS: &[PropDef] = &[
+    p("Enabled", "Behavior", PropKind::Bool(true)),
+    p("Rate", "Emission", PropKind::Number(20.)),
+    p("Lifetime", "Emission", PropKind::Number(1.)),
+    p("Speed", "Emission", PropKind::Number(5.)),
+    p("EmissionDirection", "Emission", PropKind::Enum(FACES, 1)),
+    p("Acceleration", "Emission", PropKind::Vector3([0.; 3])),
+    p("Drag", "Emission", PropKind::Number(0.)),
+    p("Rotation", "Emission", PropKind::Number(0.)),
+    p("Size", "Appearance", PropKind::Number(1.)),
+    p("Color", "Appearance", PropKind::Color3([1.; 3])),
+    p("Transparency", "Appearance", PropKind::Number(0.)),
+    p("Texture", "Appearance", PropKind::Text("")),
+    p("LightEmission", "Appearance", PropKind::Number(0.)),
+    p("ZOffset", "Appearance", PropKind::Number(0.)),
+    p("LockedToPart", "Behavior", PropKind::Bool(false)),
+    p("TimeScale", "Behavior", PropKind::Number(1.)),
+];
 const SEAT_PROPS: &[PropDef] = &[p("Disabled", "Behavior", PropKind::Bool(false))];
 const VEHICLE_SEAT_PROPS: &[PropDef] = &[
     p("Disabled", "Behavior", PropKind::Bool(false)),
@@ -1040,5 +1222,15 @@ const LIGHTING_PROPS: &[PropDef] = &[
         "Appearance",
         PropKind::Color3([0.27, 0.27, 0.27]),
     ),
-    p("FogEnd", "Appearance", PropKind::Number(100_000.0)),
+    p("FogColor", "Fog", PropKind::Color3([0.75, 0.75, 0.75])),
+    p("FogStart", "Fog", PropKind::Number(0.0)),
+    p("FogEnd", "Fog", PropKind::Number(100_000.0)),
+];
+const ATMOSPHERE_PROPS: &[PropDef] = &[
+    p("Density", "Appearance", PropKind::Number(0.395)),
+    p(
+        "Color",
+        "Appearance",
+        PropKind::Color3([0.7843, 0.6667, 0.4235]),
+    ),
 ];

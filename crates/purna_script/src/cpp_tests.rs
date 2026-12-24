@@ -1,0 +1,276 @@
+//! C++ scripting tests. Tests that compile C++ need wasi-sdk; without it they print a notice and
+//! pass vacuously unless `PURNA_REQUIRE_WASI=1` (set it in CI) turns that into a failure.
+use super::*;
+
+fn compile(name: &str, src: &str) -> Option<Vec<u8>> {
+    if cpp::find_sdk().is_none() {
+        assert!(
+            std::env::var_os("PURNA_REQUIRE_WASI").is_none(),
+            "PURNA_REQUIRE_WASI is set but wasi-sdk was not found"
+        );
+        eprintln!("SKIPPED {name}: wasi-sdk not found (set WASI_SDK_PATH)");
+        return None;
+    }
+    Some(cpp::compile(name, src).unwrap_or_else(|e| panic!("{e}")))
+}
+fn prints(logs: &[Message]) -> Vec<String> {
+    logs.iter()
+        .map(|m| match m {
+            Message::Print(s) => s.clone(),
+            Message::Warn(s) => format!("warn: {s}"),
+            Message::Error(s) => format!("error: {s}"),
+        })
+        .collect()
+}
+
+#[test]
+fn detects_cpp_sources() {
+    assert!(cpp::is_cpp("#include <Purna.hpp>\nvoid Start() {}"));
+    assert!(cpp::is_cpp("// C++\nint x;"));
+    assert!(cpp::is_cpp("  //cpp\n"));
+    assert!(!cpp::is_cpp("print('hi')"));
+    assert!(!cpp::is_cpp(
+        "-- #include is only a comment mention\nprint(1)"
+    ));
+    assert!(syntax_error("Cpp", "#include <Purna.hpp>\nthis is not luau").is_none());
+    let mut d = DataModel::new();
+    let s = d
+        .create(C::Script, d.service(C::ServerScriptService))
+        .unwrap();
+    d.set_property(s, "Source", Value::Text("#include <Purna.hpp>\n{".into()))
+        .unwrap();
+    validate(&d).unwrap();
+}
+
+/// Hand-written WebAssembly: exercises the host ABI without needing wasi-sdk.
+#[test]
+fn host_abi_from_raw_wasm() {
+    let wasm = wat::parse_str(
+        r#"(module
+  (import "purna" "log" (func $log (param i32 i32 i32)))
+  (import "purna" "global" (func $global (param i32 i32 i32)))
+  (import "purna" "get" (func $get (param i32 i32 i32 i32)))
+  (memory (export "memory") 1)
+  (global $brk (mut i32) (i32.const 4096))
+  (data (i32.const 16) "hello wasm")
+  (data (i32.const 32) "Name")
+  (data (i32.const 48) "workspace")
+  (func (export "malloc") (param i32) (result i32) (local $p i32)
+    global.get $brk local.set $p
+    global.get $brk local.get 0 i32.add global.set $brk
+    local.get $p)
+  (func (export "purna_start")
+    (call $log (i32.const 0) (i32.const 16) (i32.const 10))
+    (call $global (i32.const 48) (i32.const 9) (i32.const 256))
+    (call $get (i32.load offset=4 (i32.const 256)) (i32.const 32) (i32.const 4) (i32.const 320))
+    (call $log (i32.const 1) (i32.load offset=8 (i32.const 320)) (i32.load offset=4 (i32.const 320))))
+  (func (export "purna_update") (param f32) (unreachable))
+)"#,
+    )
+    .unwrap();
+    let mut vm = Runtime::new().unwrap();
+    let mut d = DataModel::new();
+    let logs = vm.run_wasm(&mut d, None, "Raw", &wasm);
+    assert_eq!(prints(&logs), ["hello wasm", "warn: Workspace"]);
+    // A trap in update is reported once and the module is dropped.
+    let logs = vm.tick(&mut d, 0.1);
+    assert!(
+        matches!(&logs[..], [Message::Error(e)] if e.starts_with("Raw: ")),
+        "{logs:?}"
+    );
+    assert!(vm.tick(&mut d, 0.1).is_empty());
+}
+
+#[test]
+fn bad_wasm_is_an_error_not_a_panic() {
+    let mut vm = Runtime::new().unwrap();
+    let logs = vm.run_wasm(&mut DataModel::new(), None, "Junk", b"not wasm");
+    assert!(matches!(&logs[..], [Message::Error(_)]), "{logs:?}");
+}
+
+const GAME: &str = r#"
+#include <Purna.hpp>
+static Instance coin;
+void Start() {
+    Instance ws = purna::workspace();
+    coin = Instance::New("Part", ws);
+    coin["Name"] = "Coin";
+    coin["Position"] = Vector3(1, 2, 3);
+    coin["Anchored"] = true;
+    coin["Color"] = Color3(1, 0, 0);
+    Vector3 p = coin["Position"];
+    std::cout << "start " << p.x << "," << p.y << "," << p.z << std::endl;
+    bool anchored = coin["Anchored"];
+    printf("anchored=%d name=%s\n", anchored, coin.Name().c_str());
+    coin.Connect("Touched", [](Instance other) {
+        std::cout << "touched by " << other.Name() << std::endl;
+    });
+    purna::game().GetService("RunService").Connect("Heartbeat", [](double dt) {
+        purna::Print("heartbeat");
+    });
+    std::vector<Instance> kids = ws.GetChildren();
+    std::cout << "has children " << (kids.size() > 1) << std::endl;
+    CFrame cf = CFrame(1, 2, 3) * CFrame::Angles(0, 1.5707964f, 0);
+    std::cout << "cf " << cf.Position().x << " " << std::lround(cf.LookVector().x) << std::endl;
+}
+void Update(float dt) {
+    Vector3 p = coin["Position"];
+    coin["Position"] = p + Vector3(dt, 0, 0);
+}
+"#;
+
+#[test]
+fn cpp_script_drives_the_scene() {
+    let Some(wasm) = compile("Game", GAME) else {
+        return;
+    };
+    let mut vm = Runtime::new().unwrap();
+    let mut d = DataModel::new();
+    let logs = vm.run_wasm(&mut d, None, "Game", &wasm);
+    assert_eq!(
+        prints(&logs),
+        [
+            "start 1,2,3",
+            "anchored=1 name=Coin",
+            "has children 1",
+            "cf 1 -1"
+        ]
+    );
+    let ws = d.service(C::Workspace);
+    let coin = d.child(ws, "Coin").expect("C++ created a Part");
+    assert_eq!(
+        d.property(coin, "Position"),
+        Some(&Value::Vector3([1., 2., 3.]))
+    );
+    assert_eq!(
+        d.property(coin, "Color"),
+        Some(&Value::Color3([1., 0., 0.]))
+    );
+    let logs = vm.tick(&mut d, 0.5);
+    assert_eq!(prints(&logs), ["heartbeat"]);
+    assert_eq!(
+        d.property(coin, "Position"),
+        Some(&Value::Vector3([1.5, 2., 3.]))
+    );
+    let base = d.child(ws, "Baseplate").unwrap();
+    let logs = vm.contacts(&mut d, &[purna_physics::Touch::Touched((coin, base))]);
+    assert_eq!(prints(&logs), ["touched by Baseplate"]);
+}
+
+#[test]
+fn script_instance_runs_through_start_and_survives_save() {
+    let src = "#include <Purna.hpp>\nvoid Start() { purna::Print(\"saved C++ ran \" + purna::script().Name()); }\n";
+    let Some(_) = compile("Saved", src) else {
+        return;
+    };
+    let mut d = DataModel::new();
+    let s = d
+        .create(C::Script, d.service(C::ServerScriptService))
+        .unwrap();
+    d.set_property(s, "Source", Value::Text(src.into()))
+        .unwrap();
+    d.set_name(s, "CppGame").unwrap();
+    let d2 = DataModel::from_purna(&d.to_purna().unwrap()).unwrap();
+    let s2 = d2
+        .child(d2.service(C::ServerScriptService), "CppGame")
+        .expect("script survives save and load");
+    assert_eq!(d2.property(s2, "Source"), Some(&Value::Text(src.into())));
+    let (mut d2, mut vm) = (d2, Runtime::new().unwrap());
+    let logs = vm.start(&mut d2);
+    let text = prints(&logs);
+    assert!(
+        text.contains(&"saved C++ ran CppGame".to_string()),
+        "{text:?}"
+    );
+    assert!(!text.iter().any(|t| t.starts_with("error")), "{text:?}");
+}
+
+#[test]
+fn compile_errors_runtime_errors_and_limits_are_reported() {
+    if cpp::find_sdk().is_none() {
+        assert!(std::env::var_os("PURNA_REQUIRE_WASI").is_none());
+        eprintln!("SKIPPED errors test: wasi-sdk not found");
+        return;
+    }
+    let mut vm = Runtime::new().unwrap();
+    let mut d = DataModel::new();
+    let logs = vm.run(
+        &mut d,
+        None,
+        "#include <Purna.hpp>\nvoid Start() { int x = ; }\n",
+    );
+    assert!(
+        matches!(&logs[..], [Message::Error(e)] if e.contains("error:")),
+        "{logs:?}"
+    );
+    let logs = vm.run(
+        &mut d,
+        None,
+        "#include <Purna.hpp>\nvoid Start() { while (true) {} }\n",
+    );
+    assert!(
+        matches!(&logs[..], [Message::Error(e)] if e.contains("execution time exceeded")),
+        "{logs:?}"
+    );
+    let logs = vm.run(
+        &mut d,
+        None,
+        "#include <Purna.hpp>\nvoid Start() { purna::workspace()[\"NoSuchThing\"] = 1; }\n",
+    );
+    assert!(
+        matches!(&logs[..], [Message::Error(e)] if e.contains("NoSuchThing")),
+        "{logs:?}"
+    );
+    // Luau keeps working next to C++.
+    assert_eq!(prints(&vm.run(&mut d, None, "print('luau')")), ["luau"]);
+}
+
+/// `cargo test --release -p purna_script interpreter_speed -- --ignored --nocapture`
+#[test]
+#[ignore = "benchmark"]
+fn interpreter_speed() {
+    use std::time::Instant;
+    fn native(n: u32) -> f32 {
+        (0..n).fold(0.0f32, |acc, i| {
+            let x = std::hint::black_box(i as f32 * 0.001);
+            acc + x * x - x * 0.5
+        })
+    }
+    let cases = [
+        (
+            "200k float loop iterations",
+            "void Update(float) { float acc = 0; for (unsigned i = 0; i < 200000; ++i) { volatile float x = i * 0.001f; acc += x * x - x * 0.5f; } volatile float keep = acc; }",
+        ),
+        (
+            "1000 property get+set",
+            "Instance p; void Start() { p = Instance::New(\"Part\", purna::workspace()); } void Update(float) { for (int i = 0; i < 1000; ++i) { Vector3 v = p[\"Position\"]; p[\"Position\"] = v + Vector3(0, 0.001f, 0); } }",
+        ),
+    ];
+    for (label, body) in cases {
+        let source = format!("#include <Purna.hpp>\n{body}\n");
+        let Some(wasm) = compile("Bench", &source) else {
+            return;
+        };
+        let mut vm = Runtime::new().unwrap();
+        let mut d = DataModel::new();
+        let logs = vm.run_wasm(&mut d, None, "Bench", &wasm);
+        assert!(logs.is_empty(), "{logs:?}");
+        let start = Instant::now();
+        for _ in 0..20 {
+            let logs = vm.tick(&mut d, 1. / 60.);
+            assert!(logs.is_empty(), "{logs:?}");
+        }
+        println!(
+            "| {label} | wasm {:.2} ms |",
+            start.elapsed().as_secs_f64() * 50.
+        );
+    }
+    let start = Instant::now();
+    for _ in 0..20 {
+        std::hint::black_box(native(200_000));
+    }
+    println!(
+        "| 200k float loop iterations | native Rust {:.2} ms |",
+        start.elapsed().as_secs_f64() * 50.
+    );
+}

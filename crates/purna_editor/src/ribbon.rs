@@ -252,6 +252,11 @@ impl Editor {
                 self.result(r)
             }
         }
+        if tab == "Script" && ribbon_button(ui, "C++ Script", false) {
+            let parent = self.model.service(C::ServerScriptService);
+            let r = self.add_cpp_script(parent);
+            self.result(r)
+        }
         if tab == "Avatar" {
             ui.menu_button("Rig settings", |ui| {
                 let id = self.model.service(C::StarterPlayer);

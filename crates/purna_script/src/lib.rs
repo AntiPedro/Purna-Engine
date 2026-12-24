@@ -1,10 +1,16 @@
 // Adapted from yuxbie/engine (Sentez Engine), owner's permission
 //! Session-local Luau VM. Scene ownership is lent to the VM only during calls.
 mod cframe;
+mod cpp;
 mod error_text;
 mod number_format;
 mod remote;
 mod services;
+pub use cpp::{
+    compile as compile_cpp, cpp_sources, find_sdk as find_wasi_sdk, is_cpp,
+    is_ready as is_cpp_ready, module_key, preload as preload_cpp, HEADER as CPP_HEADER,
+    TEMPLATE as CPP_TEMPLATE,
+};
 use mlua::{
     Error, Function, Lua, MetaMethod, MultiValue, Result, UserData, UserDataMethods, Value as L,
     Vector,
@@ -143,6 +149,11 @@ fn require(lua: &Lua, object: mlua::AnyUserData) -> Result<L> {
         return Err(Error::runtime("circular require"));
     }
     let env = environment(lua, root, ws, Some(id))?;
+    if cpp::is_cpp(&source) {
+        return Err(Error::runtime(
+            "require of a C++ ModuleScript is not supported",
+        ));
+    }
     lua.set_named_registry_value(&busy, true)?;
     let result = lua
         .load(source)
@@ -169,6 +180,7 @@ pub struct Runtime {
     advance: Function,
     lua: Lua,
     updates: Vec<(String, Function)>,
+    cpp: Vec<cpp::Script>,
     hovered: Vec<InstanceId>,
 }
 impl Runtime {
@@ -290,6 +302,37 @@ impl Runtime {
         filters.set("Include", 1)?;
         filters.set_readonly(true);
         enums.set("RaycastFilterType", filters)?;
+        let priority = lua.create_table()?;
+        for (name, value) in [
+            ("Idle", 0),
+            ("Movement", 1),
+            ("Action", 2),
+            ("Action2", 3),
+            ("Action3", 4),
+            ("Action4", 5),
+            ("Core", 1000),
+        ] {
+            priority.set(name, value)?;
+        }
+        priority.set_readonly(true);
+        enums.set("AnimationPriority", priority)?;
+        for (enum_name, names) in [
+            (
+                "NormalId",
+                &["Right", "Top", "Back", "Left", "Bottom", "Front"][..],
+            ),
+            (
+                "RollOffMode",
+                &["Inverse", "Linear", "LinearSquare", "InverseTapered"][..],
+            ),
+        ] {
+            let table = lua.create_table()?;
+            for (i, name) in names.iter().enumerate() {
+                table.set(*name, i)?;
+            }
+            table.set_readonly(true);
+            enums.set(enum_name, table)?;
+        }
         enums.set_readonly(true);
         lua.globals().set("Enum", enums)?;
         cframe::install(&lua)?;
@@ -359,6 +402,7 @@ impl Runtime {
             advance,
             started: 0,
             updates: vec![],
+            cpp: vec![],
             hovered: vec![],
         })
     }
@@ -387,6 +431,12 @@ impl Runtime {
             .and_then(|i| d.name(i))
             .unwrap_or("CommandBar")
             .to_owned();
+        if cpp::is_cpp(source) {
+            return match cpp::compile(&name, source) {
+                Ok(wasm) => self.run_wasm(d, id, &name, &wasm),
+                Err(e) => vec![Message::Error(format!("{name}: {e}"))],
+            };
+        }
         let root = d.root();
         let ws = d.service(C::Workspace);
         self.enter(d);
@@ -413,6 +463,44 @@ impl Runtime {
             _ => {}
         }
         logs
+    }
+    /// Runs a script that is already compiled to WebAssembly (what C++ scripts become).
+    pub fn run_wasm(
+        &mut self,
+        d: &mut DataModel,
+        id: Option<InstanceId>,
+        name: &str,
+        wasm: &[u8],
+    ) -> Vec<Message> {
+        let (root, ws) = (d.root(), d.service(C::Workspace));
+        self.enter(d);
+        let mut errors = vec![];
+        let loaded = cpp::Script::load(&self.lua, name, id, root, ws, wasm).and_then(|mut s| {
+            let r = s.start().and_then(|_| s.pump());
+            r.map(|_| s)
+        });
+        match loaded {
+            Ok(s) => {
+                self.cpp.push(s);
+                if id.is_some() {
+                    self.started += 1;
+                }
+            }
+            Err(e) => errors.push(Message::Error(format!("{name}: {e}"))),
+        }
+        let mut logs = self.leave(d);
+        logs.extend(errors);
+        logs
+    }
+    /// Delivers queued signal callbacks to C++ modules; a failing module is dropped.
+    fn pump_cpp(&mut self, errors: &mut Vec<Message>) {
+        self.cpp.retain_mut(|s| match s.pump() {
+            Ok(()) => true,
+            Err(e) => {
+                errors.push(Message::Error(format!("{}: {e}", s.name)));
+                false
+            }
+        });
     }
     /// Marks this VM as one half of a Play session: remote events and prompt signals are queued
     /// for [`Runtime::take_outbox`] instead of looping back into this VM.
@@ -672,6 +760,7 @@ impl Runtime {
                 }
             }
         }
+        self.pump_cpp(&mut errors);
         let mut logs = self.leave(d);
         logs.extend(errors);
         logs
@@ -689,10 +778,13 @@ impl Runtime {
         }
         self.enter(d);
         let result = self.advance.call::<()>((dt, true));
-        let mut logs = self.leave(d);
+        let mut errors = vec![];
         if let Err(e) = result {
-            logs.push(Message::Error(error_text::roblox_message(&e)));
+            errors.push(Message::Error(error_text::roblox_message(&e)));
         }
+        self.pump_cpp(&mut errors);
+        let mut logs = self.leave(d);
+        logs.extend(errors);
         logs
     }
     pub fn pre_simulation(&mut self, d: &mut DataModel, dt: f32) -> Vec<Message> {
@@ -714,6 +806,14 @@ impl Runtime {
                 false
             }
         });
+        self.cpp.retain_mut(|s| match s.update(dt) {
+            Ok(()) => true,
+            Err(e) => {
+                errors.push(Message::Error(format!("{}: {e}", s.name)));
+                false
+            }
+        });
+        self.pump_cpp(&mut errors);
         let mut logs = self.leave(d);
         logs.extend(errors);
         logs
@@ -721,5 +821,9 @@ impl Runtime {
 }
 mod diagnostics;
 pub use diagnostics::{syntax_error, validate};
+#[cfg(test)]
+mod class_tests;
+#[cfg(test)]
+mod cpp_tests;
 #[cfg(test)]
 mod tests;

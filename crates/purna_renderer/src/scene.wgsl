@@ -3,7 +3,7 @@
 @group(0) @binding(5) var repeat_uv:sampler;
 struct Light { pos:vec4f, tint:vec4f, cone:vec4f }
 @group(0) @binding(3) var<uniform> cascade:mat4x4f;
-struct Scene { vp:mat4x4f, inv:mat4x4f, eye:vec4f, light:vec4f, light_vp:array<mat4x4f,4>, lights:array<Light,8>, ambient:vec4f }
+struct Scene { vp:mat4x4f, inv:mat4x4f, eye:vec4f, light:vec4f, light_vp:array<mat4x4f,4>, lights:array<Light,8>, ambient:vec4f, fog_color:vec4f, fog:vec4f }
 @group(0) @binding(0) var<uniform> s:Scene;
 @group(0) @binding(1) var shadow_map:texture_depth_2d_array;
 @group(0) @binding(2) var shadow_sampler:sampler_comparison;
@@ -29,6 +29,11 @@ fn occlusion(world:vec3f,n:vec3f,level:i32)->f32 {
  }
  return mix(value*0.25,1.,smoothstep(0.9,1.,max(abs(light_pos.x),abs(light_pos.y))));
 }
+// fog = (start, end, atmosphere density, 0). An Atmosphere replaces the linear Lighting fog.
+fn fog_amount(dist:f32)->f32 {
+    if s.fog.z>=0. { return 1.-exp(-dist*s.fog.z*0.006); }
+    return saturate((dist-s.fog.x)/max(s.fog.y-s.fog.x,0.001));
+}
 fn linear(c:vec3f)->vec3f {return select(pow((c+0.055)/1.055,vec3f(2.4)),c/12.92,c<=vec3f(0.04045));}
 fn aces(x:vec3f)->vec3f {return saturate((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14));}
 fn hash(p:vec2f)->f32 {let v=fract(vec3f(p.xyx)*0.1031);let w=v+dot(v,v.yzx+33.33);return fract((w.x+w.y)*w.z);}
@@ -50,7 +55,10 @@ fn noise(p:vec2f)->f32 {let i=floor(p);let t=smoothstep(vec2f(0.),vec2f(1.),frac
         let p=ray.xz*2.4/max(0.05,ray.y);
         let clouds=smoothstep(0.41,0.8,noise(p)*0.55+noise(2.4*p)*0.3+noise(6.*p)*0.15)*smoothstep(0.,0.15,ray.y);
         let grid=select(0.,mask,ray.y<0. && plane_t>0.);
-        return vec4f((1.-0.05*grid)*linear(mix(sky,vec3f(1.),max(clouds*0.15,smoothstep(0.99988,0.99993,dot(ray,sun))))),1.);
+        let clear=(1.-0.05*grid)*linear(mix(sky,vec3f(1.),max(clouds*0.15,smoothstep(0.99988,0.99993,dot(ray,sun)))));
+        // The sky fogs like a surface 600 studs away at the horizon and ever nearer overhead,
+        // so distant objects and the horizon end in the same colour.
+        return vec4f(mix(clear,linear(s.fog_color.rgb),fog_amount(600./(1.+10.*max(ray.y,0.)))),1.);
     }
     let face=normalize(v.normal);
     let axis=select(vec3f(0.,1.,0.),vec3f(0.,0.,1.),abs(face.y)>0.7);
@@ -109,6 +117,5 @@ fn noise(p:vec2f)->f32 {let i=floor(p);let t=smoothstep(vec2f(0.),vec2f(1.),frac
         c+=albedo*lamp.tint.rgb*lamp.tint.a*fall*fall*cone*max(dot(n,l),0.);
     }
     let grid=mask*select(0.,1.,n.y>0.99 && abs(v.world.y)<0.002);
-    let fog=smoothstep(32.,185.,dist);
-    return vec4f(mix(aces(c*0.79)*(1.-0.018*grid),linear(vec3f(0.89,0.93,0.96)),fog),v.tint.a);
+    return vec4f(mix(aces(c*0.79)*(1.-0.018*grid),linear(s.fog_color.rgb),fog_amount(dist)),v.tint.a);
 }

@@ -1,6 +1,10 @@
 //! Purna's native scene renderer, independent of egui.
+#[cfg(test)]
+mod bench;
 mod cull;
 mod gpu;
+#[cfg(test)]
+mod gpu_tests;
 mod materials;
 mod mesh;
 mod post;
@@ -128,11 +132,20 @@ fn clips_behind_eye_and_huge_edges() {
         assert!(v.x.abs() <= 1.001 && v.y.abs() <= 1.001);
     }
 }
-fn visible(m: Mat4) -> bool {
+/// Local half extents of the unit primitives.
+const UNIT: Vec3 = Vec3::splat(0.5);
+/// Symmetric local bound of custom geometry. Never smaller than a flat sliver.
+fn half_extent(geometry: &[[f32; 3]]) -> Vec3 {
+    geometry
+        .iter()
+        .fold(Vec3::ZERO, |h, &p| h.max(Vec3::from(p).abs()))
+}
+/// Box test in local space: `m` is view-projection times model, `half` the local half extents.
+fn visible(m: Mat4, half: Vec3) -> bool {
     let [x, y, z, w] = [0, 1, 2, 3].map(|i| m.row(i));
     [w + x, w - x, w + y, w - y, z, w - z]
         .iter()
-        .all(|p| p.w + 0.5 * p.truncate().abs().element_sum() >= 0.)
+        .all(|p| p.w + p.truncate().abs().dot(half) >= 0.)
 }
 #[derive(Default)]
 struct World {
@@ -150,7 +163,13 @@ struct World {
     shapes: Vec<usize>,
     materials: Vec<f32>,
     geometry: Vec<Option<Geometry>>,
+    /// Local half extents of each slot's mesh.
+    half: Vec<Vec3>,
+    /// Clip-wide bound of the geometry that is currently skinned.
+    posed: Option<(Geometry, Vec3)>,
     light: [f32; 4],
+    /// Fog colour (rgb, unused) followed by start, end, atmosphere density (negative: none).
+    fog: [f32; 8],
     local: Vec<[f32; 12]>,
 }
 impl World {
@@ -160,14 +179,7 @@ impl World {
             Some(Number(x)) => *x as f32,
             _ => def,
         };
-        let light = model.service(C::Lighting);
-        let angle = (number(light, "ClockTime", 14.) - 12.) * std::f32::consts::PI / 12.;
-        out.light = [
-            -0.64 * angle.sin(),
-            angle.cos(),
-            0.47,
-            number(light, "Brightness", 2.).clamp(0., 6.) * 0.5,
-        ];
+        out.environment(model);
         let mut stack = vec![model.service(C::Workspace)];
         while let Some(id) = stack.pop() {
             stack.extend_from_slice(model.children(id));
@@ -216,12 +228,43 @@ impl World {
         out.revision = model.revision();
         out.hierarchy = model.tree_revision();
         out.tree = spatial::Tree::build(
-            &out.ids
-                .iter()
-                .map(|&i| bounds(model, i).unwrap_or_default())
+            &(0..out.ids.len())
+                .map(|i| out.slot_bounds(i))
                 .collect::<Vec<_>>(),
         );
         out
+    }
+    /// Sun and fog: cheap to refresh, independent of the number of parts.
+    fn environment(&mut self, model: &DataModel) {
+        let number = |id, key, def| match model.property(id, key) {
+            Some(Number(x)) => *x as f32,
+            _ => def,
+        };
+        let light = model.service(C::Lighting);
+        let angle = (number(light, "ClockTime", 14.) - 12.) * std::f32::consts::PI / 12.;
+        self.light = [
+            -0.64 * angle.sin(),
+            angle.cos(),
+            0.47,
+            number(light, "Brightness", 2.).clamp(0., 6.) * 0.5,
+        ];
+        let atmosphere = model
+            .children(light)
+            .iter()
+            .copied()
+            .find(|&i| model.class(i) == Some(C::Atmosphere));
+        let (source, key, fallback) = match atmosphere {
+            Some(id) => (id, "Color", [0.7843, 0.6667, 0.4235]),
+            None => (light, "FogColor", [0.75; 3]),
+        };
+        let [r, g, b] = match model.property(source, key) {
+            Some(Color3(c)) => *c,
+            _ => fallback,
+        };
+        let start = number(light, "FogStart", 0.).max(0.);
+        let end = number(light, "FogEnd", 100_000.).max(0.);
+        let density = atmosphere.map_or(-1., |id| number(id, "Density", 0.395).clamp(0., 1.));
+        self.fog = [r, g, b, 0., start, end, density, 0.];
     }
     fn insert(&mut self, model: &DataModel, id: InstanceId) {
         let slot = self.ids.len();
@@ -232,6 +275,7 @@ impl World {
         self.materials.push(0.);
         self.shapes.push(0);
         self.geometry.push(None);
+        self.half.push(UNIT);
         self.enabled.push(true);
         self.casts.push(true);
         self.normals.push(Mat4::IDENTITY);
@@ -242,24 +286,30 @@ impl World {
             return;
         }
         let Some(changes) = m.changed_since(self.revision) else {
-            *self = Self::extract(m);
+            self.rebuild(m);
             return;
         };
         let structural = self.hierarchy != m.tree_revision();
         let ws = m.service(C::Workspace);
         // Only direct leaf Parts can change membership on this fast path.
+        // Lighting and Atmosphere edits (a script animating fog) must not rebuild the world.
+        if changes
+            .iter()
+            .any(|&id| matches!(m.class(id), Some(C::Lighting | C::Atmosphere)))
+        {
+            self.environment(m);
+        }
         if changes.iter().any(|&id| {
-            matches!(
-                m.class(id),
-                Some(C::Lighting | C::PointLight | C::SpotLight)
-            ) || self.light_owners.contains(&id)
+            matches!(m.class(id), Some(C::PointLight | C::SpotLight))
+                || self.light_owners.contains(&id)
                 || (structural
                     && id != ws
+                    && !matches!(m.class(id), Some(C::Lighting))
                     && (m.class(id) != Some(C::Part)
                         || m.parent(id) != Some(ws)
                         || !m.children(id).is_empty()))
         }) {
-            *self = Self::extract(m);
+            self.rebuild(m);
             return;
         }
         let dense = changes.len() > self.ids.len() / 4;
@@ -272,7 +322,7 @@ impl World {
                 } else {
                     self.tree.update(slot, b)
                 }
-            } else if structural && id != ws {
+            } else if structural && m.class(id) == Some(C::Part) {
                 self.insert(m, id);
                 self.tree.append(self.slot_bounds(self.ids.len() - 1));
             }
@@ -284,17 +334,48 @@ impl World {
         self.revision = m.revision();
         self.hierarchy = m.tree_revision();
     }
-    fn slot_bounds(&self, i: usize) -> (Vec3, Vec3) {
-        let m = self.transforms[i];
+    fn rebuild(&mut self, m: &DataModel) {
+        let posed = self.posed.take();
+        *self = Self::extract(m);
+        self.pose(posed);
+    }
+    fn local_half(&self, i: usize) -> Vec3 {
+        match (&self.geometry[i], &self.posed) {
+            (Some(g), Some((p, half))) if std::sync::Arc::ptr_eq(g, p) => self.half[i].max(*half),
+            _ => self.half[i],
+        }
+    }
+    /// Change which geometry is skinned and refit the affected leaves.
+    fn pose(&mut self, posed: Option<(Geometry, Vec3)>) {
+        let old = std::mem::replace(&mut self.posed, posed);
+        for i in 0..self.ids.len() {
+            let touched = |p: &Option<(Geometry, Vec3)>| matches!((&self.geometry[i], p), (Some(g), Some((p, _))) if std::sync::Arc::ptr_eq(g, p));
+            if touched(&old) || touched(&self.posed) {
+                let b = self.slot_bounds(i);
+                self.tree.update(i, b);
+            }
+        }
+    }
+    fn bounds_under(&self, i: usize, m: Mat4) -> (Vec3, Vec3) {
+        let h = self.local_half(i);
         (
             m.w_axis.truncate(),
-            (m.x_axis.abs() + m.y_axis.abs() + m.z_axis.abs()).truncate() * 0.5,
+            (m.x_axis.abs() * h.x + m.y_axis.abs() * h.y + m.z_axis.abs() * h.z).truncate(),
         )
     }
-    fn visible(&self, vp: Mat4) -> Vec<usize> {
+    fn slot_bounds(&self, i: usize) -> (Vec3, Vec3) {
+        self.bounds_under(i, self.transforms[i])
+    }
+    /// Slots whose mesh reaches into the frustum, using the matrices that will be drawn.
+    fn visible(&self, vp: Mat4, display: &[Option<(Mat4, Mat4)>]) -> Vec<usize> {
         let mut list = self.tree.visible(vp);
         list.retain(|&i| {
-            self.enabled[i] && self.colors[i][3] > 0. && visible(vp * self.transforms[i])
+            let model = display
+                .get(i)
+                .copied()
+                .flatten()
+                .map_or(self.transforms[i], |d| d.0);
+            self.enabled[i] && self.colors[i][3] > 0. && visible(vp * model, self.local_half(i))
         });
         list
     }
@@ -335,7 +416,16 @@ impl World {
             Some(Enum(n)) if *n < 5 => *n,
             _ => 0,
         };
-        self.geometry[slot] = model.geometry(id).cloned();
+        let geometry = model.geometry(id);
+        let same = match (&self.geometry[slot], geometry) {
+            (Some(a), Some(b)) => std::sync::Arc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        };
+        if !same {
+            self.half[slot] = geometry.map_or(UNIT, |g| half_extent(g));
+            self.geometry[slot] = geometry.cloned();
+        }
     }
 }
 use purna_core::InstanceId;
@@ -495,11 +585,23 @@ mod tests {
     fn frustum() {
         let c = Camera::default();
         let vp = c.matrix(2.);
-        assert!(visible(vp));
+        assert!(visible(vp, UNIT));
         assert!(!visible(
-            vp * Mat4::from_translation(c.eye - c.forward() * 10.)
+            vp * Mat4::from_translation(c.eye - c.forward() * 10.),
+            UNIT
         ));
-        assert_eq!(World::extract(&DataModel::new()).visible(vp).len(), 2);
+        assert_eq!(World::extract(&DataModel::new()).visible(vp, &[]).len(), 2);
+    }
+    #[test]
+    fn lighting_edit_in_the_same_batch_as_a_new_part() -> Result<(), purna_core::CoreError> {
+        let mut d = DataModel::new();
+        let mut world = World::extract(&d);
+        d.create(C::Part, d.service(C::Workspace))?;
+        d.set_property(d.service(C::Lighting), "FogEnd", Number(90.))?;
+        world.sync(&d);
+        assert_eq!(world.ids.len(), World::extract(&d).ids.len());
+        assert_eq!(world.fog[5], 90.);
+        Ok(())
     }
     #[test]
     fn extraction_tracks_nested_parts() -> Result<(), purna_core::CoreError> {
@@ -513,7 +615,7 @@ mod tests {
         let i = w.shapes.iter().position(|s| *s == 4).unwrap();
         assert_eq!(w.materials[i], 2.);
         d.set_property(id, "Visible", Bool(false))?;
-        assert_eq!(World::extract(&d).visible(vp).len(), 2);
+        assert_eq!(World::extract(&d).visible(vp, &[]).len(), 2);
         Ok(())
     }
     #[test]
@@ -531,7 +633,7 @@ mod tests {
         let fresh = World::extract(&m);
         let visible = |world: &World| {
             world
-                .visible(vp)
+                .visible(vp, &[])
                 .into_iter()
                 .map(|i| world.ids[i])
                 .collect::<std::collections::BTreeSet<_>>()

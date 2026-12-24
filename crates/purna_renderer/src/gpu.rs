@@ -117,6 +117,8 @@ struct Prepared {
     batches: Vec<(std::ops::Range<u32>, std::ops::Range<u32>)>,
     shadow_ranges: [std::ops::Range<usize>; 4],
     scene_end: usize,
+    /// The shadow maps must be redrawn for this preparation.
+    shadows_dirty: bool,
     transparent: Option<usize>,
 }
 /// GPU scene and persistent draw input cache.
@@ -155,6 +157,10 @@ pub struct Renderer {
     /// CPU milliseconds for sync, culling, shadow lists + encoding, and scene encoding.
     pub cpu_ms: [f64; 4],
     display: Vec<Option<(Mat4, Mat4)>>,
+    /// Model revision, cascades and shadow toggle that the shadow maps currently hold.
+    shadow_key: Option<(u64, [Mat4; 4], bool)>,
+    /// Packed imported meshes, keyed by geometry pointer. Packing hashes every vertex.
+    packed: std::collections::HashMap<usize, (purna_core::Geometry, std::sync::Arc<Packed>)>,
     prepared: Option<Prepared>,
 }
 fn views(d: &Device, cache: &mut Cache, [width, height]: [u32; 2]) -> (TextureView, TextureView) {
@@ -279,7 +285,7 @@ impl Renderer {
             min_filter: FilterMode::Linear,
             ..Default::default()
         });
-        let uniform = cache.buffer(d, "camera", 816, BufferUsages::UNIFORM);
+        let uniform = cache.buffer(d, "camera", 848, BufferUsages::UNIFORM);
         let light_matrix = ["near", "mid", "far", "horizon"]
             .map(|key| cache.buffer(d, key, 64, BufferUsages::UNIFORM));
         let light_group = std::array::from_fn(|i| {
@@ -374,6 +380,8 @@ impl Renderer {
             world: World::default(),
             cpu_ms: [0.; 4],
             display: Vec::new(),
+            shadow_key: None,
+            packed: Default::default(),
             prepared: None,
         };
         if x4 {
@@ -410,6 +418,17 @@ impl Renderer {
     pub fn x4(&self) -> bool {
         self.msaa.is_some()
     }
+    /// The texture behind [`Self::view`], for readback in tests and captures.
+    #[cfg(test)]
+    pub(super) fn color_texture(&mut self, d: &Device) -> Texture {
+        let [width, height] = self.size;
+        let size = Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        };
+        self.cache.target(d, "color", size, COLOR)
+    }
     /// Current color attachment for external compositing.
     pub fn view(&self) -> &TextureView {
         &self.color
@@ -441,7 +460,12 @@ impl Renderer {
     ) {
         if !self.display.is_empty() {
             self.prepared = None;
-            self.display.clear();
+            for (slot, shown) in std::mem::take(&mut self.display).into_iter().enumerate() {
+                if shown.is_some() && slot < self.world.ids.len() {
+                    let b = self.world.slot_bounds(slot);
+                    self.world.tree.update(slot, b);
+                }
+            }
         }
         let mut poses = poses.peekable();
         if poses.peek().is_none() {
@@ -460,6 +484,13 @@ impl Renderer {
             let transform = Mat4::from_scale_rotation_translation(scale, q, Vec3::from(pos));
             let normal = Mat4::from_scale_rotation_translation(scale.recip(), q, Vec3::ZERO);
             self.display[slot] = Some((transform, normal));
+            // The broad phase must hold both the committed and the drawn pose.
+            let (a, ah) = self.world.slot_bounds(slot);
+            let (b, bh) = self.world.bounds_under(slot, transform);
+            let (lo, hi) = ((a - ah).min(b - bh), (a + ah).max(b + bh));
+            self.world
+                .tree
+                .update(slot, ((lo + hi) * 0.5, (hi - lo) * 0.5));
         }
     }
     /// Drive a single editor-preview geometry, including its shadow passes.
@@ -512,6 +543,15 @@ impl Renderer {
         if !reuse {
             let start = Instant::now();
             self.world.sync(model);
+            let posed = self.skin.as_ref().map(|s| (s.geometry.clone(), s.half));
+            let changed = match (&posed, &self.world.posed) {
+                (Some(a), Some(b)) => !std::sync::Arc::ptr_eq(&a.0, &b.0) || a.1 != b.1,
+                (None, None) => false,
+                _ => true,
+            };
+            if changed {
+                self.world.pose(posed);
+            }
             self.cpu_ms[0] = start.elapsed().as_secs_f64() * 1000.;
             let world = &self.world;
             let mut cascades = [Mat4::IDENTITY; 4];
@@ -522,15 +562,19 @@ impl Renderer {
             let sun = glam::Vec4::from(world.light).truncate().normalize();
             let basis = glam::camera::rh::view::look_to_mat4(Vec3::ZERO, -sun, Vec3::Y);
             for (i, radius) in [22., 55., 125., 260.].into_iter().enumerate() {
-                let texel = 2. * radius / 2048.;
+                // Snap the focus to steps of 1/16 radius (a whole number of texels) and widen
+                // the box by the same amount, so small camera motion reuses the shadow map.
+                let extent: f32 = radius * 1.0625;
+                let texel = 2. * extent / 2048.;
+                let step = (radius / 16. / texel).floor().max(1.) * texel;
                 let focus = basis.inverse().transform_point3(
-                    (basis.transform_point3(camera.eye + camera.forward() * radius * 0.35) / texel)
+                    (basis.transform_point3(camera.eye + camera.forward() * radius * 0.35) / step)
                         .round()
-                        * texel,
+                        * step,
                 );
                 let mat =
                     glam::camera::rh::proj::directx::orthographic(
-                        -radius, radius, -radius, radius, 0.1, 800.,
+                        -extent, extent, -extent, extent, 0.1, 800.,
                     ) * glam::camera::rh::view::look_to_mat4(focus + sun * 400., -sun, Vec3::Y);
                 cascades[i] = mat;
                 let cols = mat.to_cols_array();
@@ -550,6 +594,7 @@ impl Renderer {
                 Some(Number(x)) => x.clamp(0., 2.) as f32,
                 _ => 0.6,
             });
+            params.extend(world.fog);
             q.write_buffer(&self.uniform, 0, bytemuck::cast_slice(&params));
             self.vertices.clear();
             for p in [[-1., -1., 1.], [3., -1., 1.], [-1., 3., 1.]] {
@@ -559,13 +604,19 @@ impl Renderer {
             let mut order = if self.culler.is_some() {
                 let mut candidates = world.tree.visible(vp);
                 candidates.retain(|&i| {
+                    let model = self
+                        .display
+                        .get(i)
+                        .copied()
+                        .flatten()
+                        .map_or(world.transforms[i], |d| d.0);
                     world.enabled[i]
                         && world.colors[i][3] > 0.
-                        && (world.colors[i][3] >= 1. || visible(vp * world.transforms[i]))
+                        && (world.colors[i][3] >= 1. || visible(vp * model, world.local_half(i)))
                 });
                 candidates
             } else {
-                world.visible(vp)
+                world.visible(vp, &self.display)
             };
             self.cpu_ms[1] = start.elapsed().as_secs_f64() * 1000.;
             let batch_key = |i: usize| {
@@ -632,8 +683,16 @@ impl Renderer {
                                 }
                             }
                             let custom;
-                            let packed = if let Some(g) = &world.geometry[i] {
-                                custom = Packed::from_mesh(&mesh::flat(g.to_vec()));
+                            let packed: &Packed = if let Some(g) = &world.geometry[i] {
+                                custom = self
+                                    .packed
+                                    .entry(std::sync::Arc::as_ptr(g) as usize)
+                                    .or_insert_with(|| {
+                                        let mesh = mesh::flat(g.to_vec());
+                                        (g.clone(), std::sync::Arc::new(Packed::from_mesh(&mesh)))
+                                    })
+                                    .1
+                                    .clone();
                                 &custom
                             } else {
                                 &PACKED[world.shapes[i]]
@@ -652,7 +711,10 @@ impl Renderer {
                         model: m.to_cols_array(),
                         normal: normal.to_cols_array(),
                         color: world.colors[i],
-                        material: [world.materials[i], 0., 0., 0.],
+                        material: {
+                            let h = world.local_half(i);
+                            [world.materials[i], h.x, h.y, h.z]
+                        },
                     });
                     if let Some((_, r)) = batches.last_mut() {
                         r.end += 1;
@@ -662,12 +724,17 @@ impl Renderer {
             };
             let scene_end = append(order, true).end;
             let start = Instant::now();
+            // Interpolated and skinned poses change without a new model revision.
+            let shadow_key = (model.revision(), cascades, self.shadows);
+            let posed = !self.display.is_empty() || self.skin.is_some();
+            let shadows_dirty = posed || self.shadow_key != Some(shadow_key);
             let shadow_ranges = cascades.map(|matrix| {
-                if !self.shadows {
+                if !self.shadows || !shadows_dirty {
                     return 0..0;
                 }
-                let mut list = world.visible(matrix);
-                list.retain(|&i| world.casts[i]);
+                // The hierarchy's world boxes are tight enough for casters.
+                let mut list = world.tree.visible(matrix);
+                list.retain(|&i| world.enabled[i] && world.colors[i][3] > 0. && world.casts[i]);
                 list.sort_unstable_by_key(|&i| batch_key(i));
                 append(list, false)
             });
@@ -745,6 +812,11 @@ impl Renderer {
                     &batches[1..transparent.unwrap_or(scene_end)],
                 )
             });
+            // A map drawn from a transient pose must not be reused once the pose is gone.
+            self.shadow_key = (!posed).then_some(shadow_key);
+            // Drop packed copies of geometry nothing else holds any more.
+            self.packed
+                .retain(|_, (g, _)| std::sync::Arc::strong_count(g) > 1);
             self.prepared = Some(Prepared {
                 skin_offset,
                 indirect,
@@ -756,6 +828,7 @@ impl Renderer {
                 bytes: inst.to_vec(),
                 shadow_ranges,
                 scene_end,
+                shadows_dirty,
                 mesh_bytes: data.to_vec(),
                 batches,
                 transparent,
@@ -771,7 +844,7 @@ impl Renderer {
                 c.encode(&mut enc, cmd);
             }
         }
-        let mut reuse_shadows = reuse;
+        let mut reuse_shadows = reuse || !prepared.shadows_dirty;
         if let (Some(s), Some(offset)) = (&self.skin, prepared.skin_offset) {
             s.encode(&mut enc, buffer, offset);
             reuse_shadows = false;

@@ -1,0 +1,59 @@
+# C++ game scripts (WebAssembly)
+
+Game code can be written in real C++20. The engine stays Rust; a C++ script is compiled with
+[wasi-sdk](https://github.com/WebAssembly/wasi-sdk) (clang) to a `wasm32-wasi` module and executed by
+the [`wasmi`](https://crates.io/crates/wasmi) interpreter inside the same Play session as Luau.
+Luau scripts keep working unchanged and are not removed.
+
+## Using it
+
+1. Install wasi-sdk (tested with 27.0) and point `WASI_SDK_PATH` at it. The engine also looks in
+   `<executable dir>/wasi-sdk`, `/opt/wasi-sdk`, `/usr/local/wasi-sdk` and `~/wasi-sdk`.
+2. **Insert Object → Script (C++)** (or **Script → C++ Script** in the ribbon) adds a `Script` whose
+   `Source` is the C++ starter. Any script with an `#include`/`#pragma` line, or whose first line is
+   `// C++`, is treated as C++; everything else is Luau.
+3. Press Play. The source is compiled once per content change (cache: `$TMP/purna-wasm-cache`,
+   override with `PURNA_WASM_CACHE`). Compiler errors appear in Output with C++ line numbers.
+
+```cpp
+#include <Purna.hpp>
+void Start() {
+    Instance part = Instance::New("Part", purna::workspace());
+    part["Position"] = Vector3(0, 8, 0);
+    part.Connect("Touched", [](Instance other) { std::cout << other.Name() << "\n"; });
+}
+void Update(float dt) { /* every frame */ }
+```
+
+## API (`crates/purna_script/include/Purna.hpp`)
+
+- `Instance`: handle to any object, service or Luau table. `part["Prop"] = value`,
+  `Vector3 p = part["Position"]`, `Get<T>/Set`, `Call("Method", {args})`, `FindFirstChild`,
+  `GetChildren`, `Clone`, `Destroy`, `Connect("Event", lambda)`; `Instance::New("Class", parent)`.
+- `Vector3`, `Color3`, `CFrame` value types; `Value` is the dynamic type behind them.
+- `purna::game()`, `purna::workspace()`, `purna::script()`, `purna::Print/Warn`; `std::cout`, `printf`
+  go to Output.
+- Property reads/writes and method calls run through the same Luau object layer as Luau scripts, so
+  every class that works from Luau (physics, constraints, values, remotes, prompts, ...) works from C++.
+
+## Behaviour and limits
+
+- Runs: `Start()` once, `Update(dt)` each frame, signal callbacks after the current entry (events are
+  queued, not re-entrant). Each entry has an instruction budget (20M wasm instructions) and 64 MB memory;
+  a trap or budget overrun reports an error and stops that script.
+- No C++ exceptions (`-fno-exceptions`), no threads, no file/network access (WASI is stubbed:
+  stdout/stderr, clock, random only). Callbacks cannot yield; there is no `task.wait`.
+- Only `Instance`, `CFrame`, `Vector3`, `Color3`, `Enum`, `math` statics are reachable.
+- `purna build` compiles every C++ `Script`/`LocalScript` and stores the modules in the package, so
+  players need no wasi-sdk. The `.purna` file itself holds only source.
+- In the editor, Play builds uncached scripts on a background thread and starts when they are ready.
+  `purna run` and the command bar still compile synchronously.
+- `wasmi` measured on a 2-core Linux sandbox (release): a float loop runs about 6x slower than native,
+  and a property get + set pair costs about 6 us (it still goes through the Luau object layer). See
+  [PERFORMANCE.md](PERFORMANCE.md).
+- Not verified: Windows, macOS, other wasi-sdk versions.
+
+## Tests
+
+`crates/purna_script/src/cpp_tests.rs` (host ABI from hand-written wasm needs no SDK; the C++ tests need
+wasi-sdk and fail instead of skipping when `PURNA_REQUIRE_WASI=1`).

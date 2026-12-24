@@ -10,6 +10,10 @@ pub fn validate(d: &DataModel) -> Result<()> {
             continue;
         }
         if let Some(Value::Text(text)) = d.property(id, "Source") {
+            // C++ is compiled (and its errors reported) when Play starts.
+            if crate::cpp::is_cpp(text) {
+                continue;
+            }
             lua.load(text)
                 .set_name(d.name(id).unwrap_or("Script"))
                 .into_function()?;
@@ -19,6 +23,9 @@ pub fn validate(d: &DataModel) -> Result<()> {
 }
 /// Return a 1-based Luau syntax diagnostic without running the source.
 pub fn syntax_error(name: &str, source: &str) -> Option<(usize, String)> {
+    if crate::cpp::is_cpp(source) {
+        return None;
+    }
     let error = Lua::new()
         .load(source)
         .set_name(name)

@@ -14,3 +14,4 @@ The stored material atlas and its prior attribution are unchanged. This entry do
 | `assets/fonts/Inter-{Regular,Medium,SemiBold}.ttf` | [Inter](https://github.com/rsms/inter) by The Inter Project Authors, as bundled in AntiPedro/Sentez-dizayn-with-rust-egui | SIL Open Font License 1.1 (`assets/fonts/Inter-OFL.txt`) |
 
 The palette, corner radii, scroll-bar and chat styling in `crates/purna_editor/src/theme.rs` and `assistant.rs` follow the Sentez design (same author, same repository owner); no code was copied verbatim beyond the colour values.
+- `assets/brand/logo.svg`, `logo.png`, `icons/Purna.svg`: original Purna artwork drawn for this project (MIT).
