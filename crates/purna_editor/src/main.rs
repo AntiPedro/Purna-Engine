@@ -85,9 +85,16 @@ impl Editor {
             C::Team => self.model.service(C::Teams),
             C::BillboardGui | C::SurfaceGui => self
                 .selection
-                .filter(|id| self.model.class(*id).is_some_and(|c| c.accepts_child(class)))
+                .filter(|id| {
+                    self.model
+                        .class(*id)
+                        .is_some_and(|c| c.accepts_child(class))
+                })
                 .unwrap_or_else(|| self.model.service(C::StarterGui)),
-            c if c.is_gui_object() || c.data_category() == Some("GUI") && !matches!(c, C::BillboardGui | C::SurfaceGui) => {
+            c if c.is_gui_object()
+                || c.data_category() == Some("GUI")
+                    && !matches!(c, C::BillboardGui | C::SurfaceGui) =>
+            {
                 if let Some(id) = self.selection.filter(|id| {
                     self.model
                         .class(*id)

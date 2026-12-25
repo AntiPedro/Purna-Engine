@@ -1,8 +1,8 @@
 //! Draws StarterGui, BillboardGui and SurfaceGui over the 3D view and feeds Play input to them.
 use super::*;
 use egui::{pos2, vec2, Pos2, Rect};
-use purna_renderer::glam::{EulerRot, Mat4, Quat, Vec3};
 use purna_core::gui::{self, Item};
+use purna_renderer::glam::{EulerRot, Mat4, Quat, Vec3};
 
 /// How a layer's canvas coordinates reach the screen.
 enum Map {
@@ -144,8 +144,8 @@ fn billboard_layer(
     eye: Vec3,
     view: Rect,
 ) -> Option<(Layer, Vec3)> {
-    let anchor =
-        Vec3::from(gui::vector(m, part, "Position")) + Vec3::from(gui::vector(m, id, "StudsOffset"));
+    let anchor = Vec3::from(gui::vector(m, part, "Position"))
+        + Vec3::from(gui::vector(m, id, "StudsOffset"));
     let distance = anchor.distance(eye);
     if distance > gui::number(m, id, "MaxDistance", 1000.) {
         return None;
@@ -364,10 +364,7 @@ fn draw_item(
         if t > 0. && canvas[1] > r.height() + 0.5 {
             let length = r.height() * r.height() / canvas[1];
             let y = r.top() + at[1] / canvas[1] * r.height();
-            bar(Rect::from_min_size(
-                pos2(r.right() - t, y),
-                vec2(t, length),
-            ));
+            bar(Rect::from_min_size(pos2(r.right() - t, y), vec2(t, length)));
         }
         if t > 0. && canvas[0] > r.width() + 0.5 {
             let length = r.width() * r.width() / canvas[0];
@@ -430,7 +427,12 @@ fn draw_text(m: &DataModel, painter: &egui::Painter, map: &Map, item: &Item) {
 impl Editor {
     /// Paints every GUI layer and handles its input. Returns true when the GUI took the pointer,
     /// so the 3D scene must ignore it.
-    pub(super) fn gui_overlay(&mut self, ui: &mut Ui, view: Rect, response: &egui::Response) -> bool {
+    pub(super) fn gui_overlay(
+        &mut self,
+        ui: &mut Ui,
+        view: Rect,
+        response: &egui::Response,
+    ) -> bool {
         let camera = self.viewport.camera;
         let vp = camera.matrix(view.aspect_ratio());
         if let Some(state) = self.play.as_mut() {
@@ -539,10 +541,7 @@ impl Editor {
             layers.iter().find_map(|layer| {
                 layer.items.iter().find(|i| i.id == id).map(|i| {
                     let r = rect_of(i.rect);
-                    Rect::from_two_pos(
-                        layer.map.to_screen(r.min),
-                        layer.map.to_screen(r.max),
-                    )
+                    Rect::from_two_pos(layer.map.to_screen(r.min), layer.map.to_screen(r.max))
                 })
             })
         });
@@ -615,18 +614,20 @@ impl Editor {
             }
         }
         if let Some((item, _)) = &scroller {
-            if inside && wheel != egui::Vec2::ZERO && gui::flag(&self.model, item.id, "ScrollingEnabled", true)
+            if inside
+                && wheel != egui::Vec2::ZERO
+                && gui::flag(&self.model, item.id, "ScrollingEnabled", true)
             {
                 if let Some((canvas, current)) = item.scroll {
                     let direction = gui::choice(&self.model, item.id, "ScrollingDirection", 2);
                     let mut next = current;
                     if direction != 1 {
-                        next[0] = (current[0] - wheel.x)
-                            .clamp(0., (canvas[0] - item.rect[2]).max(0.));
+                        next[0] =
+                            (current[0] - wheel.x).clamp(0., (canvas[0] - item.rect[2]).max(0.));
                     }
                     if direction != 0 {
-                        next[1] = (current[1] - wheel.y)
-                            .clamp(0., (canvas[1] - item.rect[3]).max(0.));
+                        next[1] =
+                            (current[1] - wheel.y).clamp(0., (canvas[1] - item.rect[3]).max(0.));
                     }
                     let _ = self.model.set_property(
                         item.id,

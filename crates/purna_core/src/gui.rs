@@ -303,8 +303,7 @@ fn walk(
         };
         let corner = modifier(m, id, C::UICorner).map_or(0., |c| {
             let r = udim2(m, c, "CornerRadius");
-            (r[0] * rect[2].min(rect[3]) + r[1] * scale)
-                .clamp(0., rect[2].min(rect[3]) * 0.5)
+            (r[0] * rect[2].min(rect[3]) + r[1] * scale).clamp(0., rect[2].min(rect[3]) * 0.5)
         });
         let stroke = modifier(m, id, C::UIStroke)
             .filter(|&s| flag(m, s, "Enabled", true))

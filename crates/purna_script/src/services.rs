@@ -355,7 +355,7 @@ impl Api {
                     vec![ScriptValue::Number(0.)]
                 } else {
                     self.listener.clone()
-                }))
+                }));
             }
             ("TextBox", "CaptureFocus") => self.move_focus(Some(t.id()?), false),
             ("TextBox", "ReleaseFocus") => {
@@ -907,12 +907,7 @@ impl Api {
     /// `MeshPart.AnimationPlaying`: advance the clip without a track.
     fn loop_rigs(&mut self, dt: f64) -> ApiResult<()> {
         let revision = self.d.tree_revision();
-        if self
-            .systems
-            .rigged
-            .as_ref()
-            .is_none_or(|r| r.0 != revision)
-        {
+        if self.systems.rigged.as_ref().is_none_or(|r| r.0 != revision) {
             let parts = descendants(&self.d, self.d.service(C::Workspace), true)
                 .into_iter()
                 .filter(|&i| self.has_rig(i))

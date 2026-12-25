@@ -282,7 +282,9 @@ impl Runtime {
             if a.d.class(id).is_some() {
                 let args: Vec<_> = point
                     .into_iter()
-                    .flat_map(|[x, y]| [ScriptValue::Number(x.into()), ScriptValue::Number(y.into())])
+                    .flat_map(|[x, y]| {
+                        [ScriptValue::Number(x.into()), ScriptValue::Number(y.into())]
+                    })
                     .collect();
                 a.mirror(id, event, &args)
             }

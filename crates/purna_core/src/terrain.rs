@@ -142,9 +142,8 @@ impl Voxels {
         material: Option<u8>,
     ) -> Result<(), &'static str> {
         let half = size.map(|v| v.abs() * 0.5);
-        let extent = std::array::from_fn(|i| {
-            (0..3).map(|a| axes[a][i].abs() * half[a]).sum::<f32>()
-        });
+        let extent =
+            std::array::from_fn(|i| (0..3).map(|a| axes[a][i].abs() * half[a]).sum::<f32>());
         self.fill(center, extent, material, |d| {
             (0..3).all(|a| {
                 let along: f32 = (0..3).map(|i| d[i] * axes[a][i]).sum();
@@ -303,9 +302,7 @@ mod tests {
         assert_eq!(v.material_at([5., 1., 1.]), Some(4));
         v.fill_ball([2., 2., 2.], 1., None).unwrap();
         assert_eq!(v.len(), 1);
-        assert!(v
-            .fill_block([0.; 3], AXES, [1e6; 3], Some(4))
-            .is_err());
+        assert!(v.fill_block([0.; 3], AXES, [1e6; 3], Some(4)).is_err());
         assert!(Voxels::decode("junk;1 2;0 0 0 1 999;").is_empty());
     }
 

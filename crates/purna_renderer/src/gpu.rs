@@ -39,11 +39,16 @@ fn box_uv(p: [f32; 3], n: [f32; 3]) -> [f32; 2] {
 }
 impl Packed {
     fn from_mesh(mesh: &purna_render::Mesh) -> Self {
-        Self::build(mesh.positions.iter().zip(&mesh.normals).map(|(&p, &n)| Vertex {
-            p,
-            n,
-            ..Default::default()
-        }))
+        Self::build(
+            mesh.positions
+                .iter()
+                .zip(&mesh.normals)
+                .map(|(&p, &n)| Vertex {
+                    p,
+                    n,
+                    ..Default::default()
+                }),
+        )
     }
     /// A mesh with imported data and/or a `SurfaceAppearance` layer on top.
     fn styled(
@@ -801,8 +806,7 @@ impl Renderer {
                                     &layers,
                                     appearance,
                                 ));
-                                self.packed
-                                    .insert(key, (geometry.cloned(), custom.clone()));
+                                self.packed.insert(key, (geometry.cloned(), custom.clone()));
                                 &custom
                             };
                             let start = indices.len() as u32;
@@ -964,9 +968,7 @@ impl Renderer {
         // After `world.sync`, so the sun matches this frame's ClockTime.
         let sun = glam::Vec4::from(self.world.light).truncate().normalize();
         let (effects, active) = effects::post_effects(model, vp, camera.eye, sun);
-        let mode = u32::from(self.bloom)
-            | (u32::from(self.grade) << 1)
-            | (u32::from(active) << 2);
+        let mode = u32::from(self.bloom) | (u32::from(self.grade) << 1) | (u32::from(active) << 2);
         if mode != 0 && self.post.is_none() {
             self.post = Some(post::Post::new(
                 d,
