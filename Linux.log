@@ -1,5 +1,3 @@
-test import::quad ... ok
-test import::materials_become_sections ... ok
 test mesh_counts ... ok
 test import::obj_materials_split_sections_and_keep_uvs ... ok
 
@@ -15,47 +13,48 @@ test effects::tests::post_effects_follow_lighting_children ... ok
 test effects::tests::sky_clouds_and_depth_of_field_reach_the_uniforms ... ok
 test effects::tests::surface_light_leaves_the_chosen_face ... ok
 test gpu::packed_primitives_preserve_order ... ok
-test gpu_tests::fuzzed_visibility_is_conservative ... ok
 test gpu_tests::many_parts_edits_match_a_fresh_renderer ... ok
-test gpu_tests::fog_follows_lighting_and_atmosphere ... ok
 test gpu_tests::interpolated_pose_entering_the_screen_is_drawn ... ok
-test gpu_tests::mesh_vertices_outside_the_unit_box_are_not_culled ... ok
-test gpu_tests::skinned_bounds_cover_the_whole_clip ... ok
-test mesh::box_miss_does_not_hide_rear_surface ... ok
-test gpu_tests::parts_with_only_a_tip_on_screen_are_drawn ... ok
-test mesh::primitives ... ok
-test spatial::refits_after_motion ... ok
+test gpu_tests::fog_follows_lighting_and_atmosphere ... ok
 test gpu_tests::reused_shadow_maps_match_a_fresh_renderer ... ok
+test gpu_tests::parts_with_only_a_tip_on_screen_are_drawn ... ok
+test gpu_tests::mesh_vertices_outside_the_unit_box_are_not_culled ... ok
+test mesh::box_miss_does_not_hide_rear_surface ... ok
+test mesh::primitives ... ok
+test gpu_tests::skinned_bounds_cover_the_whole_clip ... ok
+test spatial::refits_after_motion ... ok
 test tests::extraction_tracks_nested_parts ... ok
-test materials::preserves_layer_boundaries ... ok
-test tests::orbit ... ok
 test tests::frustum ... ok
 test tests::lighting_edit_in_the_same_batch_as_a_new_part ... ok
+test materials::preserves_layer_boundaries ... ok
+test tests::orbit ... ok
 test tests::appended_parts_match_extraction ... ok
+test gpu_tests::fuzzed_visibility_is_conservative ... ok
 
 test result: ok. 22 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.01s
 
-     Running unittests src/lib.rs (target/debug/build/purna_runtime/3173bee560e90307/out/purna_runtime-3173bee560e90307)
+     Running unittests src/lib.rs (target/debug/build/purna_runtime/8e7989e89520815c/out/purna_runtime-8e7989e89520815c)
 
-running 12 tests
-test example_tests::coin_rush_collects_every_coin ... ok
+running 13 tests
+test audio::voices_follow_the_simulation ... ok
 test example_tests::color_code_accepts_the_sequence ... ok
+test example_tests::coin_rush_collects_every_coin ... ok
 test example_tests::gate_puzzle_opens_and_solves ... ok
 test example_tests::editor_starters_play_without_errors ... ok
 test native_controls_motion_camera_and_jump ... ok
 test play_cost ... ignored, benchmark
-test example_tests::obby_finishes ... ok
 test example_tests::laser_dash_resets_on_hit_and_wins ... ok
 test simulation_pause_and_restore ... ok
+test example_tests::obby_finishes ... ok
 test example_tests::relay_run_visits_beacons_in_order ... ok
 test six_templates_boot_with_real_character ... ok
 test remote_events_and_prompts_cross_the_server_client_boundary ... ok
 
-test result: ok. 11 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 9.43s
+test result: ok. 12 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 17.11s
 
      Running unittests src/lib.rs (target/debug/build/purna_script/621416566723f691/out/purna_script-621416566723f691)
 
-running 84 tests
+running 85 tests
 test class_tests::class_rules_and_persistence ... ok
 test class_tests::cpp_scripts_control_fog_and_atmosphere ... ok
 test class_tests::animation_tracks_pose_an_imported_rig ... ok
@@ -83,6 +82,7 @@ test cpp_tests::interpreter_speed ... ignored, benchmark
 test cpp_tests::detects_cpp_sources ... ok
 test cpp_tests::disconnected_slots_are_reused ... ok
 test cpp_tests::tick_cost ... ignored, benchmark
+test destroyed_children_lose_listeners_and_focus ... ok
 test diagnostics::compiler_output_becomes_positions ... ok
 test cpp_tests::script_instance_runs_through_start_and_survives_save ... ok
 test cpp_tests::compile_errors_runtime_errors_and_limits_are_reported ... ok
@@ -134,14 +134,14 @@ test tests::simulation_signal_order ... ok
 test tests::supported_constructors_and_material_ids ... ok
 test tests::tools_are_picked_up_hotbar_equipped_and_dropped ... ok
 test tests::starter_round_trip_and_controls ... ok
-test tests::transforms_round_trip ... ok
 test tests::tools_equip_activate_and_unequip ... ok
+test tests::transforms_round_trip ... ok
 test tests::value_objects_fire_changed_and_round ... ok
-test tests::workspace_queries_observe_script_writes ... ok
-test tests::vehicle_seats_report_throttle_and_steer ... ok
 test tests::weld_parts_read_back_as_instances_and_survive_renames ... ok
+test tests::vehicle_seats_report_throttle_and_steer ... ok
+test tests::workspace_queries_observe_script_writes ... ok
 
-test result: ok. 82 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 72.87s
+test result: ok. 83 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 132.71s
 
    Doc-tests purna_ai
 
