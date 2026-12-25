@@ -7,13 +7,14 @@
 | 0 | Part, MeshPart, Model, Folder, Humanoid, lights, scripts, GUI basics, Camera, services | existing |
 | 1 | IntValue, NumberValue, StringValue, BoolValue, Color3Value, Vector3Value, ObjectValue, CFrameValue, BindableEvent, BindableFunction, Debris | done |
 | 2 | WeldConstraint, Weld (physics joints); ClickDetector, ProximityPrompt (Play picking and the E key) | done (`partial`) |
-| 3 | Sound, SoundGroup, Decal, Texture | done (`partial`: no audio device, no decal rendering); SurfaceAppearance planned |
-| 4 | Animator, Animation, AnimationTrack; ParticleEmitter, Beam, Trail, Fire, Smoke, Sparkles | done (`partial`: no bone poses, no particle drawing) |
+| 3 | Sound, SoundGroup, Decal, Texture | done (`partial`: WAV/OGG playback, no decal rendering); SurfaceAppearance planned |
+| 4 | Animator, Animation, AnimationTrack; ParticleEmitter, Beam, Trail, Fire, Smoke, Sparkles | done (`partial`: projected particle sprites, no particle depth buffer) |
 | 7 | Configuration, HttpService | done (`partial`: HttpService is JSON/GUID/URL only, no network) |
 | 5a | TextBox, ImageButton, ScrollingFrame, UIListLayout, UIGridLayout, UICorner, UIStroke, UIPadding, UIScale, UIAspectRatioConstraint | written (`partial`), not compiled or tested |
 | 5c | UISizeConstraint, UITextSizeConstraint | partial, awaiting CI. UI → Constraints. X/Y bounds apply after aspect sizing, before local scale. Grid spacing stays fixed. Font limits also apply to fixed-size text. |
 | 5b | UIGradient, BillboardGui, SurfaceGui | written (`partial`), not compiled or tested |
 | 9 | Sky, Clouds, DepthOfFieldEffect, HumanoidDescription, SurfaceAppearance, Teams, Team, SoundService | written (`partial`), not compiled or tested |
+| 11 | BodyForce, BodyVelocity, BodyAngularVelocity, BodyPosition | partial. Dynamic BasePart parents, world axes, bounded drive forces. |
 | 10 | Terrain | written (`partial`), not compiled or tested |
 | 6a | RemoteEvent, RemoteFunction (cross-VM during Play) | done (`partial`) |
 | 6b | Tool, Accessory, Seat, VehicleSeat | done (`partial`) |
@@ -89,3 +90,9 @@ Rust services in `services.rs` are exercised by C++ programs in `class_tests.rs`
 
 - OBJ (`vt`, `mtllib`: `map_Kd`, `Kd`, `d`, `Pm`, `Pr`) and glTF/GLB (base colour factor and texture, metallic/roughness factors) become one `MeshPart`.
 - Skinned and node-animated glTF files keep their rig and every clip. `AnimationClip`, `AnimationTime` and `AnimationPlaying` (Purna) pose them; an `AnimationTrack` whose `AnimationId` equals a clip name drives them. Skinning runs on the CPU; collision keeps the rest pose; no track blending or morph targets.
+
+## Studio controls for batch 11
+
+- Model → Gameplay → Drivable seat inserts a dynamic VehicleSeat. Walk onto it in Play, steer with WASD and exit with Space. The arcade drive uses the seat’s forward axis. A separate Vehicle controller takes priority when present. HeadsUpDisplay controls the speed readout.
+- Select a part or attachment and use Model → Gameplay to add ParticleEmitter, Smoke, Fire or Sparkles. Play and exported games project up to 4096 particles per frame. The renderer does not depth-test them against walls. Emit and Clear affect their originating script context. SpreadAngle is a scalar cone angle in degrees.
+- Select an imported rig in Properties to choose a clip and scrub its pose. AnimationSpeed scales playback. For one backward pass, choose End, set AnimationSpeed to -1, disable AnimationLooped and enable AnimationPlaying. AnimationTrack playback overrides automatic playback.

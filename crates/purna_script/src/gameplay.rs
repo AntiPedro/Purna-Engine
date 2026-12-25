@@ -18,6 +18,11 @@ struct Prompt {
     start: Option<f64>,
     triggered: bool,
 }
+impl Runtime {
+    pub fn occupied_seat(&self) -> Option<InstanceId> {
+        self.api.lock().unwrap().gameplay.seat.map(|s| s.0)
+    }
+}
 impl Api {
     pub fn backpack(&self) -> Option<Id> {
         self.d
@@ -355,6 +360,11 @@ impl Api {
                 || self.num(h, "Health") <= 0.
                 || self.pressed("Space")
             {
+                if self.d.class(seat) == Some(C::VehicleSeat) {
+                    for key in ["Throttle", "Steer"] {
+                        self.d.set_property(seat, key, Value::Number(0.))?;
+                    }
+                }
                 self.gameplay.seat = None;
                 self.gameplay.cool = self.time + 1.;
                 if self.d.class(r).is_some() {

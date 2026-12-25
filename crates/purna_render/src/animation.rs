@@ -44,7 +44,11 @@ fn joint_matrices(rig: &Rig, clip: Option<&Clip>, seconds: f32, normalize: Mat4)
         .collect();
     if let Some(clip) = clip {
         let t = if clip.duration > 0. && seconds.is_finite() {
-            seconds.rem_euclid(clip.duration)
+            if seconds == clip.duration {
+                seconds
+            } else {
+                seconds.rem_euclid(clip.duration)
+            }
         } else {
             0.
         };
@@ -210,5 +214,11 @@ fn hinge_rig_poses_and_bends() {
     let start = pose(&rig, &name, 0.).unwrap();
     let later = pose(&rig, &name, rig.clips[0].duration * 0.5).unwrap();
     assert_ne!(start, later);
+    let end = pose(&rig, &name, rig.clips[0].duration).unwrap();
+    let near_end = pose(&rig, &name, rig.clips[0].duration - 0.00001).unwrap();
+    assert!(end
+        .iter()
+        .zip(near_end)
+        .all(|(a, b)| Vec3::from_array(*a).distance(Vec3::from_array(b)) < 0.001));
     assert!(pose(&rig, "no such clip", 0.).is_none());
 }

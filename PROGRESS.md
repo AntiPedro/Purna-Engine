@@ -442,3 +442,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - PR #17 — Ubuntu CI içinde Clippy şablon testindeki indeks döngüsünü reddetti. Aynı üç şablon ve kayıt karşılaştırması korunarak düzeltildi.
 
 - UI → Constraints ile boyut ve yazı sınırlarını deneyin. Team grubu ve tam ad araması düzeltildi. purna parity sınıf sayıları verir. Yerelde test veya derleme yapılmadı. CI ve elle ekran boyutu kontrolü bekleniyor.
+
+- Model → Gameplay ile sürüş ve dört efekt, Properties ile klip seçimi ve ters oynatma eklendi. Dört BodyMover kısmi. Efektler duvar arkasından görünebilir. Yerel derleme ve test yapılmadı, CI ve elle Play kontrolü bekleniyor.

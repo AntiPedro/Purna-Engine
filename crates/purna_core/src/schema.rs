@@ -28,6 +28,10 @@ const NATIVE: &[&str] = &[
 ];
 /// Classes with native behaviour that is simpler than Roblox's.
 const PARTIAL: &[&str] = &[
+    "BodyForce",
+    "BodyVelocity",
+    "BodyAngularVelocity",
+    "BodyPosition",
     "TextBox",
     "ImageButton",
     "ScrollingFrame",

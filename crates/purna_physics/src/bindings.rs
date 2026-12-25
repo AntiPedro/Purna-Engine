@@ -115,7 +115,11 @@ fn is_joint(c: C) -> bool {
 fn is_mover(c: C) -> bool {
     matches!(
         c,
-        C::LinearVelocity
+        C::BodyForce
+            | C::BodyVelocity
+            | C::BodyAngularVelocity
+            | C::BodyPosition
+            | C::LinearVelocity
             | C::AngularVelocity
             | C::VectorForce
             | C::Torque
@@ -251,6 +255,50 @@ impl World {
             };
             let response = number(d, id, "Responsiveness").clamp(0., 100.);
             match d.class(id) {
+                Some(C::VehicleSeat) if d.property(id, "Disabled") != Some(&Value::Bool(true)) => {
+                    let throttle = number(d, id, "Throttle").clamp(-1., 1.);
+                    let steer = number(d, id, "Steer").clamp(-1., 1.);
+                    let top = number(d, id, "MaxSpeed").clamp(0., 1000.);
+                    let power = number(d, id, "Torque").clamp(0., 10000.);
+                    let mut forward = body.rotation() * Vector::NEG_Z;
+                    forward.y = 0.;
+                    let forward = forward.normalize_or_zero();
+                    let velocity = body.linvel();
+                    let current = velocity.dot(forward);
+                    let step = power * STEP * if throttle == 0. { 2. } else { 1. };
+                    let speed = current + (top * throttle - current).clamp(-step, step);
+                    let side = velocity - Vector::Y * velocity.y - forward * current;
+                    let next =
+                        forward * speed + Vector::Y * velocity.y + side * (-12. * STEP).exp();
+                    let mut spin = body.angvel();
+                    spin.y = -steer
+                        * number(d, id, "TurnSpeed").clamp(0., 20.)
+                        * (speed / 3.).clamp(-1., 1.);
+                    if velocity != next {
+                        body.set_linvel(next, true);
+                    }
+                    if body.angvel() != spin {
+                        body.set_angvel(spin, true);
+                    }
+                }
+                Some(C::BodyForce) => body.apply_impulse(v("Force") * STEP, true),
+                Some(C::BodyVelocity | C::BodyPosition) => {
+                    let p = number(d, id, "P").max(0.);
+                    let force = if d.class(id) == Some(C::BodyPosition) {
+                        (v("Position") - body.translation()) * p
+                            - body.linvel() * number(d, id, "D").max(0.)
+                    } else {
+                        (v("Velocity") - body.linvel()) * p
+                    };
+                    let cap = v("MaxForce").abs();
+                    body.apply_impulse(force.clamp(-cap, cap) * STEP, true);
+                }
+                Some(C::BodyAngularVelocity) => {
+                    let torque =
+                        (v("AngularVelocity") - body.angvel()) * number(d, id, "P").max(0.);
+                    let cap = v("MaxTorque").abs();
+                    body.apply_torque_impulse(torque.clamp(-cap, cap) * STEP, true);
+                }
                 Some(C::LinearVelocity) => body.set_linvel(v("Vector"), true),
                 Some(C::AngularVelocity) => body.set_angvel(v("Vector"), true),
                 Some(C::VectorForce) => body.apply_impulse(v("Vector") * STEP, true),
@@ -363,6 +411,12 @@ impl World {
                 if self.links.contains_key(&spec.0.part) && self.links.contains_key(&spec.1.part) {
                     self.bind(&mut old, id, spec);
                 }
+            }
+        }
+        // A dedicated wheel controller takes precedence over arcade steering.
+        for &part in self.links.keys() {
+            if d.class(part) == Some(C::VehicleSeat) && !cars.contains_key(&part) {
+                self.bindings.movers.push((part, part));
             }
         }
         for (_, handle) in old.joints.into_values() {
@@ -542,4 +596,58 @@ fn weld_constraints_freeze_the_relative_pose() {
         .unwrap();
     world.sync(&d);
     assert!(world.bindings.joints.is_empty());
+}
+
+#[test]
+fn dynamic_seat_accelerates_steers_and_brakes() {
+    let mut d = DataModel::new();
+    let seat = d.create(C::VehicleSeat, d.service(C::Workspace)).unwrap();
+    d.set_property(seat, "Anchored", Value::Bool(false))
+        .unwrap();
+    for k in ["Throttle", "Steer"] {
+        d.set_property(seat, k, Value::Number(1.)).unwrap();
+    }
+    let mut w = World::default();
+    w.sync(&d);
+    let handle = w.links[&seat].body;
+    for _ in 0..240 {
+        w.apply_movers(&d);
+    }
+    let speed = -w.sim.bodies[handle].linvel().z;
+    assert!(speed > 0. && speed <= 25.);
+    assert!(w.sim.bodies[handle].angvel().y < 0.);
+    d.set_property(seat, "Throttle", Value::Number(0.)).unwrap();
+    for _ in 0..480 {
+        w.apply_movers(&d);
+    }
+    assert!(w.sim.bodies[handle].linvel().z.abs() < 0.01);
+}
+#[test]
+fn legacy_body_movers_follow_the_selected_axes() {
+    for (class, key) in [
+        (C::BodyVelocity, "Velocity"),
+        (C::BodyAngularVelocity, "AngularVelocity"),
+        (C::BodyPosition, "Position"),
+        (C::BodyForce, "Force"),
+    ] {
+        let mut d = DataModel::new();
+        let part = d.create(C::Part, d.service(C::Workspace)).unwrap();
+        d.set_property(part, "Anchored", Value::Bool(false))
+            .unwrap();
+        d.set_property(part, "Position", Value::Vector3([0.; 3]))
+            .unwrap();
+        let mover = d.create(class, part).unwrap();
+        d.set_property(mover, key, Value::Vector3([20., 0., 0.]))
+            .unwrap();
+        let mut w = World::default();
+        w.sync(&d);
+        w.apply_movers(&d);
+        let body = &w.sim.bodies[w.links[&part].body];
+        let speed = if class == C::BodyAngularVelocity {
+            body.angvel()
+        } else {
+            body.linvel()
+        };
+        assert!(speed.x > 0. && speed.y == 0. && speed.z == 0., "{class:?}");
+    }
 }

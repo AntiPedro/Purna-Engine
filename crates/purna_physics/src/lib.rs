@@ -477,6 +477,10 @@ impl World {
                             | C::SpringConstraint
                             | C::RopeConstraint
                             | C::RodConstraint
+                            | C::BodyForce
+                            | C::BodyVelocity
+                            | C::BodyAngularVelocity
+                            | C::BodyPosition
                             | C::LinearVelocity
                             | C::AngularVelocity
                             | C::VectorForce

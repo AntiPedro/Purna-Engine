@@ -114,6 +114,10 @@ pub enum ClassName {
     Team,
     UISizeConstraint,
     UITextSizeConstraint,
+    BodyForce,
+    BodyVelocity,
+    BodyAngularVelocity,
+    BodyPosition,
 }
 
 impl ClassName {
@@ -232,6 +236,10 @@ impl ClassName {
         ClassName::ScreenGui,
         ClassName::UISizeConstraint,
         ClassName::UITextSizeConstraint,
+        ClassName::BodyForce,
+        ClassName::BodyVelocity,
+        ClassName::BodyAngularVelocity,
+        ClassName::BodyPosition,
     ];
 
     /// The class name as shown to users.
@@ -312,6 +320,11 @@ impl ClassName {
             ClassName::SoundGroup => "SoundGroup",
             ClassName::Configuration => "Configuration",
             ClassName::Team => "Team",
+            ClassName::BodyForce => "BodyForce",
+            ClassName::BodyVelocity => "BodyVelocity",
+            ClassName::BodyAngularVelocity => "BodyAngularVelocity",
+            ClassName::BodyPosition => "BodyPosition",
+
             ClassName::UISizeConstraint => "UISizeConstraint",
             ClassName::UITextSizeConstraint => "UITextSizeConstraint",
             ClassName::DataModel => "DataModel",
@@ -407,7 +420,9 @@ impl ClassName {
             WeldConstraint | Weld | Motor6D | HingeConstraint | BallSocketConstraint
             | PrismaticConstraint | SpringConstraint | RopeConstraint | RodConstraint
             | AlignPosition | AlignOrientation | LinearVelocity | AngularVelocity | VectorForce
-            | Torque => Some("Physics"),
+            | Torque | BodyForce | BodyVelocity | BodyAngularVelocity | BodyPosition => {
+                Some("Physics")
+            }
             IntValue | NumberValue | StringValue | BoolValue | ObjectValue | Color3Value
             | Vector3Value | CFrameValue | Configuration => Some("Values"),
             RemoteEvent | RemoteFunction | BindableEvent | BindableFunction => Some("Events"),
@@ -502,6 +517,9 @@ impl ClassName {
         match child {
             UISizeConstraint => return self.is_gui_object(),
             UITextSizeConstraint => return matches!(self, TextBox | TextButton | TextLabel),
+            BodyForce | BodyVelocity | BodyAngularVelocity | BodyPosition => {
+                return self.is_base_part()
+            }
             Team => return self == Teams,
             Terrain => return self == Workspace,
             WedgePart | CornerWedgePart | TrussPart | Seat | VehicleSeat | Tool | Accessory => {
@@ -776,6 +794,10 @@ impl ClassName {
             | ClassName::AngularVelocity
             | ClassName::VectorForce
             | ClassName::Torque => VECTOR_MOVER_PROPS,
+            ClassName::BodyForce => BODY_FORCE,
+            ClassName::BodyVelocity => BODY_VELOCITY,
+            ClassName::BodyAngularVelocity => BODY_SPIN,
+            ClassName::BodyPosition => BODY_POSITION,
             ClassName::AlignPosition => ALIGN_POSITION_PROPS,
             ClassName::AlignOrientation => ALIGN_ORIENTATION_PROPS,
             ClassName::Tool => TOOL_PROPS,
@@ -1241,6 +1263,7 @@ const EMITTER_PROPS: &[PropDef] = &[
     p("Lifetime", "Emission", PropKind::Number(1.)),
     p("Speed", "Emission", PropKind::Number(5.)),
     p("EmissionDirection", "Emission", PropKind::Enum(FACES, 1)),
+    num("SpreadAngle", "Emission", 12.),
     p("Acceleration", "Emission", PropKind::Vector3([0.; 3])),
     p("Drag", "Emission", PropKind::Number(0.)),
     p("Rotation", "Emission", PropKind::Number(0.)),
@@ -1254,6 +1277,29 @@ const EMITTER_PROPS: &[PropDef] = &[
     p("TimeScale", "Behavior", PropKind::Number(1.)),
 ];
 const SEAT_PROPS: &[PropDef] = &[p("Disabled", "Behavior", PropKind::Bool(false))];
+const BODY_FORCE: &[PropDef] = &[
+    flag("Enabled", "Behavior", true),
+    vec3("Force", "Motion", [0.; 3]),
+];
+const BODY_VELOCITY: &[PropDef] = &[
+    flag("Enabled", "Behavior", true),
+    vec3("Velocity", "Motion", [0.; 3]),
+    vec3("MaxForce", "Motion", [4000.; 3]),
+    num("P", "Motion", 1250.),
+];
+const BODY_SPIN: &[PropDef] = &[
+    flag("Enabled", "Behavior", true),
+    vec3("AngularVelocity", "Motion", [0.; 3]),
+    vec3("MaxTorque", "Motion", [4000.; 3]),
+    num("P", "Motion", 1250.),
+];
+const BODY_POSITION: &[PropDef] = &[
+    flag("Enabled", "Behavior", true),
+    vec3("Position", "Motion", [0.; 3]),
+    vec3("MaxForce", "Motion", [4000.; 3]),
+    num("P", "Motion", 10000.),
+    num("D", "Motion", 1250.),
+];
 const VEHICLE_SEAT_PROPS: &[PropDef] = &[
     p("Disabled", "Behavior", PropKind::Bool(false)),
     p("MaxSpeed", "Vehicle", PropKind::Number(25.)),
@@ -1631,4 +1677,6 @@ const MESH_ANIMATION_PROPS: &[PropDef] = &[
     text("AnimationClip", "Animation", ""),
     num("AnimationTime", "Animation", 0.),
     flag("AnimationPlaying", "Animation", false),
+    flag("AnimationLooped", "Animation", true),
+    num("AnimationSpeed", "Animation", 1.),
 ];

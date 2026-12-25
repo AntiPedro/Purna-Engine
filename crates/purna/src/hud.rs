@@ -126,6 +126,7 @@ impl Hud {
         let images = &mut self.images;
         let out = self.ctx.run(raw, |ctx| {
             let painter = ctx.layer_painter(egui::LayerId::background());
+            purna_hud::paint_world(m, play, camera, view, &painter, images);
             purna_hud::paint(m, &painter, view, &layers, images, hovered, None, None);
         });
         let screen = egui_wgpu::ScreenDescriptor {

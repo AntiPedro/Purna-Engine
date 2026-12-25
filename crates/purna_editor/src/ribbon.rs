@@ -159,6 +159,22 @@ impl Editor {
         self.session.dirty = true;
         Ok(())
     }
+    fn insert_drivable_seat(&mut self) -> Result<()> {
+        self.insert(C::VehicleSeat)?;
+        let id = self.selection.ok_or("Vehicle seat missing")?;
+        for (key, value) in [
+            ("Anchored", Value::Bool(false)),
+            ("Size", Value::Vector3([4., 1., 6.])),
+            ("Color", Value::Color3([0.08, 0.53, 0.78])),
+            ("Torque", Value::Number(85.)),
+            ("TurnSpeed", Value::Number(2.)),
+            ("MaxSpeed", Value::Number(40.)),
+        ] {
+            self.model.set_property(id, key, value)?;
+        }
+        self.viewport.camera.place(&mut self.model, id, None)?;
+        Ok(())
+    }
     fn ribbon(&mut self, ui: &mut Ui, d: &mut DockState<Panel>) {
         ui.spacing_mut().item_spacing.x = 3.;
         let tab = self.bar.tab;
@@ -226,6 +242,35 @@ impl Editor {
             );
         }
         if tab == "Model" {
+            ui.menu_button("Gameplay", |ui| {
+                if ui
+                    .button("Drivable seat")
+                    .on_hover_text("Dynamic VehicleSeat · WASD to steer, Space to exit")
+                    .clicked()
+                {
+                    let r = self.insert_drivable_seat();
+                    self.result(r);
+                    ui.close_menu();
+                }
+                ui.separator();
+                kit::caption(ui, "Effects on selection");
+                for c in [C::ParticleEmitter, C::Fire, C::Smoke, C::Sparkles] {
+                    let target = self
+                        .selection
+                        .filter(|&id| self.model.class(id).is_some_and(|p| p.accepts_child(c)));
+                    if ui
+                        .add_enabled(target.is_some(), egui::Button::new(c.name()))
+                        .on_disabled_hover_text("Select a part or attachment")
+                        .clicked()
+                    {
+                        if let Some(id) = target {
+                            let r = self.add(id, c);
+                            self.result(r);
+                        }
+                        ui.close_menu();
+                    }
+                }
+            });
             for (label, clear) in [("Terrain Block", false), ("Clear Terrain", true)] {
                 if ribbon_button(ui, label, false) {
                     let r = self.edit_terrain(clear);
@@ -777,4 +822,17 @@ mod tests {
         assert_eq!(e.model.class(part), Some(C::Part));
         Ok(())
     }
+}
+
+#[test]
+fn driving_preset_is_dynamic_and_persistent() -> Result<()> {
+    let mut e = Editor::default();
+    e.insert_drivable_seat()?;
+    let d = DataModel::from_purna(&e.model.to_purna()?)?;
+    let id = d
+        .child(d.service(C::Workspace), "VehicleSeat")
+        .ok_or("seat")?;
+    assert_eq!(d.property(id, "Anchored"), Some(&Value::Bool(false)));
+    assert_eq!(d.property(id, "Size"), Some(&Value::Vector3([4., 1., 6.])));
+    Ok(())
 }

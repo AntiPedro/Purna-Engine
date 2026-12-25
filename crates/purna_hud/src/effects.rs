@@ -1,0 +1,203 @@
+//! Shared projected game effects. The simulation owns particle birth and lifetime.
+use super::*;
+
+fn random(seed: u32) -> f32 {
+    let mut n = seed.wrapping_mul(0x9e3779b9);
+    n = (n ^ (n >> 16)).wrapping_mul(0x85ebca6b);
+    (n ^ (n >> 13)) as f32 / u32::MAX as f32
+}
+fn displacement(velocity: Vec3, acceleration: Vec3, drag: f32, t: f32) -> Vec3 {
+    if drag < 0.001 {
+        return velocity * t + acceleration * (0.5 * t * t);
+    }
+    let span = -(-drag * t).exp_m1() / drag;
+    velocity * span + acceleration * ((t - span) / drag)
+}
+
+pub fn paint_world(
+    m: &DataModel,
+    play: &Play,
+    camera: Camera,
+    view: Rect,
+    painter: &egui::Painter,
+    images: &mut Images,
+) {
+    if !view.is_positive() {
+        return;
+    }
+    let painter = painter.with_clip_rect(view.intersect(painter.clip_rect()));
+    let vp = camera.matrix(view.aspect_ratio());
+    let mut remaining = 4096;
+    for batch in play.particle_batches(m) {
+        if remaining == 0 {
+            break;
+        }
+        let id = batch.id;
+        let Some(class) = m.class(id) else { continue };
+        let n = |key, default| gui::number(m, id, key, default);
+        let t = batch.age;
+        let u = (t / batch.lifetime).clamp(0., 1.);
+        let origin = if gui::flag(m, id, "LockedToPart", false) {
+            purna_runtime::particle_origin(m, id).unwrap_or(batch.origin)
+        } else {
+            batch.origin
+        };
+        let mut size = n("Size", 0.45).clamp(0., 100.);
+        let mut rgb = gui::vector(
+            m,
+            id,
+            if class == C::Sparkles {
+                "SparkleColor"
+            } else {
+                "Color"
+            },
+        );
+        let mut opacity = (1. - n("Transparency", 0.)) * n("Opacity", 1.) * (1. - u * u);
+        let mut speed = n("Speed", 1.);
+        let mut spread = n("SpreadAngle", 12.).clamp(0., 180.).to_radians();
+        match class {
+            C::Fire => {
+                let end = gui::vector(m, id, "SecondaryColor");
+                for i in 0..3 {
+                    rgb[i] += u * (end[i] - rgb[i]);
+                }
+                speed = n("Heat", 9.) * 0.55;
+                size *= 0.4 * (1. - u);
+                spread = 0.3;
+            }
+            C::Smoke => {
+                size *= 1. + 2. * u;
+                speed = n("RiseVelocity", 1.);
+                spread = 0.45;
+                opacity *= 0.55;
+            }
+            C::Sparkles => {
+                spread = std::f32::consts::PI;
+                speed = 2.;
+                opacity *= (u * std::f32::consts::PI).sin();
+            }
+            _ => (),
+        }
+        if opacity <= 0. || size <= 0. {
+            continue;
+        }
+        let face = gui::choice(m, id, "EmissionDirection", 1);
+        let mut axis = [Vec3::X, Vec3::Y, Vec3::Z, -Vec3::X, -Vec3::Y, -Vec3::Z][face.min(5)];
+        if class == C::ParticleEmitter {
+            if let Some(mut parent) = m.parent(id) {
+                if m.class(parent) == Some(C::Attachment) {
+                    parent = m.parent(parent).unwrap_or(parent);
+                }
+                let [x, y, z] = gui::vector(m, parent, "Rotation").map(f32::to_radians);
+                axis = Quat::from_euler(EulerRot::XYZ, x, y, z) * axis;
+            }
+        }
+        let basis = Quat::from_rotation_arc(Vec3::Y, axis);
+        let acceleration = Vec3::from_array(gui::vector(m, id, "Acceleration"));
+        let drag = n("Drag", 0.).clamp(0., 1000.);
+        let image = match m.property(id, "Texture") {
+            Some(Value::Text(path)) if !path.is_empty() => texture(images, painter.ctx(), path),
+            _ => None,
+        };
+        let count = batch.count.min(remaining);
+        remaining -= count;
+        for i in 0..count {
+            let seed = batch.seed.wrapping_add(i);
+            let azimuth = random(seed) * std::f32::consts::TAU;
+            let tilt = random(seed ^ 0xa7de).sqrt() * spread;
+            let dir = basis
+                * Vec3::new(
+                    azimuth.cos() * tilt.sin(),
+                    tilt.cos(),
+                    azimuth.sin() * tilt.sin(),
+                );
+            let world = Vec3::from_array(origin) + displacement(dir * speed, acceleration, drag, t);
+            let clip = vp * world.extend(1.);
+            if clip.w <= 0. || clip.z < 0. || clip.z > clip.w || !clip.is_finite() {
+                continue;
+            }
+            let center = view.center()
+                + vec2(clip.x * view.width(), -clip.y * view.height()) * (0.5 / clip.w);
+            let radius =
+                (size * vp.y_axis.y.abs() * view.height() / (4. * clip.w)).clamp(0.5, 180.);
+            let rect = Rect::from_center_size(center, egui::Vec2::splat(radius * 2.));
+            if !rect.intersects(view) {
+                continue;
+            }
+            let tint = color(rgb, 1. - opacity);
+            if let Some(tex) = image {
+                painter.image(
+                    tex,
+                    rect,
+                    Rect::from_min_max(pos2(0., 0.), pos2(1., 1.)),
+                    tint,
+                );
+            } else if class == C::Sparkles {
+                for delta in [vec2(radius, 0.), vec2(0., radius)] {
+                    painter.line_segment(
+                        [center - delta, center + delta],
+                        egui::Stroke::new(1.6, tint),
+                    );
+                }
+            } else {
+                let glow = if class == C::Fire {
+                    1.
+                } else {
+                    n("LightEmission", 0.).clamp(0., 1.)
+                };
+                painter.circle_filled(center, radius * (1. + glow), tint.gamma_multiply(0.15));
+                painter.circle_filled(center, radius * 0.72, tint.gamma_multiply(0.42));
+                painter.circle_filled(center, radius * 0.42, tint);
+            }
+        }
+    }
+    if let Some(seat) = play.occupied_seat().filter(|&id| {
+        m.class(id) == Some(C::VehicleSeat) && gui::flag(m, id, "HeadsUpDisplay", true)
+    }) {
+        let v = gui::vector(m, seat, "AssemblyLinearVelocity");
+        let speed = v[0].hypot(v[2]);
+        let max = gui::number(m, seat, "MaxSpeed", 25.).max(0.01);
+        let panel = Rect::from_min_size(view.right_bottom() - vec2(198., 88.), vec2(180., 70.));
+        painter.rect_filled(panel, 10., Color32::from_black_alpha(200));
+        let left = panel.min + vec2(14., 10.);
+        let gear = if gui::number(m, seat, "Throttle", 0.) < 0. {
+            "R"
+        } else {
+            "D"
+        };
+        painter.text(
+            left,
+            egui::Align2::LEFT_TOP,
+            format!("{gear}   {speed:.0} studs/s"),
+            egui::FontId::monospace(16.),
+            Color32::WHITE,
+        );
+        painter.rect_filled(
+            Rect::from_min_size(left + vec2(0., 23.), vec2(152., 4.)),
+            2.,
+            Color32::DARK_GRAY,
+        );
+        painter.rect_filled(
+            Rect::from_min_size(left + vec2(0., 23.), vec2(152. * (speed / max).min(1.), 4.)),
+            2.,
+            Color32::from_rgb(57, 211, 180),
+        );
+        painter.text(
+            left + vec2(0., 33.),
+            egui::Align2::LEFT_TOP,
+            "WASD drive   Space exit",
+            egui::FontId::proportional(12.),
+            Color32::LIGHT_GRAY,
+        );
+    }
+}
+#[test]
+fn drag_limits_travel_and_gravity_bends_the_path() {
+    let v = Vec3::X * 10.;
+    assert_eq!(
+        displacement(v, Vec3::NEG_Y * 10., 0., 2.),
+        Vec3::new(20., -20., 0.)
+    );
+    let slow = displacement(v, Vec3::ZERO, 1., 2.);
+    assert!(slow.x > 8. && slow.x < 9.);
+}

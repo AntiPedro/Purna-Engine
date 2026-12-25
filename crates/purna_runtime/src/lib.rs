@@ -2,6 +2,7 @@
 #[cfg(feature = "audio")]
 pub mod audio;
 use purna_core::{DataModel, InstanceId, Value};
+pub use purna_script::{particle_origin, ParticleBatch};
 use purna_script::{Message, Runtime};
 const DT: f64 = 1. / 120.;
 /// Inputs sampled once per render frame.
@@ -47,6 +48,16 @@ fn has_detectors(d: &DataModel) -> bool {
     false
 }
 impl Play {
+    pub fn particle_batches(&self, d: &DataModel) -> Vec<ParticleBatch> {
+        let mut out = vec![];
+        self.client.particle_batches(d, false, &mut out);
+        self.server.particle_batches(d, true, &mut out);
+        out
+    }
+    pub fn occupied_seat(&self) -> Option<InstanceId> {
+        self.client.occupied_seat()
+    }
+
     /// True if the undrained output contains a runtime error in either VM.
     pub fn has_errors(&self) -> bool {
         self.output

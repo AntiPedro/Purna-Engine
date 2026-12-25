@@ -751,3 +751,81 @@ fn cpp_controls_responsive_hud_limits() {
     );
     assert_eq!(play(src, 0.2), ["320 30 12 24", "160 30"]);
 }
+
+#[test]
+fn cpp_body_movers_roundtrip() {
+    let mut vm = Runtime::new().unwrap();
+    let mut d = DataModel::new();
+    let src = cpp!(
+        r#"
+ auto p=make("Part");
+ auto force=make("BodyForce",p),vel=make("BodyVelocity",p);
+ auto spin=make("BodyAngularVelocity",p),target=make("BodyPosition",p);
+ force["Force"]=V(4,5,6);
+ vel["Velocity"]=V(7,8,9);
+ spin["AngularVelocity"]=V(1,2,3);
+ target["Position"]=V(10,11,12);
+ P(vec(force,"Force").y,vec(vel,"Velocity").z,vec(spin,"AngularVelocity").x,vec(target,"Position").x);
+ "#
+    );
+    assert_eq!(
+        vm.run(&mut d, None, src),
+        [Message::Print("5 9 1 10".into())]
+    );
+    let saved = d.to_purna().unwrap();
+    assert_eq!(
+        DataModel::from_purna(&saved).unwrap().to_purna().unwrap(),
+        saved
+    );
+}
+
+#[test]
+fn bursts_keep_their_origin_until_their_lifetime_expires() {
+    let mut vm = Runtime::new().unwrap();
+    let mut d = DataModel::new();
+    let src = cpp!(
+        r#"
+ auto p=make("Part");
+ p["Position"]=V(0,5,0);
+ auto e=make("ParticleEmitter",p);
+ e["Enabled"]=false;
+ e["Lifetime"]=0.5;
+ e.Call("Emit",{3});
+ p["Position"]=V(20,5,0);
+ "#
+    );
+    assert!(vm.run(&mut d, None, src).is_empty());
+    let mut batches = vec![];
+    vm.particle_batches(&d, true, &mut batches);
+    assert_eq!(batches.len(), 1);
+    assert_eq!(batches[0].count, 3);
+    assert_eq!(batches[0].origin, [0., 5., 0.]);
+    for _ in 0..12 {
+        assert!(vm.tick(&mut d, 0.05).is_empty());
+    }
+    batches.clear();
+    vm.particle_batches(&d, true, &mut batches);
+    assert!(batches.is_empty());
+}
+
+#[test]
+fn reverse_animation_starts_at_end_and_stops_at_zero() {
+    let src = cpp!(
+        r#"
+ auto p=make("MeshPart");
+ p["AnimationLooped"]=false;
+ p["AnimationSpeed"]=-2;
+ auto control=make("AnimationController",p);
+ auto anim=make("Animation",p);
+ anim["Length"]=0.5;
+ auto track=control.Call("LoadAnimation",{anim}).As<I>();
+ track.Call("Play",{0,1,-1});
+ P(num(track,"TimePosition"),num(p,"AnimationSpeed"),flag(p,"AnimationLooped"));
+ co_await task::wait(.15);
+ P(num(track,"TimePosition")>0 && num(track,"TimePosition")<.5);
+ co_await task::wait(.5);
+ P(flag(track,"IsPlaying"),num(track,"TimePosition"));
+ "#
+    );
+    assert_eq!(play(src, 1.), ["0.5 -2 false", "true", "false 0"]);
+}
