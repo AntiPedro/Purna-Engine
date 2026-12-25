@@ -90,7 +90,16 @@ fn local(root: &Path, name: &str, extensions: &[&str]) -> Option<Vec<u8>> {
     }
     std::fs::read(path).ok()
 }
-/// `map_Kd` of every material in an MTL file.
+/// glTF colour factors are linear; the renderer expects sRGB.
+fn srgb(v: f32) -> f32 {
+    let v = v.clamp(0., 1.);
+    if v <= 0.003_130_8 {
+        v * 12.92
+    } else {
+        1.055 * v.powf(1. / 2.4) - 0.055
+    }
+}
+/// Colour, opacity, PBR factors and `map_Kd` of every material in an MTL file.
 fn mtl(text: &str, soup: &mut Soup, root: &Path, materials: &mut HashMap<String, Section>) {
     let mut name = String::new();
     for line in text.lines() {
@@ -103,6 +112,27 @@ fn mtl(text: &str, soup: &mut Soup, root: &Path, materials: &mut HashMap<String,
             "newmtl" => {
                 name = rest.to_owned();
                 materials.insert(name.clone(), Section::default());
+            }
+            "Kd" => {
+                let rgb: Vec<f32> = rest
+                    .split_whitespace()
+                    .filter_map(|v| v.parse().ok())
+                    .collect();
+                if let (Some(m), [r, g, b]) = (materials.get_mut(&name), rgb.as_slice()) {
+                    m.color[..3].copy_from_slice(&[*r, *g, *b].map(|v| v.clamp(0., 1.)));
+                }
+            }
+            "d" | "Tr" | "Pm" | "Pr" => {
+                let value = rest.split_whitespace().next().and_then(|v| v.parse::<f32>().ok());
+                if let (Some(m), Some(v)) = (materials.get_mut(&name), value) {
+                    let v = v.clamp(0., 1.);
+                    match key {
+                        "d" => m.color[3] = v,
+                        "Tr" => m.color[3] = 1. - v,
+                        "Pm" => m.metallic = v,
+                        _ => m.roughness = v,
+                    }
+                }
             }
             "map_Kd" => {
                 // Options such as `-s 1 1 1` precede the file name.
@@ -308,12 +338,21 @@ fn gltf_soup(bytes: &[u8], root: &Path) -> Result<Soup, String> {
             let positions: Vec<_> = positions
                 .map(|p| transform.transform_point3(Vec3::from_array(p)))
                 .collect();
-            let material = prim.material().pbr_metallic_roughness();
+            let source = prim.material();
+            let material = source.pbr_metallic_roughness();
             let info = material.base_color_texture();
             let coords: Option<Vec<[f32; 2]>> = reader
                 .read_tex_coords(info.as_ref().map_or(0, |i| i.tex_coord()))
                 .map(|c| c.into_f32().collect());
             let mut section = Section::default();
+            // Primitives without a material keep the plain defaults, not glTF's metallic ones.
+            if source.index().is_some() {
+                let [r, g, b, a] = material.base_color_factor();
+                let opaque = source.alpha_mode() == gltf::material::AlphaMode::Opaque;
+                section.color = [srgb(r), srgb(g), srgb(b), if opaque { 1. } else { a }];
+                section.metallic = material.metallic_factor().clamp(0., 1.);
+                section.roughness = material.roughness_factor().clamp(0., 1.);
+            }
             if let Some(info) = info {
                 let image = info.texture().source();
                 section.texture = soup.texture(image.index().to_string(), || {
@@ -477,4 +516,25 @@ fn obj_materials_split_sections_and_keep_uvs() {
     let asset = soup.asset();
     assert!(asset.validate(6));
     assert_eq!(asset.textures.len(), 1);
+}
+
+#[test]
+fn materials_become_sections() {
+    let mut soup = Soup::default();
+    let mut materials = HashMap::new();
+    mtl(
+        "newmtl red\nKd 1 0 0\nd 0.5\nPm 1\nPr 0.25\n",
+        &mut soup,
+        Path::new("."),
+        &mut materials,
+    );
+    let red = &materials["red"];
+    assert_eq!(red.color, [1., 0., 0., 0.5]);
+    assert_eq!((red.metallic, red.roughness), (1., 0.25));
+    let data = br#"{"asset":{"version":"2.0"},"buffers":[{"byteLength":36,"uri":"data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAA"}],"bufferViews":[{"buffer":0,"byteLength":36}],"accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]}],"materials":[{"pbrMetallicRoughness":{"baseColorFactor":[1,0,0,1],"metallicFactor":0,"roughnessFactor":0.5}}],"meshes":[{"primitives":[{"attributes":{"POSITION":0},"material":0},{"attributes":{"POSITION":0}}]}]}"#;
+    let soup = gltf_soup(data, Path::new(".")).unwrap();
+    assert_eq!(soup.sections.len(), 2);
+    assert_eq!(soup.sections[0].color, [1., 0., 0., 1.]);
+    assert_eq!(soup.sections[0].roughness, 0.5);
+    assert_eq!(soup.sections[1].color, [1.; 4]);
 }

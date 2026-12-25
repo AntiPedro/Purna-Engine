@@ -362,3 +362,10 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
   `SurfaceAppearance.ColorMap`. `Cargo.lock` elle güncellendi (purna_render -> purna_core, zune).
 - Sınırlar: normal/metalik/pürüz haritaları yok; doku projeye henüz kaydedilmiyor (4d).
 - **Derlenmedi, test edilmedi.**
+
+## 4b. Model materyalleri
+
+- Yapıldı: glTF base color / metalik / pürüz çarpanları ve alpha modu, OBJ `Kd`, `d`/`Tr`, `Pm`, `Pr`;
+  primitive başına bölüm, renderer'da vertex üzerinden çizim.
+- Sınırlar: emissive, vertex color, normal haritası yok; yarı saydam bölümler derinliğe göre sıralanmaz.
+- **Derlenmedi, test edilmedi.**
