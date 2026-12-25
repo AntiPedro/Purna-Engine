@@ -296,3 +296,11 @@ Linux: `cargo test -p purna_core -p purna_physics -p purna_script` — 11 çekir
 - Windows 11 x64 GNU, wasi-sdk 27.0 ve `PURNA_REQUIRE_WASI=1` ile derleme, fmt, Clippy ve 188 test geçti. Dört benchmark atlandı. Altı oyun testi geçti. CLI örnek 0, 240 adım çalıştı. Çevrimdışı parity 92/3462 bağlama, 92/92 C++ test çağrısı buldu. Bu sayı tam uyumluluk ölçümü değildir.
 - Elle denenmedi. Avatar → Animate kaynağında salınımı değiştirip kaydedin, yeniden açıp Play’de WASD, Space, kamera ve Stop’u deneyin. MSVC ve canlı AI sağlayıcısı sınanmadı.
 - Sıradaki aşama 3. `docs/CLASSES.md` sırasındaki ilk 10 boş sınıfla devam edin. Bu dal 1. aşamanın commit’ini de içerir.
+
+## Aşama 3 — parti 8 (6 class)
+
+- Yapılan: SurfaceLight, BloomEffect, ColorCorrectionEffect, BlurEffect, SunRaysEffect, AnimationController. Properties, C++ erişimi, render/Play davranışı ve testler yazıldı.
+- **Derlenmedi, test edilmedi, `cargo fmt` çalıştırılmadı** (ortamda Rust yok). `post.wgsl` GPU'da denenmedi.
+- Kalan boş class'lar: Sky, Clouds, DepthOfFieldEffect, HumanoidDescription, SurfaceAppearance, Teams, SoundService, Terrain.
+- GUI class'larına (TextBox, ImageButton, ScrollingFrame, UI*, BillboardGui, SurfaceGui) dokunulmadı: yerel `feat/gui-batch` işi GitHub'da yok.
+- Aşama 4 başlamadı.

@@ -318,7 +318,7 @@ impl Api {
                     }
                 }
             }
-            ("Humanoid" | "Animator", "LoadAnimation") => {
+            ("Humanoid" | "Animator" | "AnimationController", "LoadAnimation") => {
                 let i = t.id()?;
                 let anim = x.id()?;
                 if self.d.class(anim) != Some(C::Animation) {

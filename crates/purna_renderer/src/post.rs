@@ -4,6 +4,7 @@ pub(super) struct Post {
     pub input: TextureView,
     pipeline: RenderPipeline,
     group: BindGroup,
+    uniform: Buffer,
 }
 impl Post {
     pub fn new(
@@ -48,19 +49,35 @@ impl Post {
                 cache: None,
             })
         });
+        let uniform = d.create_buffer(&BufferDescriptor {
+            label: Some("post effects"),
+            size: std::mem::size_of::<[f32; 16]>() as u64,
+            usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         let group = d.create_bind_group(&BindGroupDescriptor {
             label: None,
             layout: &pipeline.get_bind_group_layout(0),
-            entries: &[BindGroupEntry {
-                binding: 0,
-                resource: BindingResource::TextureView(&input),
-            }],
+            entries: &[
+                BindGroupEntry {
+                    binding: 0,
+                    resource: BindingResource::TextureView(&input),
+                },
+                BindGroupEntry {
+                    binding: 1,
+                    resource: uniform.as_entire_binding(),
+                },
+            ],
         });
         Self {
             input,
             pipeline,
             group,
+            uniform,
         }
+    }
+    pub fn set(&self, q: &Queue, effects: &[f32; 16]) {
+        q.write_buffer(&self.uniform, 0, bytemuck::cast_slice(effects));
     }
     pub fn encode(&self, enc: &mut CommandEncoder, out: &TextureView, mode: u32) {
         let mut pass = enc.begin_render_pass(&RenderPassDescriptor {

@@ -28,7 +28,17 @@ const NATIVE: &[&str] = &[
 ];
 /// Full means complete for the native Purna class contract, not API parity.
 pub fn support(name: &str) -> Support {
-    if matches!(name, "Vehicle" | "Motor6D") {
+    if matches!(
+        name,
+        "Vehicle"
+            | "Motor6D"
+            | "SurfaceLight"
+            | "BloomEffect"
+            | "ColorCorrectionEffect"
+            | "BlurEffect"
+            | "SunRaysEffect"
+            | "AnimationController"
+    ) {
         return Support::Partial;
     }
     if NATIVE.contains(&name) {
