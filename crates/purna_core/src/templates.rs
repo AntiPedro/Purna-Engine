@@ -168,11 +168,11 @@ fn obby() -> Result<DataModel, CoreError> {
 
 #[test]
 fn starters_survive_save_and_load() {
-    for index in 0..STARTERS.len() {
+    for (index, name) in STARTERS.iter().enumerate() {
         let starter = starter(index).unwrap();
         let text = starter.model.to_purna().unwrap();
         let loaded = DataModel::from_purna(&text).unwrap();
-        assert_eq!(loaded.to_purna().unwrap(), text, "{}", STARTERS[index]);
+        assert_eq!(loaded.to_purna().unwrap(), text, "{name}");
     }
 }
 
