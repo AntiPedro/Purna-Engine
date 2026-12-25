@@ -541,8 +541,14 @@ mod tests {
         assert_eq!(restored.property(again, "Source"), Some(&source));
         assert!(purna_script::is_cpp(purna_script::CPP_TEMPLATE));
         assert!(purna_script::syntax_error("CppScript", purna_script::CPP_TEMPLATE).is_none());
-        // Compiling and running needs wasi-sdk; the purna_script tests cover that path.
-        if purna_script::find_wasi_sdk().is_some() {
+        if purna_script::find_wasi_sdk().is_none() {
+            assert!(
+                std::env::var_os("PURNA_REQUIRE_WASI").is_none(),
+                "PURNA_REQUIRE_WASI is set but wasi-sdk was not found"
+            );
+            return Ok(());
+        }
+        {
             let mut model = restored;
             let play = purna_runtime::Play::start(&mut model, purna_runtime::Mode::Run)?;
             assert!(!play.has_errors());
@@ -550,24 +556,44 @@ mod tests {
             assert!(part.is_some(), "C++ Start() should have created CppPart");
         }
         // Play from the editor builds in the background and starts when the build is done.
-        if purna_script::find_wasi_sdk().is_some() {
+        {
+            // Distinguish the newly compiled script from the unmodified first template.
             editor.model.set_property(
                 id,
                 "Source",
                 Value::Text(format!(
                     "{}\n// {:?}",
-                    purna_script::CPP_TEMPLATE,
+                    purna_script::CPP_TEMPLATE.replace("CppPart", "MovingPart"),
                     std::time::Instant::now()
                 )),
             )?;
+            editor.model = DataModel::from_purna(&editor.model.to_purna()?)?;
+            let workspace = editor.model.service(C::Workspace);
+            assert!(editor.model.child(workspace, "MovingPart").is_none());
             editor.control("Play")?;
             assert!(editor.play.is_none() && editor.compiling.is_some());
             while editor.compiling.is_some() {
                 std::thread::sleep(std::time::Duration::from_millis(20));
                 editor.poll_compile()?;
             }
-            assert!(editor.play.is_some());
+            let play = &mut editor.play.as_mut().ok_or("Play did not start")?.sim;
+            let part = editor
+                .model
+                .child(workspace, "MovingPart")
+                .ok_or("Start did not create MovingPart")?;
+            assert_eq!(
+                editor.model.property(part, "Position"),
+                Some(&Value::Vector3([0., 8., 0.]))
+            );
+            play.advance(&mut editor.model, 1. / 60., &Default::default());
+            assert!(!play.has_errors());
+            assert!(
+                matches!(editor.model.property(part, "Position"), Some(Value::Vector3([x, _, _])) if *x > 0.),
+                "C++ Update should move MovingPart"
+            );
             editor.control("Stop")?;
+            assert!(editor.model.child(workspace, "MovingPart").is_none());
+            assert!(editor.model.child(workspace, "CppPart").is_none());
         }
         Ok(())
     }
