@@ -254,13 +254,20 @@ impl Editor {
                 }
                 ui.separator();
                 kit::caption(ui, "Effects on selection");
-                for c in [C::ParticleEmitter, C::Fire, C::Smoke, C::Sparkles] {
+                for c in [
+                    C::ParticleEmitter,
+                    C::Fire,
+                    C::Smoke,
+                    C::Sparkles,
+                    C::Highlight,
+                    C::ForceField,
+                ] {
                     let target = self
                         .selection
                         .filter(|&id| self.model.class(id).is_some_and(|p| p.accepts_child(c)));
                     if ui
                         .add_enabled(target.is_some(), egui::Button::new(c.name()))
-                        .on_disabled_hover_text("Select a part or attachment")
+                        .on_disabled_hover_text("Select a compatible part, model or attachment")
                         .clicked()
                     {
                         if let Some(id) = target {

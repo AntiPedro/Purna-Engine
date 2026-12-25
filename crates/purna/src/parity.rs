@@ -69,7 +69,8 @@ fn supported(class: &str, name: &str) -> bool {
         "Seat" | "VehicleSeat" => name == "Sit",
         "Humanoid" => matches!(
             name,
-            "ApplyDescription"
+            "TakeDamage"
+                | "ApplyDescription"
                 | "GetAppliedDescription"
                 | "EquipTool"
                 | "UnequipTools"

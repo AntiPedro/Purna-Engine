@@ -118,6 +118,12 @@ pub enum ClassName {
     BodyVelocity,
     BodyAngularVelocity,
     BodyPosition,
+    BodyThrust,
+    BodyGyro,
+    BodyColors,
+    ForceField,
+    Explosion,
+    Highlight,
 }
 
 impl ClassName {
@@ -240,6 +246,12 @@ impl ClassName {
         ClassName::BodyVelocity,
         ClassName::BodyAngularVelocity,
         ClassName::BodyPosition,
+        ClassName::BodyThrust,
+        ClassName::BodyGyro,
+        ClassName::BodyColors,
+        ClassName::ForceField,
+        ClassName::Explosion,
+        ClassName::Highlight,
     ];
 
     /// The class name as shown to users.
@@ -320,6 +332,13 @@ impl ClassName {
             ClassName::SoundGroup => "SoundGroup",
             ClassName::Configuration => "Configuration",
             ClassName::Team => "Team",
+            ClassName::BodyThrust => "BodyThrust",
+            ClassName::BodyGyro => "BodyGyro",
+            ClassName::BodyColors => "BodyColors",
+            ClassName::ForceField => "ForceField",
+            ClassName::Explosion => "Explosion",
+            ClassName::Highlight => "Highlight",
+
             ClassName::BodyForce => "BodyForce",
             ClassName::BodyVelocity => "BodyVelocity",
             ClassName::BodyAngularVelocity => "BodyAngularVelocity",
@@ -445,6 +464,9 @@ impl ClassName {
                 Some("Effects")
             }
             Sound | SoundGroup => Some("Sound"),
+            BodyThrust | BodyGyro => Some("Physics"),
+            BodyColors | ForceField => Some("Character"),
+            Explosion | Highlight => Some("Effects"),
             Team => Some("Teams"),
             _ => None,
         }
@@ -520,6 +542,10 @@ impl ClassName {
             BodyForce | BodyVelocity | BodyAngularVelocity | BodyPosition => {
                 return self.is_base_part()
             }
+            BodyThrust | BodyGyro => return self.is_base_part(),
+            BodyColors | ForceField => return self == Model,
+            Explosion => return self == Workspace,
+            Highlight => return self == Model || self.is_base_part(),
             Team => return self == Teams,
             Terrain => return self == Workspace,
             WedgePart | CornerWedgePart | TrussPart | Seat | VehicleSeat | Tool | Accessory => {
@@ -795,6 +821,12 @@ impl ClassName {
             | ClassName::VectorForce
             | ClassName::Torque => VECTOR_MOVER_PROPS,
             ClassName::BodyForce => BODY_FORCE,
+            ClassName::BodyThrust => BODY_THRUST,
+            ClassName::BodyGyro => BODY_GYRO,
+            ClassName::ForceField => SHIELD,
+            ClassName::Explosion => BLAST,
+            ClassName::Highlight => HIGHLIGHT,
+            ClassName::BodyColors => BODY_COLORS,
             ClassName::BodyVelocity => BODY_VELOCITY,
             ClassName::BodyAngularVelocity => BODY_SPIN,
             ClassName::BodyPosition => BODY_POSITION,
@@ -1278,6 +1310,43 @@ const EMITTER_PROPS: &[PropDef] = &[
     p("TimeScale", "Behavior", PropKind::Number(1.)),
 ];
 const SEAT_PROPS: &[PropDef] = &[p("Disabled", "Behavior", PropKind::Bool(false))];
+const BODY_THRUST: &[PropDef] = &[
+    flag("Enabled", "Behavior", true),
+    vec3("Force", "Motion", [0.; 3]),
+    vec3("Location", "Motion", [0.; 3]),
+];
+const BODY_GYRO: &[PropDef] = &[
+    flag("Enabled", "Behavior", true),
+    vec3("Position", "Transform", [0.; 3]),
+    vec3("Rotation", "Transform", [0.; 3]),
+    vec3("MaxTorque", "Motion", [4000.; 3]),
+    num("P", "Motion", 3000.),
+    num("D", "Motion", 500.),
+];
+const BODY_COLORS: &[PropDef] = &[
+    rgb("HeadColor3", "Appearance", [0.64; 3]),
+    rgb("TorsoColor3", "Appearance", [0.64; 3]),
+    rgb("LeftArmColor3", "Appearance", [0.64; 3]),
+    rgb("RightArmColor3", "Appearance", [0.64; 3]),
+    rgb("LeftLegColor3", "Appearance", [0.64; 3]),
+    rgb("RightLegColor3", "Appearance", [0.64; 3]),
+];
+const SHIELD: &[PropDef] = &[flag("Visible", "Appearance", true)];
+const BLAST: &[PropDef] = &[
+    flag("Visible", "Appearance", true),
+    vec3("Position", "Transform", [0.; 3]),
+    num("BlastPressure", "Behavior", 500000.),
+    num("BlastRadius", "Behavior", 10.),
+];
+const HIGHLIGHT: &[PropDef] = &[
+    flag("Enabled", "Behavior", true),
+    rgb("FillColor", "Appearance", [1., 0.35, 0.1]),
+    num("FillTransparency", "Appearance", 0.7),
+    rgb("OutlineColor", "Appearance", [1.; 3]),
+    num("OutlineTransparency", "Appearance", 0.),
+    num("LineThickness", "Appearance", 2.),
+    choice("DepthMode", "Appearance", &["AlwaysOnTop", "Occluded"], 0),
+];
 const BODY_FORCE: &[PropDef] = &[
     flag("Enabled", "Behavior", true),
     vec3("Force", "Motion", [0.; 3]),

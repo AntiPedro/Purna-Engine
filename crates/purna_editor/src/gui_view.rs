@@ -48,10 +48,10 @@ impl Editor {
                     purna_hud::EffectSource::Preview(id, ui.input(|i| i.time))
                 })
         };
-        if let (Some(source), Some((scene, _))) = (source, &self.viewport.scene) {
+        if let Some((scene, _)) = &self.viewport.scene {
             purna_hud::paint_world(
                 &self.model,
-                source,
+                source.unwrap_or(purna_hud::EffectSource::Scene),
                 scene,
                 camera,
                 view,

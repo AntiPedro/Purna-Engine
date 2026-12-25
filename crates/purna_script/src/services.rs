@@ -9,6 +9,8 @@ pub(super) struct Systems {
     debris: Vec<(f64, Id)>,
     paused: HashSet<Id>,
     particles: BTreeMap<Id, Emitter>,
+    passive_effects: bool,
+    explosions: HashSet<Id>,
     sounds: HashSet<Id>,
     /// MeshParts each track last posed, to reset them when it ends.
     driven: HashMap<u64, Vec<Id>>,
@@ -32,6 +34,9 @@ pub struct ParticleBatch {
     automatic: bool,
 }
 pub fn particle_origin(d: &DataModel, id: InstanceId) -> Option<[f32; 3]> {
+    if d.class(id) == Some(C::Explosion) {
+        return Some(purna_core::gui::vector(d, id, "Position"));
+    }
     let p = d.parent(id)?;
     if d.class(p) == Some(C::Attachment) {
         let parent = d.parent(p)?;
@@ -112,6 +117,10 @@ impl Emitter {
     }
 }
 impl Runtime {
+    /// Only the authoritative VM changes the shared scene for a blast.
+    pub fn follow_scene_effects(&self) {
+        self.api.lock().unwrap().systems.passive_effects = true;
+    }
     pub fn particle_batches(
         &self,
         d: &DataModel,
@@ -716,6 +725,52 @@ impl Api {
         }
         Ok(ScriptValue::Nil)
     }
+    fn detonate(&mut self, id: Id) -> ApiResult<()> {
+        let origin = self.vector(id, "Position");
+        let radius = (self.num(id, "BlastRadius") as f32).clamp(0., 1000.);
+        let pressure = (self.num(id, "BlastPressure") as f32).clamp(0., 1e7);
+        if radius <= 0. {
+            return Ok(());
+        }
+        if self.flag(id, "Visible") {
+            self.systems
+                .particles
+                .entry(id)
+                .or_default()
+                .emit(&self.d, id, 0.7, 64, true);
+        }
+        for part in descendants(&self.d, self.d.service(C::Workspace), true) {
+            if !self.d.class(part).is_some_and(C::is_base_part) {
+                continue;
+            }
+            let delta = self.vector(part, "Position") - origin;
+            let distance = delta.length();
+            if distance > radius {
+                continue;
+            }
+            self.mirror(
+                id,
+                "Hit",
+                &[ScriptValue::obj(part), ScriptValue::Number(distance.into())],
+            );
+            if pressure <= 0.
+                || self.protected_by_field(part)
+                || self.flag(part, "Anchored")
+                || self.d.property(part, "AssemblyLinearVelocity").is_none()
+            {
+                continue;
+            }
+            let dir = delta.try_normalize().unwrap_or(glam::Vec3::Y);
+            let velocity = self.vector(part, "AssemblyLinearVelocity")
+                + dir * (pressure * 0.0001 * (1. - distance / radius));
+            self.d.set_property(
+                part,
+                "AssemblyLinearVelocity",
+                Value::Vector3(velocity.to_array()),
+            )?;
+        }
+        Ok(())
+    }
     pub fn advance(&mut self, dt: f64) -> ApiResult<()> {
         for (due, i) in std::mem::take(&mut self.systems.debris) {
             if self.time >= due {
@@ -727,10 +782,26 @@ impl Api {
             }
         }
         self.systems
+            .explosions
+            .retain(|&id| self.d.class(id).is_some());
+        self.systems
             .particles
             .retain(|&i, _| self.d.class(i).is_some());
         for i in descendants(&self.d, self.d.root(), true) {
             match self.d.class(i) {
+                Some(C::Explosion) if !self.systems.passive_effects => {
+                    if self.systems.explosions.insert(i) {
+                        self.detonate(i)?;
+                    } else if let Some(e) = self.systems.particles.get_mut(&i) {
+                        e.batches.retain_mut(|b| {
+                            b.age += dt as f32;
+                            b.age < b.lifetime
+                        });
+                    }
+                }
+                Some(C::BodyColors) if !self.systems.passive_effects => {
+                    self.apply_body_colors(i)?
+                }
                 Some(C::Sound) => {
                     let playing = self.flag(i, "Playing");
                     if playing != self.systems.sounds.contains(&i) {

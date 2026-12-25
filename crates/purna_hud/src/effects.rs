@@ -15,6 +15,7 @@ fn displacement(velocity: Vec3, acceleration: Vec3, drag: f32, t: f32) -> Vec3 {
 }
 
 pub enum EffectSource<'a> {
+    Scene,
     Play(&'a Play),
     Preview(InstanceId, f64),
 }
@@ -32,8 +33,10 @@ pub fn paint_world(
     }
     let painter = painter.with_clip_rect(view.intersect(painter.clip_rect()));
     let vp = camera.matrix(view.aspect_ratio());
+    draw_markers(m, &painter, view, camera, scene);
     let mut remaining = 4096;
     let (batches, seat) = match source {
+        EffectSource::Scene => return,
         EffectSource::Play(play) => (play.particle_batches(m), play.occupied_seat()),
         EffectSource::Preview(id, t) => (purna_runtime::ParticleBatch::preview(m, id, t), None),
     };
@@ -65,6 +68,13 @@ pub fn paint_world(
         let mut speed = n("Speed", 1.);
         let mut spread = n("SpreadAngle", 12.).clamp(0., 180.).to_radians();
         match class {
+            C::Explosion => {
+                let radius = n("BlastRadius", 10.).clamp(0., 1000.);
+                size = radius * 0.24 * (1. - u);
+                speed = radius * 1.5;
+                spread = std::f32::consts::PI;
+                rgb = [1., 0.8 - 0.6 * u, 0.12];
+            }
             C::Fire => {
                 let end = gui::vector(m, id, "SecondaryColor");
                 for i in 0..3 {
@@ -210,4 +220,112 @@ fn drag_limits_travel_and_gravity_bends_the_path() {
     );
     let slow = displacement(v, Vec3::ZERO, 1., 2.);
     assert!(slow.x > 8. && slow.x < 9.);
+}
+
+fn marker_bounds(m: &DataModel, root: InstanceId) -> Option<(Vec3, Vec3)> {
+    let mut min = Vec3::splat(f32::INFINITY);
+    let mut max = Vec3::splat(f32::NEG_INFINITY);
+    let mut stack = vec![root];
+    while let Some(id) = stack.pop() {
+        if m.class(id).is_some_and(C::is_base_part) {
+            if let Some((p, h)) = purna_renderer::bounds(m, id) {
+                min = min.min(p - h);
+                max = max.max(p + h);
+            }
+        } else if matches!(m.class(id), Some(C::Model | C::Folder)) {
+            stack.extend_from_slice(m.children(id))
+        }
+    }
+    min.is_finite().then_some((min, max))
+}
+fn draw_markers(
+    m: &DataModel,
+    painter: &egui::Painter,
+    view: Rect,
+    camera: Camera,
+    scene: &purna_renderer::Renderer,
+) {
+    let vp = camera.matrix(view.aspect_ratio());
+    let mut stack = vec![m.service(C::Workspace)];
+    while let Some(id) = stack.pop() {
+        stack.extend_from_slice(m.children(id));
+        let shield = match m.class(id) {
+            Some(C::Highlight) if gui::flag(m, id, "Enabled", true) => false,
+            Some(C::ForceField) if gui::flag(m, id, "Visible", true) => true,
+            _ => continue,
+        };
+        let Some(target) = m.parent(id) else { continue };
+        let Some((min, max)) = marker_bounds(m, target) else {
+            continue;
+        };
+        let center = (min + max) * 0.5;
+        let mut rect = Rect::NOTHING;
+        for x in [min.x, max.x] {
+            for y in [min.y, max.y] {
+                for z in [min.z, max.z] {
+                    let p = vp * Vec3::new(x, y, z).extend(1.);
+                    if p.w > 0.01 && p.z > 0. && p.z < p.w {
+                        rect.extend_with(
+                            view.center()
+                                + vec2(p.x * view.width(), -p.y * view.height()) * (0.5 / p.w),
+                        );
+                    }
+                }
+            }
+        }
+        if !rect.is_positive() || !rect.intersects(view) {
+            continue;
+        }
+        if shield || gui::choice(m, id, "DepthMode", 0) == 1 {
+            let near = camera.eye.clamp(min, max);
+            if scene.occludes(camera.eye, near.lerp(center, 0.00001)) {
+                continue;
+            }
+        }
+        if shield {
+            let r = rect.size().length() * 0.55;
+            painter.circle_filled(
+                rect.center(),
+                r,
+                Color32::from_rgba_unmultiplied(56, 165, 255, 30),
+            );
+            painter.circle_stroke(
+                rect.center(),
+                r,
+                egui::Stroke::new(2.0_f32, Color32::from_rgb(114, 202, 255)),
+            );
+        } else {
+            let fill = color(
+                gui::vector(m, id, "FillColor"),
+                gui::number(m, id, "FillTransparency", 0.7),
+            );
+            let outline = color(
+                gui::vector(m, id, "OutlineColor"),
+                gui::number(m, id, "OutlineTransparency", 0.),
+            );
+            let width = gui::number(m, id, "LineThickness", 2.).clamp(0., 30.);
+            painter.rect_filled(rect, 4., fill);
+            painter.rect_stroke(
+                rect,
+                4.,
+                egui::Stroke::new(width, outline),
+                egui::StrokeKind::Outside,
+            );
+        }
+    }
+}
+#[test]
+fn highlight_bounds_follow_moving_children() {
+    let mut d = DataModel::new();
+    let model = d.create(C::Model, d.service(C::Workspace)).unwrap();
+    d.create(C::Highlight, model).unwrap();
+    assert!(marker_bounds(&d, model).is_none());
+    let p = d.create(C::Part, model).unwrap();
+    d.set_property(p, "Size", Value::Vector3([2.; 3])).unwrap();
+    for x in [1., 5.] {
+        d.set_property(p, "Position", Value::Vector3([x, 0., 0.]))
+            .unwrap();
+        let (min, max) = marker_bounds(&d, model).unwrap();
+        assert_eq!((min.x, max.x), (x - 1., x + 1.));
+    }
 }

@@ -115,7 +115,9 @@ fn is_joint(c: C) -> bool {
 fn is_mover(c: C) -> bool {
     matches!(
         c,
-        C::BodyForce
+        C::BodyThrust
+            | C::BodyGyro
+            | C::BodyForce
             | C::BodyVelocity
             | C::BodyAngularVelocity
             | C::BodyPosition
@@ -281,6 +283,22 @@ impl World {
                     if body.angvel() != spin {
                         body.set_angvel(spin, true);
                     }
+                }
+                Some(C::BodyThrust) => {
+                    let impulse = body.rotation() * v("Force") * STEP;
+                    let arm = body.rotation() * v("Location");
+                    body.apply_impulse(impulse, true);
+                    body.apply_torque_impulse(arm.cross(impulse), true);
+                }
+                Some(C::BodyGyro) => {
+                    let mut error = euler(d, id) * body.rotation().inverse();
+                    if error.w < 0. {
+                        error = -error;
+                    }
+                    let torque = error.to_scaled_axis() * number(d, id, "P").max(0.)
+                        - body.angvel() * number(d, id, "D").max(0.);
+                    let cap = v("MaxTorque").abs();
+                    body.apply_torque_impulse(torque.clamp(-cap, cap) * STEP, true);
                 }
                 Some(C::BodyForce) => body.apply_impulse(v("Force") * STEP, true),
                 Some(C::BodyVelocity | C::BodyPosition) => {
@@ -678,4 +696,28 @@ fn seat_can_pull_away_on_a_flat_floor() {
     }
     let [_, y, z] = vector(&d, seat, "Position");
     assert!(z < -1. && y > 50., "seat position y={y}, z={z}");
+}
+
+#[test]
+fn offset_thrust_and_gyro_apply_rotation() {
+    for class in [C::BodyGyro, C::BodyThrust] {
+        let mut d = DataModel::new();
+        let part = d.create(C::Part, d.service(C::Workspace)).unwrap();
+        d.set_property(part, "Anchored", Value::Bool(false))
+            .unwrap();
+        let mover = d.create(class, part).unwrap();
+        if class == C::BodyGyro {
+            d.set_property(mover, "Rotation", Value::Vector3([0., 0., 30.]))
+                .unwrap();
+        } else {
+            d.set_property(mover, "Force", Value::Vector3([0., 10., 0.]))
+                .unwrap();
+            d.set_property(mover, "Location", Value::Vector3([1., 0., 0.]))
+                .unwrap();
+        }
+        let mut world = World::default();
+        world.sync(&d);
+        world.apply_movers(&d);
+        assert!(world.sim.bodies[world.links[&part].body].angvel().z > 0.);
+    }
 }

@@ -14,7 +14,7 @@
 | 5c | UISizeConstraint, UITextSizeConstraint | partial, awaiting CI. UI → Constraints. X/Y bounds apply after aspect sizing, before local scale. Grid spacing stays fixed. Font limits also apply to fixed-size text. |
 | 5b | UIGradient, BillboardGui, SurfaceGui | written (`partial`), not compiled or tested |
 | 9 | Sky, Clouds, DepthOfFieldEffect, HumanoidDescription, SurfaceAppearance, Teams, Team, SoundService | written (`partial`), not compiled or tested |
-| 11 | BodyForce, BodyVelocity, BodyAngularVelocity, BodyPosition | partial. Dynamic BasePart parents, world axes, bounded drive forces. |
+| 11 | BodyForce, BodyVelocity, BodyAngularVelocity, BodyPosition, BodyGyro, BodyThrust, BodyColors, ForceField, Explosion, Highlight | partial. Six body movers and four character or gameplay effects. |
 | 10 | Terrain | written (`partial`), not compiled or tested |
 | 6a | RemoteEvent, RemoteFunction (cross-VM during Play) | done (`partial`) |
 | 6b | Tool, Accessory, Seat, VehicleSeat | done (`partial`) |
@@ -96,3 +96,7 @@ Rust services in `services.rs` are exercised by C++ programs in `class_tests.rs`
 - Model → Gameplay → Drivable seat inserts a dynamic VehicleSeat. Walk onto it in Play, steer with WASD and exit with Space. The arcade drive uses the seat’s forward axis. A separate Vehicle controller takes priority when present. HeadsUpDisplay controls the speed readout.
 - Select a part or attachment and use Model → Gameplay to add ParticleEmitter, Smoke, Fire or Sparkles. Play and exported games project up to 4096 particles per frame. Opaque triangles hide particle centers. Large sprites can overlap wall edges. Select the effect in Studio to see its live preview, limited to 256 particles. Emit and Clear affect their originating script context. SpreadAngle is a scalar cone angle in degrees.
 - Select an imported rig in Properties to choose a clip and scrub its pose. AnimationSpeed scales playback. For one backward pass, choose End, set AnimationSpeed to -1, disable AnimationLooped and enable AnimationPlaying. AnimationTrack playback overrides automatic playback.
+
+- BodyThrust applies local force at Location. BodyGyro drives rotation with proportional and damping gains. Both require an unanchored part.
+- BodyColors applies the six Color3 properties to named limbs in Play. ForceField protects descendants from Humanoid.TakeDamage and blast impulses even when its bubble is invisible. Setting Health directly bypasses it.
+- Explosion fires Hit once per part center inside BlastRadius and pushes dynamic parts. It does not break joints. Highlight draws a projected bounding rectangle for its parent part or model. It does not trace the silhouette.

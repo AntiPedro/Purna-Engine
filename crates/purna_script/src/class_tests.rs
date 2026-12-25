@@ -849,3 +849,54 @@ fn preview_respects_attachment_offset_and_does_not_change_project() {
         .unwrap();
     assert!(ParticleBatch::preview(&d, emitter, 2.).is_empty());
 }
+
+#[test]
+fn shields_damage_body_colors_and_highlights_are_scriptable() {
+    let src = cpp!(
+        r#"
+ auto model=make("Model");
+ auto h=make("Humanoid",model);
+ auto head=make("Part",model);
+ head["Name"]="Head";
+ auto colors=make("BodyColors",model);
+ colors["HeadColor3"]=Color3(1,0,0);
+ auto field=make("ForceField",model);
+ field["Visible"]=false;
+ h.Call("TakeDamage",{20});
+ P(num(h,"Health"));
+ field.Call("Destroy");
+ h.Call("TakeDamage",{20});
+ auto mark=make("Highlight",head);
+ mark["FillTransparency"]=0.4;
+ P(num(h,"Health"),flag(mark,"Enabled"));
+ co_await task::wait(.1);
+ Color3 c=head["Color"];
+ P(c.r,c.g,c.b);
+ "#
+    );
+    assert_eq!(play(src, 0.3), ["100", "80 true", "1 0 0"]);
+}
+
+#[test]
+fn blast_hits_once_and_thrusters_persist() {
+    let src = cpp!(
+        r#"
+ auto part=make("Part");
+ part["Position"]=V(100,10,1);
+ auto thrust=make("BodyThrust",part);
+ thrust["Location"]=V(2,0,0);
+ thrust["Force"]=V(0,10,0);
+ auto gyro=make("BodyGyro",part);
+ gyro["P"]=400;
+ P(vec(thrust,"Location").x,num(gyro,"P"));
+ auto blast=make("Explosion");
+ blast["Position"]=V(100,10,0);
+ blast["BlastRadius"]=4;
+ static int hits=0;
+ blast.Connect("Hit",[](Instance){++hits;});
+ co_await task::wait(.2);
+ P(hits);
+ "#
+    );
+    assert_eq!(play(src, 0.4), ["2 400", "1"]);
+}

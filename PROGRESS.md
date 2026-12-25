@@ -446,3 +446,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Model → Gameplay ile sürüş ve dört efekt, Properties ile klip seçimi ve ters oynatma eklendi. Dört BodyMover kısmi. Efektler duvar arkasından görünebilir. Yerel derleme ve test yapılmadı, CI ve elle Play kontrolü bekleniyor.
 
 - PR #20 — İlk Ubuntu turunda Clippy çizgi kalınlığı türünü reddetti. Düzeltildi. Seçili efektin canlı önizlemesi ve opak yüzey kontrolü eklendi. Parçacık merkezleri denetleniyor, büyük görsellerin kenarları taşabilir. Düz zemin kalkışı için fizik testi eklendi.
+
+- Ubuntu CI sürüş, parçacık önizlemesi ve animasyon kontrollerini geçti. 11. grup 10 kısmi sınıfa çıktı. Yeni altı sınıfın CI doğrulaması bekleniyor. Highlight sınır kutusu çizer. Explosion eklem kırmaz.

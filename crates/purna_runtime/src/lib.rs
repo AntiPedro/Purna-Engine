@@ -80,6 +80,7 @@ impl Play {
             ticks: 0,
             detectors: has_detectors(d),
         };
+        s.client.follow_scene_effects();
         if !matches!(mode, Mode::Run) {
             // With a client present, remote events and prompt signals cross between the VMs.
             s.server.bridge()?;
