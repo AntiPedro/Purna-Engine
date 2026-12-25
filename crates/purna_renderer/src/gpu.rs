@@ -531,10 +531,6 @@ impl Renderer {
             materials::upload(q, texture)?;
             self.pending_atlas = None;
         }
-        let mode = u32::from(self.bloom) | (u32::from(self.grade) << 1);
-        if mode != 0 && self.post.is_none() {
-            self.post = Some(post::Post::new(d, &mut self.cache, self.size, COLOR));
-        }
         let vp = camera.matrix(self.size[0] as f32 / self.size[1] as f32);
         use std::time::Instant;
         self.cpu_ms = [0.; 4];
@@ -833,6 +829,18 @@ impl Renderer {
                 batches,
                 transparent,
             });
+        }
+        // After `world.sync`, so the sun matches this frame's ClockTime.
+        let sun = glam::Vec4::from(self.world.light).truncate().normalize();
+        let (effects, active) = effects::post_effects(model, vp, camera.eye, sun);
+        let mode = u32::from(self.bloom)
+            | (u32::from(self.grade) << 1)
+            | (u32::from(active) << 2);
+        if mode != 0 && self.post.is_none() {
+            self.post = Some(post::Post::new(d, &mut self.cache, self.size, COLOR));
+        }
+        if let Some(p) = &self.post {
+            p.set(q, &effects);
         }
         let prepared = self.prepared.as_ref().ok_or("Missing scene buffers")?;
         let (buffer, batches, transparent) =

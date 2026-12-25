@@ -390,3 +390,33 @@ void Start() {
 }"#;
     assert_eq!(play(src, 0.1), ["80 0.5"]);
 }
+
+#[test]
+fn effects_surface_light_and_animation_controller_are_scriptable() {
+    let src = cpp!(
+        r#"
+    auto lighting = service("Lighting");
+    auto bloom = make("BloomEffect", lighting), grade = make("ColorCorrectionEffect", lighting);
+    auto blur = make("BlurEffect", lighting), rays = make("SunRaysEffect", lighting);
+    bloom["Threshold"] = 1.5;
+    grade["Saturation"] = -1;
+    blur["Size"] = 8;
+    rays["Spread"] = .5;
+    P(num(bloom, "Threshold"), num(grade, "Saturation"), num(blur, "Size"), num(rays, "Spread"));
+    auto lamp = make("SurfaceLight", make("Part"));
+    lamp["Face"] = 1;
+    lamp["Range"] = 24;
+    P(num(lamp, "Face"), num(lamp, "Range"), flag(lamp, "Enabled"));
+    auto rig = make("Model");
+    auto control = make("AnimationController", rig), anim = make("Animation", rig);
+    anim["Length"] = .5;
+    auto track = control.Call("LoadAnimation", {anim}).As<I>();
+    track.Call("Play");
+    P(bool(control.FindFirstChildOfClass("Animator")), flag(track, "IsPlaying"));
+"#
+    );
+    assert_eq!(
+        play(src, 0.2),
+        ["1.5 -1 8 0.5", "1 24 true", "true true"]
+    );
+}

@@ -81,6 +81,7 @@ fn supported(class: &str, name: &str) -> bool {
             name,
             "LoadAnimation" | "GetPlayingAnimationTracks" | "StepAnimations"
         ),
+        "AnimationController" => name == "LoadAnimation",
         "AnimationTrack" => matches!(name, "Play" | "Stop" | "AdjustSpeed" | "AdjustWeight"),
         "Sound" => matches!(name, "Play" | "Stop" | "Pause" | "Resume"),
         "SoundService" => name == "PlayLocalSound",

@@ -13,6 +13,7 @@
 | 5 | TextBox, ImageButton, ScrollingFrame, UI layout/modifier objects, BillboardGui, SurfaceGui | planned |
 | 6a | RemoteEvent, RemoteFunction (cross-VM during Play) | done (`partial`) |
 | 6b | Tool, Accessory, Seat, VehicleSeat | done (`partial`) |
+| 8 | SurfaceLight, BloomEffect, ColorCorrectionEffect, BlurEffect, SunRaysEffect, AnimationController | written (`partial`), not compiled or tested |
 
 Rules: never reorder persisted class IDs, add a C++ assertion per method, and only mark a class `partial`/`full` when its behaviour runs.
 
@@ -47,3 +48,9 @@ Rust services in `services.rs` are exercised by C++ programs in `class_tests.rs`
 - `ParticleEmitter`: `Emit`, `Clear`, `Enabled`, `Rate`, `Lifetime` (seconds), and `GetParticleCount()` (Purna extension) run a logical particle pool; nothing is drawn. `Fire`, `Smoke`, `Sparkles`, `Beam`, `Trail`, `Decal`, `Texture` are data classes with the Roblox property names (saved, editable, scriptable); `Beam`/`Trail` `Attachment0/1` are Instances stored by full name (siblings need different names). Rendering them is not implemented.
 - `Configuration` is a container for value objects, folders and scripts. `HttpService` (`GetService("HttpService")`): `JSONEncode` (sorted keys, `[]` for empty tables), `JSONDecode`, `GenerateGUID`, `UrlEncode`; `GetAsync/PostAsync/RequestAsync` raise an error because Purna has no network backend.
 - Text properties of any class can now be set from scripts (`SoundId`, `Texture`, `AnimationId` ...), except script `Source`. Whole numbers are accepted for enum properties.
+
+## Batch 8 notes
+
+- `SurfaceLight` is a cone leaving the chosen `Face` of its part. It shares the limit of 8 local lights and casts no shadow.
+- The four post effects run only when they are children of `Lighting`; the first enabled one of each class wins. They work on the tone-mapped image, so `Threshold`, `Size` and `Intensity` are approximations of Roblox. Large blur sizes may show banding.
+- `AnimationController:LoadAnimation` creates an `Animator` like `Humanoid` does. No bones are posed yet.

@@ -2,6 +2,7 @@
 #[cfg(test)]
 mod bench;
 mod cull;
+mod effects;
 mod gpu;
 #[cfg(test)]
 mod gpu_tests;
@@ -183,6 +184,15 @@ impl World {
         let mut stack = vec![model.service(C::Workspace)];
         while let Some(id) = stack.pop() {
             stack.extend_from_slice(model.children(id));
+            if matches!(model.class(id), Some(C::SurfaceLight))
+                && out.local.len() < 8
+                && model.property(id, "Enabled") == Some(&Bool(true))
+            {
+                if let Some(lamp) = effects::surface_light(model, id) {
+                    out.light_owners.extend(model.parent(id));
+                    out.local.push(lamp);
+                }
+            }
             if matches!(model.class(id), Some(C::PointLight | C::SpotLight))
                 && out.local.len() < 8
                 && model.property(id, "Enabled") == Some(&Bool(true))
@@ -300,7 +310,10 @@ impl World {
             self.environment(m);
         }
         if changes.iter().any(|&id| {
-            matches!(m.class(id), Some(C::PointLight | C::SpotLight))
+            matches!(
+                m.class(id),
+                Some(C::PointLight | C::SpotLight | C::SurfaceLight)
+            )
                 || self.light_owners.contains(&id)
                 || (structural
                     && id != ws

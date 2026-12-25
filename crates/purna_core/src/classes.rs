@@ -479,7 +479,13 @@ impl ClassName {
                         | Tool
                 )
             }
-            HumanoidDescription | Animator | AnimationController => {
+            Animator => {
+                return matches!(
+                    self,
+                    Model | Humanoid | Folder | ReplicatedStorage | AnimationController
+                )
+            }
+            HumanoidDescription | AnimationController => {
                 return matches!(self, Model | Humanoid | Folder | ReplicatedStorage)
             }
             Sky
@@ -779,6 +785,11 @@ impl ClassName {
             ClassName::Lighting => LIGHTING_PROPS,
             ClassName::Atmosphere => ATMOSPHERE_PROPS,
             ClassName::PointLight | ClassName::SpotLight => LOCAL_LIGHT,
+            ClassName::SurfaceLight => SURFACE_LIGHT,
+            ClassName::BloomEffect => BLOOM_PROPS,
+            ClassName::ColorCorrectionEffect => COLOR_CORRECTION_PROPS,
+            ClassName::BlurEffect => BLUR_PROPS,
+            ClassName::SunRaysEffect => SUN_RAYS_PROPS,
             ClassName::StarterPlayer => RIG_PROPS,
             _ => &[],
         }
@@ -1218,6 +1229,36 @@ const LOCAL_LIGHT: &[PropDef] = &[
     p("Range", "Light", PropKind::Number(16.)),
     p("Angle", "Light", PropKind::Number(60.)),
     p("Color", "Light", PropKind::Color3([1., 0.91, 0.75])),
+];
+const SURFACE_LIGHT: &[PropDef] = &[
+    p("Enabled", "Behavior", PropKind::Bool(true)),
+    p("Face", "Light", PropKind::Enum(FACES, 5)),
+    p("Brightness", "Light", PropKind::Number(1.)),
+    p("Range", "Light", PropKind::Number(16.)),
+    p("Angle", "Light", PropKind::Number(90.)),
+    p("Color", "Light", PropKind::Color3([1.; 3])),
+];
+const BLOOM_PROPS: &[PropDef] = &[
+    p("Enabled", "Behavior", PropKind::Bool(true)),
+    p("Intensity", "Appearance", PropKind::Number(1.)),
+    p("Size", "Appearance", PropKind::Number(24.)),
+    p("Threshold", "Appearance", PropKind::Number(2.)),
+];
+const COLOR_CORRECTION_PROPS: &[PropDef] = &[
+    p("Enabled", "Behavior", PropKind::Bool(true)),
+    p("Brightness", "Appearance", PropKind::Number(0.)),
+    p("Contrast", "Appearance", PropKind::Number(0.)),
+    p("Saturation", "Appearance", PropKind::Number(0.)),
+    p("TintColor", "Appearance", PropKind::Color3([1.; 3])),
+];
+const BLUR_PROPS: &[PropDef] = &[
+    p("Enabled", "Behavior", PropKind::Bool(true)),
+    p("Size", "Appearance", PropKind::Number(24.)),
+];
+const SUN_RAYS_PROPS: &[PropDef] = &[
+    p("Enabled", "Behavior", PropKind::Bool(true)),
+    p("Intensity", "Appearance", PropKind::Number(0.25)),
+    p("Spread", "Appearance", PropKind::Number(1.)),
 ];
 const LIGHTING_PROPS: &[PropDef] = &[
     p("ShadowSoftness", "Appearance", PropKind::Number(0.6)),
