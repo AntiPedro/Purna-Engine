@@ -18,6 +18,7 @@ pub(super) struct Panes {
     closed_ws: bool,
     pub rename: Option<(InstanceId, String, bool)>,
     pub pending: Option<InstanceId>,
+    pub jump: Option<(InstanceId, usize)>,
     pub reset: bool,
     pub keep: Option<InstanceId>,
     pub add: bool,

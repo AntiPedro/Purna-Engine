@@ -1,4 +1,6 @@
 //! Editor-independent fixed-step simulation. Both VMs share the local DataModel.
+#[cfg(feature = "audio")]
+pub mod audio;
 use purna_core::{DataModel, InstanceId, Value};
 use purna_script::{Message, Runtime};
 const DT: f64 = 1. / 120.;

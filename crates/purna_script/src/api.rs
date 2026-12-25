@@ -524,6 +524,7 @@ impl Api {
                     return Err("read-only".into());
                 }
                 d.destroy(i)?;
+                self.prune_removed();
                 ScriptValue::Nil
             }
             "AddTag" | "RemoveTag" => {

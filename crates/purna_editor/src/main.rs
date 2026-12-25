@@ -57,14 +57,16 @@ fn layout() -> DockState<Panel> {
     tree.split_below(right, 0.6, vec![Panel::Properties]);
     dock
 }
+type CompileWorker = std::thread::JoinHandle<std::result::Result<(), String>>;
 #[derive(Default)]
 struct Editor {
     assistant: assistant::Assistant,
     play: Option<play::Running>,
     /// Background C++ build that Play is waiting for.
-    compiling: Option<(std::thread::JoinHandle<()>, String)>,
+    compiling: Option<(CompileWorker, String)>,
     /// Last wasi-sdk install message copied to Output.
     sdk_shown: String,
+    exporting: Option<std::thread::JoinHandle<std::result::Result<String, String>>>,
     history: interaction::History,
     viewport: viewport::Viewport,
     session: Session,
@@ -165,7 +167,7 @@ impl Editor {
         self.model.set_name(id, &name)?;
         self.viewport.camera.place(&mut self.model, id, None)?;
         self.show_new(id, parent);
-        self.selection = Some(id);
+        self.select(Some(id), false);
         self.session.dirty = true;
         Ok(())
     }
@@ -221,6 +223,7 @@ impl Editor {
             );
         }
         self.popup(ctx);
+        self.poll_export(ctx);
         self.picker(ctx);
         self.confirm(ctx);
         if !ctx.input(|i| i.pointer.primary_down()) {

@@ -9,6 +9,7 @@ pub(super) enum Pending {
     Open,
     Example(usize),
     Template(usize),
+    Starter(usize),
     Close,
 }
 #[derive(Default)]
@@ -18,6 +19,7 @@ pub(super) struct Session {
     pub exit: bool,
     error: String,
     pub file: String,
+    pub assets: purna_runtime::audio::Assets,
     pub choose: Option<bool>,
     pub target: String,
 }
@@ -166,10 +168,26 @@ impl Editor {
         if self.play.is_some() {
             return Err("Stop Play before saving".into());
         }
-        atomic(
-            Path::new(self.filename()),
-            self.model.to_purna()?.as_bytes(),
-        )?;
+        let data = self.model.to_purna()?;
+        let path = Path::new(self.filename());
+        let dir = path.parent().unwrap_or(Path::new("."));
+        for &(name, bytes) in self.session.assets {
+            let asset = dir.join(name);
+            if asset.exists() {
+                if asset.metadata()?.len() != bytes.len() as u64 || fs::read(&asset)? != bytes {
+                    return Err(format!("{name} already exists. Save in a separate folder.").into());
+                }
+                continue;
+            }
+            let mut tmp = tempfile::NamedTempFile::new_in(if dir.as_os_str().is_empty() {
+                Path::new(".")
+            } else {
+                dir
+            })?;
+            tmp.write_all(bytes)?;
+            tmp.persist_noclobber(asset)?;
+        }
+        atomic(path, data.as_bytes())?;
         self.mark_saved();
         self.session.dirty = false;
         Ok(())
@@ -185,8 +203,16 @@ impl Editor {
     }
     fn perform(&mut self, op: Pending) -> Result<()> {
         match op {
-            Pending::Open | Pending::Example(_) | Pending::Template(_) => {
-                let (model, path) = if let Pending::Template(i) = op {
+            Pending::Open | Pending::Example(_) | Pending::Template(_) | Pending::Starter(_) => {
+                let mut assets: purna_runtime::audio::Assets = &[];
+                let (model, path) = if let Pending::Starter(i) = op {
+                    let starter = purna_core::templates::starter(i)?;
+                    assets = starter.files;
+                    (
+                        starter.model,
+                        format!("{}.purna", purna_core::templates::STARTERS[i]),
+                    )
+                } else if let Pending::Template(i) = op {
                     let (name, t) = purna_core::templates::ALL[i];
                     (t.instantiate()?, format!("{name}.purna"))
                 } else if let Pending::Example(i) = op {
@@ -202,14 +228,25 @@ impl Editor {
                     };
                     (DataModel::from_purna(&fs::read_to_string(&path)?)?, path)
                 };
-                self.session.file = path;
+                self.session.assets = assets;
+                self.session.file = if matches!(op, Pending::Open) || !Path::new(&path).exists() {
+                    path
+                } else {
+                    (2u64..)
+                        .map(|i| format!("{}-{i}.purna", path.trim_end_matches(".purna")))
+                        .find(|name| !Path::new(name).exists())
+                        .unwrap()
+                };
                 self.model = model;
                 self.history = Default::default();
                 self.panes = Default::default();
                 self.panes.reset = true;
                 self.query.clear();
                 self.selection = None;
-                self.session.dirty = !matches!(op, Pending::Open);
+                self.session.dirty = false;
+                if !matches!(op, Pending::Open) {
+                    self.new_unsaved_project();
+                }
             }
             Pending::Close => self.session.exit = true,
         }
@@ -257,6 +294,112 @@ impl Editor {
                 });
             });
     }
+}
+fn export_path(source: &Path) -> PathBuf {
+    let stem = source.file_stem().unwrap_or_default().to_string_lossy();
+    for n in 1u64.. {
+        let suffix = if n == 1 {
+            String::new()
+        } else {
+            format!("-{n}")
+        };
+        let out = source.with_file_name(format!("{stem}{suffix}{}", std::env::consts::EXE_SUFFIX));
+        if !out.exists() {
+            return out;
+        }
+    }
+    unreachable!()
+}
+impl Editor {
+    pub(super) fn export_game(&mut self) -> Result<()> {
+        if self.play.is_some() || self.compiling.is_some() {
+            return Err("Stop Play before exporting".into());
+        }
+        if self.exporting.is_some() {
+            return Err("Export already running".into());
+        }
+        if self.session.dirty || !Path::new(self.filename()).is_file() {
+            return Err("Save your project first with File > Save As".into());
+        }
+        let cli = std::env::current_exe()?
+            .with_file_name(format!("purna{}", std::env::consts::EXE_SUFFIX));
+        if !cli.is_file() {
+            return Err(
+                "Install purna beside the editor or run cargo build -p purna for the same profile"
+                    .into(),
+            );
+        }
+        let source = Path::new(self.filename()).canonicalize()?;
+        let out = export_path(&source);
+        self.panes.info(&format!("Exporting {}…", out.display()));
+        self.exporting = Some(std::thread::spawn(move || {
+            let mut command = std::process::Command::new(cli);
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                command.creation_flags(0x08000000);
+            }
+            let result = command
+                .arg("build")
+                .arg(source)
+                .arg(&out)
+                .output()
+                .map_err(|e| e.to_string())?;
+            if !result.status.success() {
+                return Err(format!(
+                    "Export failed ({}): {}",
+                    result.status,
+                    String::from_utf8_lossy(&result.stderr)
+                ));
+            }
+            Ok(format!(
+                "Exported {}. Keep images and sounds beside the game.",
+                out.display()
+            ))
+        }));
+        Ok(())
+    }
+    pub(super) fn poll_export(&mut self, ctx: &egui::Context) {
+        if let Some(worker) = &self.exporting {
+            if !worker.is_finished() {
+                ctx.request_repaint_after(std::time::Duration::from_millis(100));
+                return;
+            }
+            if let Some(worker) = self.exporting.take() {
+                match worker.join() {
+                    Ok(Ok(msg)) => self.panes.info(&msg),
+                    Ok(Err(e)) => self.panes.error(e),
+                    Err(_) => self.panes.error("Export worker stopped".into()),
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn export_never_replaces_a_previous_build() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("My Game.purna");
+    let first = export_path(&source);
+    assert_eq!(first.parent(), Some(dir.path()));
+    fs::write(&first, "old").unwrap();
+    assert_ne!(first, export_path(&source));
+}
+
+#[test]
+fn coin_run_save_keeps_the_three_sounds_and_refuses_conflicts() -> Result<()> {
+    let mut e = Editor::default();
+    e.request(Pending::Starter(2))?;
+    let dir = tempfile::tempdir()?;
+    e.session.file = dir.path().join("Coin.purna").display().to_string();
+    e.save()?;
+    for (name, data) in purna_core::templates::starter(2)?.files {
+        assert_eq!(fs::read(dir.path().join(name))?, *data);
+    }
+    fs::write(dir.path().join("coin.wav"), b"custom")?;
+    assert!(e.save().is_err());
+    assert_eq!(fs::read(dir.path().join("coin.wav"))?, b"custom");
+    Ok(())
 }
 #[cfg(test)]
 mod tests {

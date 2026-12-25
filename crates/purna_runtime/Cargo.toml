@@ -7,3 +7,7 @@ license.workspace=true
 purna_core={path="../purna_core"}
 purna_script={path="../purna_script"}
 purna_physics={path="../purna_physics"}
+
+rodio = { optional=true, version = "0.20", default-features = false, features = ["wav", "vorbis"] }
+[features]
+audio=["dep:rodio"]

@@ -1,5 +1,5 @@
 //! Native standalone host and single-file packager. No Studio dependency.
-mod audio;
+use purna_runtime::audio;
 mod hud;
 mod parity;
 use purna_core::{ClassName as C, DataModel, Value};
@@ -280,7 +280,7 @@ impl Client for Game {
             keys: HashSet::new(),
             mouse: [0.; 2],
             hud: hud::Hud::new(g),
-            audio: audio::Audio::new(),
+            audio: audio::Audio::default(),
             pointer: Default::default(),
             typed: Vec::new(),
             cursor: None,

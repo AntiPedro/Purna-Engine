@@ -9,6 +9,7 @@ mod player;
 mod sdk;
 mod services;
 use api::*;
+pub use cpp::cached_cpp_error;
 pub use cpp::file_name as script_file_name;
 pub use cpp::{
     compile as compile_cpp, cpp_sources, expand as expand_cpp, find_sdk as find_wasi_sdk, is_cpp,
@@ -88,6 +89,9 @@ impl Api {
         callback: u32,
         queue: &cpp::Queue,
     ) -> ApiResult<i32> {
+        if matches!(&target,Key::Obj(i)|Key::Property(i,_) if self.d.class(*i).is_none()) {
+            return Err("removed instance".into());
+        }
         if matches!(
             event.as_str(),
             "OnInvoke" | "OnServerInvoke" | "OnClientInvoke"
@@ -118,6 +122,14 @@ impl Api {
             },
         );
         Ok(self.serial)
+    }
+    fn prune_removed(&mut self) {
+        self.listeners.retain(|_, l| {
+            l.queue.strong_count() > 0
+                && !matches!(&l.target,Key::Obj(i)|Key::Property(i,_) if self.d.class(*i).is_none())
+        });
+        self.focus = self.focus.filter(|&i| self.d.class(i).is_some());
+        self.held.retain(|&i, _| self.d.class(i).is_some());
     }
     fn move_focus(&mut self, next: Option<Id>, enter: bool) {
         if self.focus == next {
@@ -206,11 +218,14 @@ impl Runtime {
         })
     }
     fn enter(&self, d: &mut DataModel) {
-        std::mem::swap(&mut self.api.lock().unwrap().d, d)
+        let mut api = self.api.lock().unwrap();
+        std::mem::swap(&mut api.d, d);
+        api.prune_removed();
     }
     fn leave(&self, d: &mut DataModel) -> Vec<Message> {
-        self.enter(d);
-        std::mem::take(&mut self.api.lock().unwrap().log)
+        let mut api = self.api.lock().unwrap();
+        std::mem::swap(&mut api.d, d);
+        std::mem::take(&mut api.log)
     }
     pub fn run(&mut self, d: &mut DataModel, id: Option<Id>, source: &str) -> Vec<Message> {
         if source.trim().is_empty() {
@@ -541,3 +556,29 @@ mod class_tests;
 mod cpp_tests;
 #[cfg(test)]
 mod tests;
+
+#[test]
+fn destroyed_children_lose_listeners_and_focus() {
+    let mut a = Api::default();
+    let parent =
+        a.d.create(C::ScreenGui, a.d.service(C::StarterGui))
+            .unwrap();
+    let child = a.d.create(C::TextBox, parent).unwrap();
+    let queue = cpp::Queue::default();
+    a.focus = Some(child);
+    a.connect(Key::Obj(child), "Focused".into(), 1, &queue)
+        .unwrap();
+    a.connect(
+        Key::Property(child, "Text".into()),
+        "Changed".into(),
+        2,
+        &queue,
+    )
+    .unwrap();
+    a.call(&ScriptValue::obj(parent), "Destroy", &[]).unwrap();
+    assert!(a.listeners.is_empty());
+    assert!(a.focus.is_none());
+    assert!(a
+        .connect(Key::Obj(child), "Focused".into(), 3, &queue)
+        .is_err());
+}

@@ -2,7 +2,7 @@
 //! The simulation owns `Playing`, `TimePosition` and looping rules; this only follows them.
 use purna_core::{gui, ClassName as C, DataModel, InstanceId, Value};
 use rodio::{Decoder, OutputStream, OutputStreamHandle, Sink, Source};
-use std::{collections::HashMap, fs::File, io::BufReader, path::Path};
+use std::{collections::HashMap, fs::File, path::Path};
 
 /// Largest sound file the player loads.
 const MAX_FILE: u64 = 32 << 20;
@@ -34,12 +34,19 @@ struct Voice {
     position: f32,
 }
 
+pub type Assets = &'static [(&'static str, &'static [u8])];
 pub struct Audio {
     output: Option<(OutputStream, OutputStreamHandle)>,
     voices: HashMap<InstanceId, Voice>,
 }
 
-fn open(handle: &OutputStreamHandle, path: &str, looped: bool) -> Result<Sink, String> {
+fn open(
+    handle: &OutputStreamHandle,
+    path: &str,
+    looped: bool,
+    root: &Path,
+    assets: Assets,
+) -> Result<Sink, String> {
     let file = Path::new(path);
     // Only files inside the game folder.
     if !file
@@ -48,11 +55,21 @@ fn open(handle: &OutputStreamHandle, path: &str, looped: bool) -> Result<Sink, S
     {
         return Err("SoundId must be a path inside the game folder".into());
     }
-    let file = File::open(file).map_err(|e| e.to_string())?;
-    if file.metadata().map_err(|e| e.to_string())?.len() > MAX_FILE {
-        return Err("sound file is too large".into());
-    }
-    let source = Decoder::new(BufReader::new(file)).map_err(|e| e.to_string())?;
+    let data = if let Some((_, bytes)) = assets.iter().find(|(name, _)| *name == path) {
+        bytes.to_vec()
+    } else {
+        let file = File::open(root.join(file)).map_err(|e| e.to_string())?;
+        use std::io::Read;
+        let mut data = Vec::new();
+        file.take(MAX_FILE + 1)
+            .read_to_end(&mut data)
+            .map_err(|e| e.to_string())?;
+        if data.len() as u64 > MAX_FILE {
+            return Err("sound file is too large".into());
+        }
+        data
+    };
+    let source = Decoder::new(std::io::Cursor::new(data)).map_err(|e| e.to_string())?;
     let sink = Sink::try_new(handle).map_err(|e| e.to_string())?;
     if looped {
         sink.append(source.repeat_infinite());
@@ -62,9 +79,9 @@ fn open(handle: &OutputStreamHandle, path: &str, looped: bool) -> Result<Sink, S
     Ok(sink)
 }
 
-impl Audio {
+impl Default for Audio {
     /// A machine without an audio device stays silent.
-    pub fn new() -> Self {
+    fn default() -> Self {
         let output = OutputStream::try_default()
             .map_err(|e| eprintln!("No audio output: {e}"))
             .ok();
@@ -73,8 +90,18 @@ impl Audio {
             voices: HashMap::new(),
         }
     }
-
+}
+impl Audio {
     pub fn sync(&mut self, m: &DataModel) {
+        self.sync_in(m, Path::new("."), &[], false)
+    }
+    pub fn sync_in(&mut self, m: &DataModel, root: &Path, assets: Assets, paused: bool) {
+        if paused {
+            for sink in self.voices.values().filter_map(|v| v.sink.as_ref()) {
+                sink.pause();
+            }
+            return;
+        }
         let Some((_, handle)) = &self.output else {
             return;
         };
@@ -95,7 +122,7 @@ impl Audio {
                         continue;
                     };
                     let looped = gui::flag(m, id, "Looped", false);
-                    let sink = open(handle, path, looped)
+                    let sink = open(handle, path, looped, root, assets)
                         .map_err(|e| eprintln!("Sound '{path}': {e}"))
                         .ok();
                     self.voices.insert(id, Voice { sink, position });
