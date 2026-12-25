@@ -140,3 +140,21 @@ fn color_code_accepts_the_sequence() {
     }
     assert_eq!(g.hud(), "Code accepted!");
 }
+
+#[test]
+fn editor_starters_play_without_errors() -> Result<(), Box<dyn std::error::Error>> {
+    // The starters are C++ and need wasi-sdk (required in CI).
+    if purna_script::find_wasi_sdk().is_none() && std::env::var_os("PURNA_REQUIRE_WASI").is_none() {
+        return Ok(());
+    }
+    for index in 0..purna_core::templates::STARTERS.len() {
+        let mut d = purna_core::templates::starter(index)?.model;
+        let mut play = crate::Play::start(&mut d, crate::Mode::Test)?;
+        for _ in 0..120 {
+            play.advance(&mut d, 1. / 60., &Default::default());
+        }
+        assert!(!play.has_errors(), "{index}: {:?}", play.output);
+        assert!(play.root(&d).is_some());
+    }
+    Ok(())
+}

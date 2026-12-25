@@ -1,7 +1,11 @@
 // Adapted from yuxbie/engine (Sentez Engine), owner's permission
 use super::*;
 /// Detached clipboard snapshot independent of live arena slot indices.
-pub struct Subtree(Vec<(usize, Node)>);
+pub struct Subtree(
+    Vec<(usize, Node)>,
+    /// References between rows: (referrer row, property, target row).
+    Vec<(usize, &'static str, usize)>,
+);
 impl DataModel {
     /// Copy an archivable subtree in parent-before-child order.
     pub fn copy_subtree(&self, id: InstanceId) -> Result<Subtree, CoreError> {
@@ -12,6 +16,7 @@ impl DataModel {
         }
         let mut stack = vec![(id, 0)];
         let mut rows = Vec::new();
+        let mut order = Vec::new();
         while let Some((current, parent)) = stack.pop() {
             let mut node = self.node(current)?.clone();
             for child in node.children.drain(..).rev() {
@@ -20,9 +25,21 @@ impl DataModel {
                 }
             }
             node.parent = None;
+            order.push(current);
             rows.push((parent, node));
         }
-        Ok(Subtree(rows))
+        let mut links = Vec::new();
+        for (row, &source) in order.iter().enumerate() {
+            for prop in refs::REF_PROPS {
+                if let Some(Value::Text(path)) = self.property(source, prop) {
+                    let target = self.resolve_path(path);
+                    if let Some(to) = target.and_then(|t| order.iter().position(|&o| o == t)) {
+                        links.push((row, prop, to));
+                    }
+                }
+            }
+        }
+        Ok(Subtree(rows, links))
     }
     /// Paste a saved subtree under a schema-compatible parent, assigning fresh IDs.
     pub fn paste_subtree(
@@ -64,6 +81,11 @@ impl DataModel {
             self.touch(id, true);
             self.live += 1;
             self.nodes.push(Some(copy));
+        }
+        for &(row, prop, to) in &snapshot.1 {
+            if let Some(path) = self.path_of(InstanceId(root.0 + to)) {
+                self.set_property(InstanceId(root.0 + row), prop, Value::Text(path))?;
+            }
         }
         Ok(root)
     }

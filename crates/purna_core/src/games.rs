@@ -138,25 +138,39 @@ pub fn example(index: usize) -> Result<DataModel, CoreError> {
 /// A game kept as plain C++ files: `*.server.cpp` become server `Script`s and `*.client.cpp`
 /// `LocalScript`s in `StarterPlayerScripts`, on top of the default place.
 pub fn from_cpp_dir(dir: &std::path::Path) -> Result<DataModel, Box<dyn std::error::Error>> {
+    let mut files: Vec<_> = std::fs::read_dir(dir)?
+        .map(|entry| entry.map(|e| e.path()))
+        .collect::<Result<_, _>>()?;
+    // Directory order is platform dependent.
+    files.sort();
+    let mut sources = Vec::new();
+    for path in files {
+        let Some(file) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if file.ends_with(".server.cpp") || file.ends_with(".client.cpp") {
+            sources.push((file.to_owned(), std::fs::read_to_string(&path)?));
+        }
+    }
+    if sources.is_empty() {
+        return Err("no *.server.cpp or *.client.cpp files".into());
+    }
+    Ok(from_cpp_sources(&sources)?)
+}
+
+/// The default place with its starter script replaced by the given `(file name, source)` pairs.
+pub fn from_cpp_sources<N: AsRef<str>, S: AsRef<str>>(
+    files: &[(N, S)],
+) -> Result<DataModel, CoreError> {
     let mut d = DataModel::new();
     let server = d.service(C::ServerScriptService);
     for id in d.children(server).to_vec() {
         d.destroy(id)?;
     }
     let starter = d.service(C::StarterPlayer);
-    let client = d
-        .child(starter, "StarterPlayerScripts")
-        .ok_or("missing StarterPlayerScripts")?;
-    let mut files: Vec<_> = std::fs::read_dir(dir)?
-        .map(|entry| entry.map(|e| e.path()))
-        .collect::<Result<_, _>>()?;
-    // Directory order is platform dependent.
-    files.sort();
-    let mut scripts = 0;
-    for path in files {
-        let Some(file) = path.file_name().and_then(|n| n.to_str()) else {
-            continue;
-        };
+    let client = d.child(starter, "StarterPlayerScripts").unwrap_or(starter);
+    for (file, source) in files {
+        let file = file.as_ref();
         let (name, class, parent) = if let Some(name) = file.strip_suffix(".server.cpp") {
             (name, C::Script, server)
         } else if let Some(name) = file.strip_suffix(".client.cpp") {
@@ -166,11 +180,7 @@ pub fn from_cpp_dir(dir: &std::path::Path) -> Result<DataModel, Box<dyn std::err
         };
         let id = d.create(class, parent)?;
         d.set_name(id, name)?;
-        d.set_property(id, "Source", Value::Text(std::fs::read_to_string(&path)?))?;
-        scripts += 1;
-    }
-    if scripts == 0 {
-        return Err("no *.server.cpp or *.client.cpp files".into());
+        d.set_property(id, "Source", Value::Text(source.as_ref().to_owned()))?;
     }
     Ok(d)
 }
