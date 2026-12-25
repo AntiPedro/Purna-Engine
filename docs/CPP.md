@@ -3,7 +3,7 @@
 Game code can be written in real C++20. The engine stays Rust; a C++ script is compiled with
 [wasi-sdk](https://github.com/WebAssembly/wasi-sdk) (clang) to a `wasm32-wasi` module and executed by
 the [`wasmi`](https://crates.io/crates/wasmi) interpreter inside the same Play session as Luau.
-Luau scripts keep working unchanged and are not removed.
+Luau scripts still run; removing Luau is tracked in [LUAU.md](LUAU.md). The six example games are C++.
 
 ## Using it
 
@@ -42,13 +42,27 @@ void Update(float dt) { /* every frame */ }
 - Property reads/writes and method calls run through the same Luau object layer as Luau scripts, so
   every class that works from Luau (physics, constraints, values, remotes, prompts, ...) works from C++.
 
+## Waiting and events
+
+```cpp
+purna::Task door(Instance part) {
+    co_await purna::task::wait(1.0);                    // task.wait(1)
+    Args hit = co_await purna::NextEvent(part, "Touched"); // part.Touched:Wait()
+    purna::task::delay(2.0, [part] { part.Destroy(); }); // returns an id for task::cancel
+}
+```
+
+Timers advance with frame time just before `Update`, inside that entry's instruction budget.
+`Instance::Once` connects for a single delivery. Remote events work through `Call("FireServer")` and
+`Connect("OnServerEvent", ...)`; see [LUAU.md](LUAU.md) for what is still missing.
+
 ## Behaviour and limits
 
 - Runs: `Start()` once, `Update(dt)` each frame, signal callbacks after the current entry (events are
   queued, not re-entrant). Each entry has an instruction budget (20M wasm instructions) and 64 MB memory;
   a trap or budget overrun reports an error and stops that script.
 - No C++ exceptions (`-fno-exceptions`), no threads, no file/network access (WASI is stubbed:
-  stdout/stderr, clock, random only). Callbacks cannot yield; there is no `task.wait`.
+  stdout/stderr, clock, random only). Plain callbacks cannot yield; use a `purna::Task` coroutine.
 - Only `Instance`, `CFrame`, `Vector3`, `Color3`, `Enum`, `math` statics are reachable.
 - `purna build` compiles every C++ `Script`/`LocalScript` and stores the modules in the package, so
   players need no wasi-sdk. The `.purna` file itself holds only source.

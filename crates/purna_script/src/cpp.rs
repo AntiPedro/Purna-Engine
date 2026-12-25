@@ -275,7 +275,8 @@ struct Host {
     refs: Vec<L>,
     objects: HashMap<InstanceId, u32>,
     tables: HashMap<usize, u32>,
-    conns: Vec<Option<L>>,
+    conns: HashMap<i32, L>,
+    next_conn: i32,
     queue: Queue,
     game: Object,
     workspace: Object,
@@ -630,8 +631,12 @@ fn link(linker: &mut Linker<Host>) -> WResult<()> {
                 .call((target, event, callback))
                 .map_err(lua_err)?;
             let host = c.data_mut();
-            host.conns.push(Some(connection));
-            Ok(host.conns.len() as i32 - 1)
+            let id = host.next_conn;
+            host.next_conn = id
+                .checked_add(1)
+                .ok_or_else(|| wasmi::Error::new("connection ids exhausted"))?;
+            host.conns.insert(id, connection);
+            Ok(id)
         },
     )?;
     linker.func_wrap(
@@ -639,7 +644,7 @@ fn link(linker: &mut Linker<Host>) -> WResult<()> {
         "disconnect",
         |mut c: Caller<'_, Host>, id: i32| -> WResult<()> {
             let host = c.data_mut();
-            if let Some(Some(connection)) = host.conns.get_mut(id as usize).map(Option::take) {
+            if let Some(connection) = host.conns.remove(&id) {
                 fn_of(host, "disconnect")?
                     .call::<()>(connection)
                     .map_err(lua_err)?;
@@ -796,7 +801,8 @@ impl Script {
             refs: vec![L::Nil],
             objects: HashMap::new(),
             tables: HashMap::new(),
-            conns: vec![],
+            conns: HashMap::new(),
+            next_conn: 0,
             queue: queue.clone(),
             game: Object(root),
             workspace: Object(workspace),

@@ -267,11 +267,15 @@ fn six_templates_boot_with_real_character() -> Result<(), Box<dyn std::error::Er
             assert!(d.child(body, name).is_some(), "{name}");
         }
         game.advance(&mut d, 0.05, &Input::default());
+        // The example games are C++ and need wasi-sdk (required in CI).
+        let compiler = purna_script::find_wasi_sdk().is_some()
+            || std::env::var_os("PURNA_REQUIRE_WASI").is_some();
         assert!(
-            !game
-                .output
-                .iter()
-                .any(|(_, m)| matches!(m, Message::Error(_))),
+            !compiler
+                || !game
+                    .output
+                    .iter()
+                    .any(|(_, m)| matches!(m, Message::Error(_))),
             "{i} {:?}",
             game.output
         );
@@ -400,3 +404,5 @@ fn play_cost() -> Result<(), Box<dyn std::error::Error>> {
     }
     Ok(())
 }
+#[cfg(test)]
+mod example_tests;

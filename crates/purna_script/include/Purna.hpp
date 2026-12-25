@@ -7,12 +7,15 @@
 // and talk to the scene through Instance / Vector3 / Color3 / CFrame below.
 #pragma once
 #include <cmath>
+#include <coroutine>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <functional>
 #include <iostream>
+#include <map>
+#include <memory>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -226,24 +229,30 @@ public:
     }
 };
 
-class Connection {
-    int32_t id_ = -1;
-public:
-    Connection() = default;
-    explicit Connection(int32_t id) : id_(id) {}
-    void Disconnect() {
-        if (id_ >= 0) purna_abi::p_disconnect(id_);
-        id_ = -1;
-    }
-    bool Connected() const { return id_ >= 0; }
-};
-
 namespace purna_detail {
-inline std::vector<std::function<void(const Args&)>>& callbacks() {
-    static std::vector<std::function<void(const Args&)>> v;
+// Ids are never reused, so a stale copy of a Connection cannot disconnect a newer one.
+inline std::map<uint32_t, std::function<void(const Args&)>>& callbacks() {
+    static std::map<uint32_t, std::function<void(const Args&)>> v;
     return v;
 }
+inline uint32_t next_callback = 0;
 }  // namespace purna_detail
+
+class Connection {
+    int32_t id_ = -1;
+    uint32_t callback_ = 0;
+public:
+    Connection() = default;
+    Connection(int32_t id, uint32_t callback) : id_(id), callback_(callback) {}
+    void Disconnect() {
+        if (id_ >= 0) {
+            purna_abi::p_disconnect(id_);
+            purna_detail::callbacks().erase(callback_);  // also drops queued deliveries
+        }
+        id_ = -1;
+    }
+    bool Connected() const { return id_ >= 0 && purna_detail::callbacks().count(callback_); }
+};
 
 // Any scene object (or service / Luau table the engine hands out).
 class Instance {
@@ -309,10 +318,24 @@ public:
                           "callback must take (), (Instance), (double) or (const Args&)");
             cb = [fn](const Args&) { fn(); };
         }
-        auto& list = purna_detail::callbacks();
-        list.push_back(std::move(cb));
-        return Connection(purna_abi::p_connect(h_, event.data(), (uint32_t)event.size(),
-                                               (uint32_t)(list.size() - 1)));
+        const uint32_t key = purna_detail::next_callback++;
+        purna_detail::callbacks()[key] = std::move(cb);
+        return Connection(
+            purna_abi::p_connect(h_, event.data(), (uint32_t)event.size(), key), key);
+    }
+    // Like Connect, but disconnects before running the callback the first time.
+    template <class F> Connection Once(const std::string& event, F fn) const {
+        auto connection = std::make_shared<Connection>();
+        *connection = Connect(event, [connection, fn](const Args& a) {
+            connection->Disconnect();
+            if constexpr (std::is_invocable_v<F, const Args&>) fn(a);
+            else if constexpr (std::is_invocable_v<F, Instance>)
+                fn(a.empty() ? Instance() : a[0].template As<Instance>());
+            else if constexpr (std::is_invocable_v<F, double>)
+                fn(a.empty() ? 0.0 : a[0].template As<double>());
+            else fn();
+        });
+        return *connection;
     }
 
 private:
@@ -363,6 +386,98 @@ inline void Print(const std::string& s) { purna_abi::p_log(0, s.data(), (uint32_
 inline void Warn(const std::string& s) { purna_abi::p_log(1, s.data(), (uint32_t)s.size()); }
 }  // namespace purna
 
+// Waiting without blocking the engine: the C++ counterpart of Luau's `task` library.
+//
+//     purna::Task blink(Instance part) {
+//         co_await purna::task::wait(1.0);                   // task.wait(1)
+//         Args hit = co_await purna::NextEvent(part, "Touched"); // part.Touched:Wait()
+//     }
+//
+// Timers advance with the frame time, just before Update. Call a Task function to start it.
+namespace purna {
+// Return type of a coroutine script function. It starts at once and frees itself when done.
+struct Task {
+    struct promise_type {
+        Task get_return_object() { return {}; }
+        std::suspend_never initial_suspend() noexcept { return {}; }
+        std::suspend_never final_suspend() noexcept { return {}; }
+        void return_void() {}
+        void unhandled_exception() { std::abort(); }
+    };
+};
+
+namespace task {
+namespace detail {
+struct Timer {
+    double at;
+    std::function<void()> run;
+};
+// Keyed by id; ids grow, so equal deadlines run in the order they were scheduled.
+inline std::map<uint32_t, Timer>& timers() {
+    static std::map<uint32_t, Timer> t;
+    return t;
+}
+inline double now = 0;
+inline uint32_t next_id = 1;
+inline void step(double dt) {
+    now += dt;
+    std::vector<std::pair<double, uint32_t>> due;
+    for (const auto& [id, timer] : timers())
+        if (timer.at <= now + 1e-9) due.emplace_back(timer.at, id);
+    // Deadline first, then scheduling order. Timers added by these run next frame.
+    for (size_t i = 1; i < due.size(); ++i)
+        for (size_t j = i; j > 0 && due[j] < due[j - 1]; --j) std::swap(due[j], due[j - 1]);
+    for (const auto& [at, id] : due) {
+        auto found = timers().find(id);
+        if (found == timers().end()) continue;  // cancelled by an earlier timer
+        auto run = std::move(found->second.run);
+        timers().erase(found);
+        run();
+    }
+}
+}  // namespace detail
+
+inline double time() { return detail::now; }
+// task.delay: returns an id for cancel().
+inline uint32_t delay(double seconds, std::function<void()> fn) {
+    const uint32_t id = detail::next_id++;
+    detail::timers()[id] = {detail::now + (seconds > 0 ? seconds : 0), std::move(fn)};
+    return id;
+}
+inline uint32_t defer(std::function<void()> fn) { return delay(0, std::move(fn)); }
+inline void spawn(const std::function<void()>& fn) { fn(); }
+inline bool cancel(uint32_t id) { return detail::timers().erase(id) != 0; }
+
+struct WaitAwaiter {
+    double seconds, start = 0;
+    bool await_ready() const noexcept { return false; }
+    void await_suspend(std::coroutine_handle<> h) {
+        start = detail::now;
+        delay(seconds, [h] { h.resume(); });
+    }
+    double await_resume() const { return detail::now - start; }  // elapsed, like task.wait
+};
+// co_await task::wait(t). With no argument, resumes on the next frame.
+inline WaitAwaiter wait(double seconds = 0) { return {seconds}; }
+}  // namespace task
+
+// co_await NextEvent(instance, "Touched") resumes with the signal's arguments.
+struct NextEvent {
+    Instance source;
+    std::string event;
+    Args result;
+    NextEvent(Instance source, std::string event) : source(source), event(std::move(event)) {}
+    bool await_ready() const noexcept { return false; }
+    void await_suspend(std::coroutine_handle<> h) {
+        source.Once(event, [this, h](const Args& a) {
+            result = a;
+            h.resume();
+        });
+    }
+    Args await_resume() { return std::move(result); }
+};
+}  // namespace purna
+
 void Start() __attribute__((weak));
 void Update(float) __attribute__((weak));
 
@@ -371,14 +486,18 @@ __attribute__((export_name("purna_start"))) inline void purna_start() {
     if (Start) Start();
 }
 __attribute__((export_name("purna_update"))) inline void purna_update(float dt) {
+    purna::task::detail::step(dt);
     if (Update) Update(dt);
 }
 __attribute__((export_name("purna_dispatch"))) inline void purna_dispatch(
     uint32_t id, purna_abi::Slot* slots, uint32_t n) {
     Args args;
     for (uint32_t i = 0; i < n; ++i) args.push_back(Value::Decode(slots[i]));
-    auto& list = purna_detail::callbacks();
     std::free(slots);  // the host allocated the slot array
-    if (id < list.size() && list[id]) list[id](args);
+    auto& list = purna_detail::callbacks();
+    auto found = list.find(id);
+    if (found == list.end()) return;
+    auto callback = found->second;  // it may disconnect itself while running
+    callback(args);
 }
 }
