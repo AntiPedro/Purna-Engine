@@ -93,7 +93,9 @@ fn local(root: &Path, name: &str, extensions: &[&str]) -> Option<Vec<u8>> {
 /// glTF colour factors are linear; the renderer expects sRGB.
 fn srgb(v: f32) -> f32 {
     let v = v.clamp(0., 1.);
-    if v <= 0.003_130_8 {
+    if v == 1. {
+        1.
+    } else if v <= 0.003_130_8 {
         v * 12.92
     } else {
         1.055 * v.powf(1. / 2.4) - 0.055
