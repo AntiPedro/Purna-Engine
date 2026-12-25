@@ -470,8 +470,16 @@ impl Api {
     fn sound(&mut self, i: Id, k: &str) -> ApiResult<()> {
         let playing = matches!(k, "Play" | "Resume");
         let active = self.systems.sounds.contains(&i);
-        if playing && active || k == "Pause" && !active {
+        if k == "Pause" && !active {
             return Ok(());
+        }
+        // `active` alone is not enough: the other VM may have ended the sound already.
+        if playing && active && self.flag(i, "Playing") {
+            if k == "Resume" {
+                return Ok(());
+            }
+            // As in Roblox, `Play` on a playing sound starts it again.
+            self.d.set_property(i, "TimePosition", Value::Number(0.))?;
         }
         let k = if playing {
             if self.systems.paused.contains(&i) {

@@ -72,6 +72,23 @@ fn sound_plays_pauses_resumes_loops_and_ends() {
 }
 
 #[test]
+fn play_restarts_a_playing_sound() {
+    let src = cpp!(
+        r#"
+    auto s = make("Sound");
+    s["TimeLength"] = 1;
+    s.Call("Play");
+    co_await task::wait(.6);
+    s.Call("Play");
+    P(flag(s, "IsPlaying"), num(s, "TimePosition") < .1);
+    co_await task::wait(.6);
+    P(flag(s, "IsPlaying"));
+"#
+    );
+    assert_eq!(play(src, 2.), ["true true", "true"]);
+}
+
+#[test]
 fn playing_property_and_sound_service_drive_a_sound() {
     let src = cpp!(
         r#"
