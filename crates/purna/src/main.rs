@@ -1,10 +1,11 @@
-//! Native standalone host and single-file packager. No Studio or egui dependency.
+//! Native standalone host and single-file packager. No Studio dependency.
+mod hud;
 mod parity;
 use purna_core::{ClassName as C, DataModel, Value};
 use purna_gfx::{
     wgpu,
     winit::{
-        event::{MouseButton, WindowEvent},
+        event::{MouseButton, MouseScrollDelta, WindowEvent},
         keyboard::{KeyCode, PhysicalKey},
     },
     Client, Graphics, Result,
@@ -181,8 +182,19 @@ fn main() -> Result<()> {
             "purna game.purna | parity | run game.purna [frames] | stats game.purna | build game.purna [output] | sdk | example 0..5 output.purna",
         )?)?
     };
+    // `Image` and `SoundId` paths are relative to the game: beside the package or the project.
+    let base = if project(&data)?.is_some() {
+        exe.parent().map(std::path::Path::to_path_buf)
+    } else {
+        args.first()
+            .and_then(|a| std::path::Path::new(a).parent())
+            .map(std::path::Path::to_path_buf)
+    };
     drop(data);
     DataModel::from_purna(&scene)?;
+    if let Some(base) = base.filter(|b| !b.as_os_str().is_empty()) {
+        env::set_current_dir(base)?;
+    }
     PROJECT.set(scene).map_err(|_| "already loaded")?;
     purna_gfx::run::<Game>("Purna")
 }
@@ -197,7 +209,12 @@ struct Game {
     mouse: [f32; 2],
     cursor: Option<[f32; 2]>,
     looking: bool,
+    /// Left button held (Tool activation).
+    held: bool,
     frames_left: Option<u8>,
+    hud: hud::Hud,
+    pointer: hud::Mouse,
+    typed: Vec<String>,
 }
 impl Client for Game {
     fn srgb() -> bool {
@@ -215,19 +232,32 @@ impl Client for Game {
             last: Instant::now(),
             keys: HashSet::new(),
             mouse: [0.; 2],
+            hud: hud::Hud::new(g),
+            pointer: Default::default(),
+            typed: Vec::new(),
             cursor: None,
             looking: false,
+            held: false,
             frames_left: env::args_os().nth(1).filter(|s| s == "--smoke").map(|_| 3),
         })
     }
     fn finished(&self) -> bool {
         self.frames_left == Some(0)
     }
-    fn event(&mut self, _: &Graphics, e: &WindowEvent) {
+    fn event(&mut self, g: &Graphics, e: &WindowEvent) {
         match e {
             WindowEvent::KeyboardInput { event, .. } => {
                 if let PhysicalKey::Code(k) = event.physical_key {
                     if event.state.is_pressed() {
+                        if self.play.focus().is_some() {
+                            let piece = match k {
+                                KeyCode::Backspace => Some("\u{8}"),
+                                KeyCode::Escape => Some("\u{1b}"),
+                                KeyCode::Enter | KeyCode::NumpadEnter => Some("\r"),
+                                _ => event.text.as_deref(),
+                            };
+                            self.typed.extend(piece.map(str::to_owned));
+                        }
                         self.keys.insert(k);
                     } else {
                         self.keys.remove(&k);
@@ -237,14 +267,47 @@ impl Client for Game {
             WindowEvent::Focused(false) => {
                 self.keys.clear();
                 self.looking = false;
+                self.held = false;
             }
+            WindowEvent::MouseInput {
+                button: MouseButton::Left,
+                state,
+                ..
+            } => {
+                if state.is_pressed() {
+                    self.pointer.pressed = true;
+                    self.held = true;
+                } else {
+                    self.pointer.released = true;
+                    self.held = false;
+                }
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                let [x, y] = match delta {
+                    MouseScrollDelta::LineDelta(x, y) => [x * 40., y * 40.],
+                    MouseScrollDelta::PixelDelta(p) => {
+                        let p = p.to_logical::<f32>(g.window.scale_factor());
+                        [p.x, p.y]
+                    }
+                };
+                self.pointer.wheel[0] += x;
+                self.pointer.wheel[1] += y;
+            }
+            WindowEvent::CursorLeft { .. } => self.pointer.at = None,
             WindowEvent::MouseInput {
                 button: MouseButton::Right,
                 state,
                 ..
-            } => self.looking = state.is_pressed(),
+            } => {
+                self.looking = state.is_pressed();
+                if !state.is_pressed() {
+                    self.pointer.secondary = true;
+                }
+            }
             WindowEvent::CursorMoved { position, .. } => {
                 let p = [position.x as f32, position.y as f32];
+                let logical = position.to_logical::<f32>(g.window.scale_factor());
+                self.pointer.at = Some([logical.x, logical.y]);
                 if let Some(old) = self.cursor.replace(p).filter(|_| self.looking) {
                     for j in 0..2 {
                         self.mouse[j] += p[j] - old[j];
@@ -256,7 +319,8 @@ impl Client for Game {
     }
     fn draw(&mut self, g: &Graphics, target: &wgpu::TextureView) -> Result<()> {
         use KeyCode::*;
-        let input = Input {
+        let typing = hud::type_text(&mut self.play, &mut self.model, &mut self.typed);
+        let mut input = Input {
             keys: [
                 (KeyW, "W"),
                 (KeyA, "A"),
@@ -269,12 +333,30 @@ impl Client for Game {
                 (ArrowRight, "Right"),
                 (ShiftLeft, "LeftShift"),
                 (ControlLeft, "LeftControl"),
+                (KeyE, "E"),
+                (KeyF, "F"),
+                (KeyR, "R"),
+                (Digit1, "1"),
+                (Digit2, "2"),
+                (Digit3, "3"),
+                (Digit4, "4"),
+                (Digit5, "5"),
+                (Digit6, "6"),
+                (Digit7, "7"),
+                (Digit8, "8"),
+                (Digit9, "9"),
+                (Backspace, "Backspace"),
             ]
             .into_iter()
             .filter_map(|(key, name)| self.keys.contains(&key).then_some(name))
             .collect(),
             mouse: std::mem::take(&mut self.mouse),
         };
+        if typing {
+            input.keys.clear();
+        } else if self.held {
+            input.keys.push("MouseButton1");
+        }
         let now = Instant::now();
         self.play.advance(
             &mut self.model,
@@ -301,6 +383,14 @@ impl Client for Game {
         self.blit
             .copy(&g.device, &mut enc, self.scene.view(), target);
         g.queue.submit([enc.finish()]);
+        self.hud.frame(
+            g,
+            target,
+            &mut self.play,
+            &mut self.model,
+            self.camera,
+            &mut self.pointer,
+        );
         if let Some(remaining) = &mut self.frames_left {
             *remaining = remaining.saturating_sub(1);
         }

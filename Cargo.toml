@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/purna_ai", "crates/purna", "crates/purna_runtime", "crates/purna_renderer", "crates/purna_core", "crates/purna_editor", "crates/purna_physics", "crates/purna_script", "crates/purna_render", "crates/purna_gfx"]
+members = ["crates/purna_ai", "crates/purna", "crates/purna_runtime", "crates/purna_renderer", "crates/purna_core", "crates/purna_editor", "crates/purna_physics", "crates/purna_script", "crates/purna_render", "crates/purna_gfx", "crates/purna_hud"]
 
 [workspace.package]
 version = "0.1.0"

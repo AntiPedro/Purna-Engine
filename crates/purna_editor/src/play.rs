@@ -10,9 +10,8 @@ pub(super) struct Running {
     extra: Vec<InstanceId>,
     /// Left button held over the viewport (Tool activation).
     pub(super) pointer_down: bool,
-    /// GUI object under the cursor and the button being held.
-    pub(super) hovered: Option<InstanceId>,
-    pub(super) pressed: Option<InstanceId>,
+    /// Hover and press state of the game GUI.
+    pub(super) gui: purna_hud::Pointer,
     /// TextBox whose native field already has egui focus.
     pub(super) editing: Option<InstanceId>,
 }
@@ -64,8 +63,7 @@ impl Editor {
                     selection: self.selection,
                     extra: std::mem::take(&mut self.history.extra),
                     pointer_down: false,
-                    hovered: None,
-                    pressed: None,
+                    gui: Default::default(),
                     editing: None,
                 });
                 self.selection = None;

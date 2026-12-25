@@ -2532,8 +2532,10 @@ dependencies = [
 name = "purna"
 version = "0.1.0"
 dependencies = [
+ "egui-wgpu",
  "purna_core",
  "purna_gfx",
+ "purna_hud",
  "purna_renderer",
  "purna_runtime",
  "purna_script",
@@ -2592,6 +2594,17 @@ dependencies = [
  "pollster",
  "wgpu",
  "winit",
+]
+
+[[package]]
+name = "purna_hud"
+version = "0.1.0"
+dependencies = [
+ "egui",
+ "image",
+ "purna_core",
+ "purna_renderer",
+ "purna_runtime",
 ]
 
 [[package]]

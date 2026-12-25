@@ -397,3 +397,12 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Yalnızca statik inceleme yapıldı; derleme ve WGSL hataları çıkabilir.
 - Açık kalanlar: dışa aktarılan oyuncu GUI çizmiyor; C++ ve WGSL değişiklikleri hiç çalıştırılmadı;
   üstteki bölümlerde yazılı sınırlar.
+
+# feat/playable oturumu
+
+## 1. CI ve dışa aktarılan oyuncuda GUI
+
+- main kırmızıydı: fmt ve clippy. `cargo fmt` uygulandı; CI artık hata satırlarını job loguna basıyor.
+- Yeni `purna_hud` crate'i: GUI çizimi, isabet testi ve fare sinyalleri editör ile oyuncu arasında ortak.
+- Oyuncu artık ScreenGui/BillboardGui/SurfaceGui çiziyor; tıklama, TextBox, kaydırma, ClickDetector,
+  E/F/R/1-9/Backspace/MouseButton1 tuşları ve oyun klasörüne göreli `Image` yolları çalışıyor.
