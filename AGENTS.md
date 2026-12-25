@@ -9,6 +9,7 @@ Read this first and open other files only when the task needs them.
 | `purna_core` | DataModel tree, classes and properties (`classes.rs`, `schema.rs`), projects, templates, example games (`games/*.cpp`), editable C++ starter scripts (`starter.rs`) |
 | `purna_script` | Scripting: C++ to wasm (`cpp.rs`, `sdk.rs`, `include/Purna.hpp`), Rust host (`api.rs`, `lib.rs`, `services.rs`, `gameplay.rs`, `player.rs`) |
 | `purna_runtime` | Fixed-step Play loop; editor independent |
+| `purna_hud` | Game GUI painting and pointer input, shared by Studio and the exported player |
 | `purna_physics` | Rapier world, joints and movers (`bindings.rs`), queries |
 | `purna_renderer` | Scene renderer: culling (`cull.rs`, `cull.wgsl`, `spatial.rs`), `scene.wgsl`, skinning, post |
 | `purna_render` | Model import, animation |

@@ -428,3 +428,11 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 
 - Ses çıkışı: oyuncu `Sound` nesnelerini çalıyor (WAV/OGG, ses, hız, döngü, duraklatma). Stüdyo Play
   hâlâ sessiz; `SoundGroup` ses düzeyi ve 3B konumlama yok. Gerçek ses aygıtında dinlenmedi.
+
+## Devir notu (feat/playable)
+
+- PR #15 (`21301ac`) main'e merge edildi. `21301ac`: ubuntu, windows, macOS ve `bench` yeşil.
+- Optimizasyon sonrası: 1000 `ReadVoxel` (25k voxel) 1779 ms -> 2,6 ms.
+- Denenmedi: gerçek pencere/GPU'da oyuncu, ses aygıtında dinleme, Studio'da GUI'nin elle kontrolü.
+- Kalan: Studio Play'de ses, `SoundGroup`/3B ses, `Image` ScaleType ve `Font`, ScreenGui `ResetOnSpawn`.
+- Kullanılan token `pull request` açamıyor; CI `workflow_dispatch` ile tetiklendi.
