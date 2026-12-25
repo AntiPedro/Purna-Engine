@@ -136,7 +136,7 @@ fn main() -> Result<()> {
         let text = fs::read_to_string(args.get(1).ok_or("purna build project.purna [output]")?)?;
         // Compile now so the player never needs wasi-sdk.
         let model = DataModel::from_purna(&text)?;
-        let modules = purna_script::cpp_sources(&model)
+        let modules = purna_script::cpp_sources(&model)?
             .iter()
             .map(|(name, source)| {
                 purna_script::compile_cpp(name, source)

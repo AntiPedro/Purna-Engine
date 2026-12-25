@@ -2,8 +2,7 @@
 
 Game code can be written in real C++20. The engine stays Rust; a C++ script is compiled with
 [wasi-sdk](https://github.com/WebAssembly/wasi-sdk) (clang) to a `wasm32-wasi` module and executed by
-the [`wasmi`](https://crates.io/crates/wasmi) interpreter inside the same Play session as Luau.
-Luau scripts still run; removing Luau is tracked in [LUAU.md](LUAU.md). The six example games are C++.
+the [`wasmi`](https://crates.io/crates/wasmi) interpreter. Rust owns the scene and dispatches calls directly.
 
 ## Using it
 
@@ -14,10 +13,9 @@ Luau scripts still run; removing Luau is tracked in [LUAU.md](LUAU.md). The six 
    override with `PURNA_DATA_DIR`). About 540 MB to download on Windows, 125 MB on Linux/macOS.
    `purna sdk` does the same from a terminal. An SDK named by `WASI_SDK_PATH` or placed next to the
    executable is used instead; `PURNA_NO_SDK_DOWNLOAD=1` disables downloading.
-2. New `Script`/`LocalScript` objects are C++ by default (`ModuleScript` stays Luau: C++ has no
-   `require`). **Insert Object → Script (C++)** (or **Script → C++ Script** in the ribbon) adds a `Script` whose
-   `Source` is the C++ starter. Any script with an `#include`/`#pragma` line, or whose first line is
-   `// C++`, is treated as C++; everything else is Luau.
+2. Insert a Script or LocalScript and edit its C++20 source. A ModuleScript holds a C++ header.
+   Put `#include "ReplicatedStorage.MyModule"` on its own line to include one by project path.
+   Each header is expanded once per entry point. Missing paths and cycles produce errors.
 3. Press Play. The source is compiled once per content change (cache: `$TMP/purna-wasm-cache`,
    override with `PURNA_WASM_CACHE`). Compiler errors appear in Output with C++ line numbers.
 
@@ -33,14 +31,17 @@ void Update(float dt) { /* every frame */ }
 
 ## API (`crates/purna_script/include/Purna.hpp`)
 
-- `Instance`: handle to any object, service or Luau table. `part["Prop"] = value`,
+- `Instance`: handle to any object, service or read-only record. `part["Prop"] = value`,
   `Vector3 p = part["Position"]`, `Get<T>/Set`, `Call("Method", {args})`, `FindFirstChild`,
   `GetChildren`, `Clone`, `Destroy`, `Connect("Event", lambda)`; `Instance::New("Class", parent)`.
 - `Vector3`, `Color3`, `CFrame` value types; `Value` is the dynamic type behind them.
 - `purna::game()`, `purna::workspace()`, `purna::script()`, `purna::Print/Warn`; `std::cout`, `printf`
   go to Output.
-- Property reads/writes and method calls run through the same Luau object layer as Luau scripts, so
-  every class that works from Luau (physics, constraints, values, remotes, prompts, ...) works from C++.
+- Queries take `purna::RaycastParams` or `purna::OverlapParams`. Use `AddToFilter(instance)`
+  and set `FilterType = 1` for inclusion. A hit is a record accessed via `.As<Instance>()`.
+- Tween goals use `Value::Dictionary({{"ClockTime", 18}})` with `purna::TweenInfo{1.0}`.
+- The command bar accepts a statement such as `purna::Print("Hello")` or a full source file.
+  It runs once in the edit scene.
 
 ## Waiting and events
 
@@ -54,7 +55,22 @@ purna::Task door(Instance part) {
 
 Timers advance with frame time just before `Update`, inside that entry's instruction budget.
 `Instance::Once` connects for a single delivery. Remote events work through `Call("FireServer")` and
-`Connect("OnServerEvent", ...)`; see [LUAU.md](LUAU.md) for what is still missing.
+`Connect("OnServerEvent", ...)`. Use `co_await purna::WaitForChild(parent, "Door", 3.0)`
+to suspend until a child appears or the timeout expires. The immediate member lookup only
+returns a child that already exists.
+
+For a BindableFunction, connect a handler and await its result inside a `purna::Task`.
+
+```cpp
+auto f = Instance::New("BindableFunction", purna::workspace());
+f.OnInvoke("OnInvoke", [](const Args& a) { return Args{a[0].num * 2}; });
+auto values = co_await purna::Invoke(f, "Invoke", {21});
+```
+
+Use `OnServerInvoke` with `InvokeServer` or `OnClientInvoke` with `InvokeClient` for a
+RemoteFunction. The server handler receives the player before the supplied arguments.
+A handler may return `purna::InvokeError{"reason"}`. Await `purna::TryInvoke` to inspect
+`ok`, `values` and `error`. Callbacks run after the current entry returns.
 
 ## Behaviour and limits
 
@@ -63,14 +79,10 @@ Timers advance with frame time just before `Update`, inside that entry's instruc
   a trap or budget overrun reports an error and stops that script.
 - No C++ exceptions (`-fno-exceptions`), no threads, no file/network access (WASI is stubbed:
   stdout/stderr, clock, random only). Plain callbacks cannot yield; use a `purna::Task` coroutine.
-- Only `Instance`, `CFrame`, `Vector3`, `Color3`, `Enum`, `math` statics are reachable.
 - `purna build` compiles every C++ `Script`/`LocalScript` and stores the modules in the package, so
   players need no wasi-sdk. The `.purna` file itself holds only source.
 - In the editor, Play builds uncached scripts on a background thread and starts when they are ready.
   `purna run` and the command bar still compile synchronously.
-- `wasmi` measured on a 2-core Linux sandbox (release): a float loop runs about 6x slower than native,
-  and a property get + set pair costs about 6 us (it still goes through the Luau object layer). See
-  [PERFORMANCE.md](PERFORMANCE.md).
 - Download, checksum verification and extraction of wasi-sdk 27.0 were tested on Linux x86_64
   and Windows 11 x86_64 (Rust GNU, MinGW-w64 GCC 15.2). The Windows run covered the editor's
   Play controls in tests and the CLI. Interactive rendering, MSVC, macOS and other SDK versions

@@ -1,9 +1,7 @@
 //! Behaviour tests for the Roblox classes added with the C++ scripting milestone: Sound, SoundGroup,
 //! Animation, Animator (+ AnimationTrack), ParticleEmitter, Fire, Smoke, Sparkles, Beam, Trail,
-//! Decal, Texture, Configuration and HttpService. Every script runs in the real Luau VM.
+//! Decal, Texture, Configuration and HttpService. Every script runs in the C++ WebAssembly runtime.
 use super::*;
-
-const P: &str = "local function P(...) local t={} for _,v in ipairs({...}) do table.insert(t,tostring(v)) end print(table.concat(t,' ')) end\n";
 
 fn play(src: &str, seconds: f32) -> Vec<String> {
     let mut vm = Runtime::new().unwrap();
@@ -25,38 +23,42 @@ fn play(src: &str, seconds: f32) -> Vec<String> {
 
 #[test]
 fn sound_plays_pauses_resumes_loops_and_ends() {
-    let src = format!(
-        "{P}{}",
+    let src = cpp!(
         r#"
-local s=Instance.new('Sound',workspace)
-s.TimeLength=1
-s.SoundId='rbxassetid://12345'
-local ev={}
-for _,name in ipairs({'Played','Paused','Resumed','Stopped','Ended','DidLoop'}) do
- s[name]:Connect(function() table.insert(ev,name) end)
-end
-s:Play()
-P(s.IsPlaying,s.Playing,s.SoundId)
-task.wait(0.3)
-P(s.TimePosition>0.25 and s.TimePosition<0.45)
-s:Pause()
-P(s.IsPlaying,s.IsPaused,s.Playing)
-local frozen=s.TimePosition
-task.wait(0.3)
-P(s.TimePosition==frozen)
-s:Resume()
-task.wait(1.0)
-P(s.IsPlaying,s.TimePosition,table.concat(ev,','))
-s.Looped=true
-s:Play()
-task.wait(1.25)
-P(s.IsPlaying,s.TimePosition>0.1 and s.TimePosition<0.4,table.concat(ev,','))
-s:Stop()
-P(s.IsPlaying,s.TimePosition,ev[#ev])
+    auto s = make("Sound");
+    s["TimeLength"] = 1;
+    s["SoundId"] = "rbxassetid://12345";
+    static S events;
+    for (S k : {"Played", "Paused", "Resumed", "Stopped", "Ended", "DidLoop"})
+        s.Connect(k, [k] {
+            if (!events.empty())
+                events += ",";
+            events += k;
+        });
+    s.Call("Play");
+    P(flag(s, "IsPlaying"), flag(s, "Playing"), str(s, "SoundId"));
+    co_await task::wait(.3);
+    auto frozen = num(s, "TimePosition");
+    P(frozen > .25 && frozen < .45);
+    s.Call("Pause");
+    P(flag(s, "IsPlaying"), flag(s, "IsPaused"), flag(s, "Playing"));
+    co_await task::wait(.3);
+    P(num(s, "TimePosition") == frozen);
+    s.Call("Resume");
+    co_await task::wait(1);
+    P(flag(s, "IsPlaying"), num(s, "TimePosition"), events);
+    s["Looped"] = true;
+    s.Call("Play");
+    co_await task::wait(1.25);
+    P(flag(s, "IsPlaying"), num(s, "TimePosition") > .1 && num(s, "TimePosition") < .4, events);
+    s.Call("Stop");
+    check(!flag(s, "IsPlaying") && num(s, "TimePosition") == 0);
+    co_await task::wait();
+    P(flag(s, "IsPlaying"), num(s, "TimePosition"), events.substr(events.rfind(',') + 1));
 "#
     );
     assert_eq!(
-        play(&src, 4.5),
+        play(src, 4.5),
         [
             "true true rbxassetid://12345",
             "true",
@@ -71,73 +73,69 @@ P(s.IsPlaying,s.TimePosition,ev[#ev])
 
 #[test]
 fn playing_property_and_sound_service_drive_a_sound() {
-    let src = format!(
-        "{P}{}",
+    let src = cpp!(
         r#"
-local s=Instance.new('Sound',workspace)
-s.TimeLength=5
-local played=0
-s.Played:Connect(function() played+=1 end)
-s.Playing=true
-task.wait(0.4)
-P(s.IsPlaying,played)
-s.Playing=false
-task.wait(0.2)
-P(s.IsPaused)
-local seek=Instance.new('Sound',workspace)
-seek.TimeLength=10
-game:GetService('SoundService'):PlayLocalSound(seek)
-seek.TimePosition=4
-task.wait(0.3)
-P(seek.IsPlaying,seek.TimePosition>4.2)
+    auto s = make("Sound");
+    s["TimeLength"] = 5;
+    static int played = 0;
+    s.Connect("Played", [] { ++played; });
+    s["Playing"] = true;
+    co_await task::wait(.4);
+    P(flag(s, "IsPlaying"), played);
+    s["Playing"] = false;
+    co_await task::wait(.2);
+    P(flag(s, "IsPaused"));
+    auto seek = make("Sound");
+    seek["TimeLength"] = 10;
+    service("SoundService").Call("PlayLocalSound", {seek});
+    seek["TimePosition"] = 4;
+    co_await task::wait(.3);
+    P(flag(seek, "IsPlaying"), num(seek, "TimePosition") > 4.2);
 "#
     );
-    assert_eq!(play(&src, 1.5), ["true 1", "true", "true true"]);
+    assert_eq!(play(src, 1.5), ["true 1", "true", "true true"]);
 }
 
 #[test]
 fn animator_loads_tracks_that_play_loop_and_end() {
-    let src = format!(
-        "{P}{}",
+    let src = cpp!(
         r#"
-local m=Instance.new('Model',workspace)
-local h=Instance.new('Humanoid',m)
-local a=Instance.new('Animation',m)
-a.Length=0.5
-local tr=h:LoadAnimation(a)
-local an=h:FindFirstChild('Animator')
-P(an~=nil,an.ClassName,tr.Length,tr.IsPlaying)
-local ev={}
-an.AnimationPlayed:Connect(function() table.insert(ev,'played') end)
-tr.Stopped:Connect(function() table.insert(ev,'stopped') end)
-tr.Ended:Connect(function() table.insert(ev,'ended') end)
-tr:Play(0)
-P(tr.IsPlaying,#an:GetPlayingAnimationTracks(),tr.WeightCurrent)
-task.wait(0.3)
-P(tr.IsPlaying,tr.TimePosition>0.2)
-task.wait(0.4)
-P(tr.IsPlaying,table.concat(ev,','))
-a.Looped=true
-local loops=0
-local t2=an:LoadAnimation(a)
-t2.DidLoop:Connect(function() loops+=1 end)
-t2:Play(0)
-task.wait(1.3)
-P(loops>=2,t2.IsPlaying)
-t2:AdjustSpeed(2)
-t2:Stop(0)
-P(t2.IsPlaying,t2.Speed,Enum.AnimationPriority.Action)
-local fade=an:LoadAnimation(a)
-fade:Play(0.2)
-task.wait(0.1)
-P(fade.WeightCurrent>0 and fade.WeightCurrent<1)
-task.wait(0.3)
-P(fade.WeightCurrent)
-print((pcall(function() an:LoadAnimation(m) end)))
+    auto m = make("Model"), h = make("Humanoid", m), a = make("Animation", m);
+    a["Length"] = .5;
+    auto tr = h.Call("LoadAnimation", {a}).As<I>(), an = h.FindFirstChildOfClass("Animator");
+    P(bool(an), str(an, "ClassName"), num(tr, "Length"), flag(tr, "IsPlaying"));
+    static S ev;
+    an.Connect("AnimationPlayed", [] { ev += "played"; });
+    tr.Connect("Stopped", [] { ev += ",stopped"; });
+    tr.Connect("Ended", [] { ev += ",ended"; });
+    tr.Call("Play", {0});
+    P(flag(tr, "IsPlaying"), an.Call("GetPlayingAnimationTracks").items.size(),
+      num(tr, "WeightCurrent"));
+    co_await task::wait(.3);
+    P(flag(tr, "IsPlaying"), num(tr, "TimePosition") > .2);
+    co_await task::wait(.4);
+    P(flag(tr, "IsPlaying"), ev);
+    a["Looped"] = true;
+    static int loops = 0;
+    auto t = an.Call("LoadAnimation", {a}).As<I>();
+    t.Connect("DidLoop", [] { ++loops; });
+    t.Call("Play", {0});
+    co_await task::wait(1.3);
+    P(loops >= 2, flag(t, "IsPlaying"));
+    t.Call("AdjustSpeed", {2});
+    t.Call("Stop", {0});
+    P(flag(t, "IsPlaying"), num(t, "Speed"), int(AnimationPriority::Action));
+    auto fade = an.Call("LoadAnimation", {a}).As<I>();
+    fade.Call("Play", {.2});
+    co_await task::wait(.1);
+    P(num(fade, "WeightCurrent") > 0 && num(fade, "WeightCurrent") < 1);
+    co_await task::wait(.3);
+    P(num(fade, "WeightCurrent"));
+    P(test(an, "LoadAnimation", {m}));
 "#
     );
     assert_eq!(
-        play(&src, 3.5),
+        play(src, 3.5),
         [
             "true Animator 0.5 false",
             "true 1 1",
@@ -154,66 +152,72 @@ print((pcall(function() an:LoadAnimation(m) end)))
 
 #[test]
 fn particle_emitter_counts_emitted_and_rated_particles() {
-    let src = format!(
-        "{P}{}",
+    let src = cpp!(
         r#"
-local part=Instance.new('Part',workspace)
-local e=Instance.new('ParticleEmitter',part)
-e.Enabled=false
-e.Lifetime=0.4
-e:Emit(5)
-P(e:GetParticleCount())
-task.wait(0.2)
-P(e:GetParticleCount())
-task.wait(0.4)
-P(e:GetParticleCount())
-e.Enabled=true
-e.Rate=20
-e.Lifetime=5
-task.wait(1)
-P(e:GetParticleCount()>=15)
-e:Clear()
-P(e:GetParticleCount())
+    auto e = make("ParticleEmitter", make("Part"));
+    e["Enabled"] = false;
+    e["Lifetime"] = .4;
+    e.Call("Emit", {5});
+    auto count = [e] { return e.Call("GetParticleCount").num; };
+    P(count());
+    co_await task::wait(.2);
+    P(count());
+    co_await task::wait(.4);
+    P(count());
+    e["Enabled"] = true;
+    e["Rate"] = 20;
+    e["Lifetime"] = 5;
+    co_await task::wait(1);
+    P(count() >= 15);
+    e.Call("Clear");
+    P(count());
 "#
     );
-    assert_eq!(play(&src, 2.5), ["5", "5", "0", "true", "0"]);
+    assert_eq!(play(src, 2.5), ["5", "5", "0", "true", "0"]);
 }
 
 #[test]
 fn effect_and_decal_classes_hold_roblox_properties_and_references() {
-    let src = format!(
-        "{P}{}",
+    let src = cpp!(
         r#"
-local part=Instance.new('Part',workspace)
-local att=Instance.new('Attachment',part)
-local att2=Instance.new('Attachment',part) att2.Name='Second'
-local f=Instance.new('Fire',part) f.Heat=12
-local sm=Instance.new('Smoke',att) sm.Opacity=0.25
-local sp=Instance.new('Sparkles',part)
-P(f.Heat,sm.Opacity,sp.Enabled,f.Size)
-local d=Instance.new('Decal',part) d.Texture='rbxassetid://9' d.Face=Enum.NormalId.Top
-P(d.Texture,d.Face,d.ZIndex)
-local t=Instance.new('Texture',part) t.StudsPerTileU=4
-P(t.StudsPerTileU,t.StudsPerTileV)
-local b=Instance.new('Beam',part) b.Attachment0=att b.Attachment1=att2
-P(b.Attachment0==att,b.Attachment1==att2,b.Width0,b.Segments)
-print((pcall(function() b.Attachment0=part end)))
-print((pcall(function() f.Source='x' end)))
-local tr=Instance.new('Trail',part) tr.Attachment0=att
-P(tr.Attachment0==att,tr.Attachment1==nil,tr.Lifetime)
-local g=Instance.new('SoundGroup',game:GetService('SoundService')) g.Volume=0.3
-local s=Instance.new('Sound',g) s.SoundGroup=g
-P(s.SoundGroup==g,g.Volume,s.Volume)
-local cfg=Instance.new('Configuration',workspace)
-Instance.new('IntValue',cfg).Name='Lives'
-cfg.Lives.Value=3
-P(cfg.ClassName,cfg:FindFirstChild('Lives').Value)
-print((pcall(Instance.new,'Fire',workspace)))
-print((pcall(Instance.new,'Sound',nil)))
+    auto p = make("Part"), a = make("Attachment", p), a2 = make("Attachment", p);
+    a2["Name"] = "Second";
+    auto f = make("Fire", p), sm = make("Smoke", a), sp = make("Sparkles", p);
+    f["Heat"] = 12;
+    sm["Opacity"] = .25;
+    P(num(f, "Heat"), num(sm, "Opacity"), flag(sp, "Enabled"), num(f, "Size"));
+    auto d = make("Decal", p);
+    d["Texture"] = "rbxassetid://9";
+    d["Face"] = int(NormalId::Top);
+    P(str(d, "Texture"), num(d, "Face"), num(d, "ZIndex"));
+    auto t = make("Texture", p);
+    t["StudsPerTileU"] = 4;
+    P(num(t, "StudsPerTileU"), num(t, "StudsPerTileV"));
+    auto b = make("Beam", p);
+    b["Attachment0"] = a;
+    b["Attachment1"] = a2;
+    P(ref(b, "Attachment0") == a, ref(b, "Attachment1") == a2, num(b, "Width0"),
+      num(b, "Segments"));
+    P(test(b, "set", {"Attachment0", p}));
+    P(test(f, "set", {"Source", "x"}));
+    auto tr = make("Trail", p);
+    tr["Attachment0"] = a;
+    P(ref(tr, "Attachment0") == a, !ref(tr, "Attachment1"), num(tr, "Lifetime"));
+    auto g = make("SoundGroup", service("SoundService"));
+    g["Volume"] = .3;
+    auto s = make("Sound", g);
+    s["SoundGroup"] = g;
+    P(ref(s, "SoundGroup") == g, num(g, "Volume"), num(s, "Volume"));
+    auto cfg = make("Configuration");
+    make("IntValue", cfg)["Name"] = "Lives";
+    ref(cfg, "Lives")["Value"] = 3;
+    P(str(cfg, "ClassName"), num(child(cfg, "Lives"), "Value"));
+    P(test(ws(), "new", {"Fire", ws()}));
+    P(test(ws(), "new", {"Sound", nullptr}));
 "#
     );
     assert_eq!(
-        play(&src, 0.1),
+        play(src, 0.1),
         [
             "12 0.25 true 5",
             "rbxassetid://9 1 1",
@@ -232,25 +236,30 @@ print((pcall(Instance.new,'Sound',nil)))
 
 #[test]
 fn http_service_json_guid_and_url_encoding() {
-    let src = format!(
-        "{P}{}",
+    let src = cpp!(
         r#"
-local http=game:GetService('HttpService')
-local json=http:JSONEncode({name='Purna',tags={'a','b'},n=2.5,ok=true})
-print(json)
-local back=http:JSONDecode(json)
-P(back.name,back.tags[2],back.n,back.ok)
-P(#http:GenerateGUID(false),string.sub(http:GenerateGUID(),1,1))
-print(http:UrlEncode('a b&c/é'))
-print((pcall(function() return http:GetAsync('http://x') end)))
-print((pcall(function() return http:JSONDecode('{bad') end)))
-P(http:JSONEncode({}),http:JSONEncode({1,2,{x=1}}))
-P(http:JSONDecode('"\\u0041\\n"')=='A\n',http:JSONDecode(' [1, 2.5e1, null, true] ')[2])
-P(http.HttpEnabled)
+    auto http = service("HttpService");
+    auto json =
+        http.Call("JSONEncode",
+                  {Value::Dictionary(
+                      {{"name", "Purna"}, {"tags", Args{"a", "b"}}, {"n", 2.5}, {"ok", true}})})
+            .str;
+    P(json);
+    auto back = http.Call("JSONDecode", {json}).As<I>();
+    P(str(back, "name"), back.Get<Value>("tags").items.at(1).str, num(back, "n"), flag(back, "ok"));
+    P(http.Call("GenerateGUID", {false}).str.size(), http.Call("GenerateGUID").str[0]);
+    P(http.Call("UrlEncode", {"a b&c/é"}).str);
+    P(test(http, "GetAsync", {"http://x"}));
+    P(test(http, "JSONDecode", {"{bad"}));
+    P(http.Call("JSONEncode", {Value(Args{})}).str,
+      http.Call("JSONEncode", {Value(Args{1, 2, Value::Dictionary({{"x", 1}})})}).str);
+    P(http.Call("JSONDecode", {"\"\\u0041\\n\""}).str == "A\n",
+      http.Call("JSONDecode", {" [1, 2.5e1, null, true] "}).items.at(1).num);
+    P(flag(http, "HttpEnabled"));
 "#
     );
     assert_eq!(
-        play(&src, 0.1),
+        play(src, 0.1),
         [
             r#"{"n":2.5,"name":"Purna","ok":true,"tags":["a","b"]}"#,
             "Purna b 2.5 true",

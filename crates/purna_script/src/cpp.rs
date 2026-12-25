@@ -1,12 +1,10 @@
 //! Real C++ game scripts: source is compiled by wasi-sdk (clang) to WebAssembly and executed by
-//! the `wasmi` interpreter. The module sees the scene only through the small `purna` host ABI
-//! declared in `include/Purna.hpp`; every property read/write/method call goes through the same
-//! Luau object layer as Luau scripts, so both languages share one set of behaviours.
+//! the wasmi interpreter. The host dispatches directly to the Rust session API.
 use super::*;
-use crate::cframe::Frame;
 use glam::{Mat3, Quat, Vec3};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
 use std::sync::{LazyLock, Mutex};
 use wasmi::{
     AsContext, AsContextMut, Caller, Config, Engine, ExternType, Linker, Memory, Module, Store,
@@ -145,8 +143,76 @@ pub fn is_ready(source: &str) -> bool {
     let key = module_key(source);
     memo().contains_key(&key) || cached_path(key).is_file()
 }
+/// A ModuleScript is an editable, once-included C++ header. Resolve only
+/// project paths so packaged and live builds use exactly the same source.
+pub fn expand(d: &DataModel, source: &str) -> Result<String, String> {
+    fn visit(
+        d: &DataModel,
+        s: &str,
+        stack: &mut Vec<Id>,
+        done: &mut HashSet<Id>,
+        out: &mut String,
+    ) -> Result<(), String> {
+        for (line_index, line) in s.lines().enumerate() {
+            if line.trim() == r#"#include "Purna.hpp""# {
+                out.push_str("#include <Purna.hpp>\n");
+                continue;
+            }
+            if let Some(path) = line
+                .trim()
+                .strip_prefix("#include \"")
+                .and_then(|s| s.strip_suffix('"'))
+            {
+                let i = d
+                    .resolve_path(path)
+                    .filter(|&i| d.class(i) == Some(C::ModuleScript))
+                    .ok_or_else(|| format!("missing ModuleScript {path}"))?;
+                if stack.contains(&i) || stack.len() >= 64 {
+                    return Err(format!("circular require or excessive depth: {path}"));
+                }
+                if done.insert(i) {
+                    stack.push(i);
+                    if let Some(Value::Text(src)) = d.property(i, "Source") {
+                        let label: String = path
+                            .chars()
+                            .map(|ch| {
+                                if ch.is_alphanumeric() || ch == '.' {
+                                    ch
+                                } else {
+                                    '_'
+                                }
+                            })
+                            .collect();
+                        out.push_str(&format!("#line 1 \"{label}.cpp\"\n"));
+                        visit(d, src, stack, done, out)?;
+                    }
+                    stack.pop();
+                }
+                let label = stack.last().and_then(|&id| d.name(id)).unwrap_or("Script");
+                let label: String = label
+                    .chars()
+                    .map(|ch| if ch.is_alphanumeric() { ch } else { '_' })
+                    .collect();
+                out.push_str(&format!("#line {} \"{label}.cpp\"\n", line_index + 2));
+            } else {
+                out.push_str(line);
+                out.push('\n')
+            }
+            if out.len() > 8 << 20 {
+                return Err("expanded source too large".into());
+            }
+        }
+        Ok(())
+    }
+    if !source.contains("#include \"") {
+        return Ok(source.into());
+    }
+    let mut out = String::new();
+    visit(d, source, &mut vec![], &mut HashSet::new(), &mut out)?;
+    Ok(out)
+}
 /// C++ `Script`/`LocalScript` sources anywhere in the model, as (name, source).
-pub fn cpp_sources(d: &DataModel) -> Vec<(String, String)> {
+pub fn cpp_sources(d: &DataModel) -> Result<Vec<(String, String)>, String> {
     let mut found = vec![];
     let mut stack = vec![d.root()];
     while let Some(id) = stack.pop() {
@@ -155,12 +221,16 @@ pub fn cpp_sources(d: &DataModel) -> Vec<(String, String)> {
             continue;
         }
         if let Some(purna_core::Value::Text(source)) = d.property(id, "Source") {
-            if is_cpp(source) {
-                found.push((d.name(id).unwrap_or("Script").to_owned(), source.clone()));
+            if !source.trim().is_empty() {
+                found.push((
+                    d.name(id).unwrap_or("Script").to_owned(),
+                    expand(d, source)
+                        .map_err(|e| format!("{}: {e}", d.name(id).unwrap_or("Script")))?,
+                ));
             }
         }
     }
-    found
+    Ok(found)
 }
 
 /// Compile one C++ script to a WebAssembly module (cached by content hash).
@@ -252,35 +322,23 @@ pub fn compile(name: &str, source: &str) -> std::result::Result<Vec<u8>, String>
     Ok(bytes)
 }
 
-const HELPERS: &str = r#"
-return {
-  get=function(o,k) return o[k] end,
-  set=function(o,k,v) o[k]=v end,
-  call=function(o,n,...) return o[n](o,...) end,
-  connect=function(o,e,f) return o[e]:Connect(f) end,
-  disconnect=function(c) c:Disconnect() end,
-}"#;
-
 #[derive(Clone, Copy)]
 struct Env {
     memory: Memory,
     malloc: TypedFunc<u32, u32>,
 }
-type Queue = Arc<Mutex<Vec<(u32, Vec<L>)>>>;
+pub(super) type Queue = Arc<Deliveries>;
 struct Host {
-    lua: Lua,
-    helpers: mlua::Table,
+    api: Shared,
     limits: StoreLimits,
     env: Option<Env>,
-    refs: Vec<L>,
-    objects: HashMap<InstanceId, u32>,
-    tables: HashMap<usize, u32>,
-    conns: HashMap<i32, L>,
-    next_conn: i32,
+    refs: Vec<ScriptValue>,
+    objects: HashMap<Key, u32>,
+    conns: HashMap<i32, ()>,
     queue: Queue,
-    game: Object,
-    workspace: Object,
-    script: Option<Object>,
+    game: Id,
+    workspace: Id,
+    script: Option<Id>,
     out: Vec<u8>,
     err: Vec<u8>,
     clock: Instant,
@@ -288,7 +346,8 @@ struct Host {
 }
 impl Host {
     fn emit(&self, message: Message) {
-        let mut log = self.lua.app_data_mut::<Vec<Message>>().unwrap();
+        let mut api = self.api.lock().unwrap();
+        let log = &mut api.log;
         if log.len() < 256 {
             log.push(message);
         }
@@ -308,50 +367,38 @@ impl Host {
             }
         }
     }
-    fn target(&self, h: u32) -> WResult<L> {
+    fn target(&self, h: u32) -> WResult<ScriptValue> {
         match self.refs.get(h as usize) {
             Some(v) if h != 0 => Ok(v.clone()),
             _ => Err(wasmi::Error::new("attempt to use a nil Instance")),
         }
     }
-    fn make_ref(&mut self, value: L) -> WResult<u32> {
-        let key = match &value {
-            L::UserData(u) => u.borrow::<Object>().ok().map(|o| Ok(o.0)),
-            L::Table(t) => Some(Err(t.to_pointer() as usize)),
-            _ => None,
-        };
-        match key {
-            Some(Ok(id)) => {
-                if let Some(&h) = self.objects.get(&id) {
-                    return Ok(h);
-                }
+    fn make_ref(&mut self, value: ScriptValue) -> WResult<u32> {
+        if let ScriptValue::Ref(k) = &value {
+            if let Some(h) = self.objects.get(k) {
+                return Ok(*h);
             }
-            Some(Err(p)) => {
-                if let Some(&h) = self.tables.get(&p) {
-                    return Ok(h);
-                }
-            }
-            None => {}
         }
         if self.refs.len() >= MAX_REFS {
             return Err(wasmi::Error::new("too many live references"));
         }
         let h = self.refs.len() as u32;
-        self.refs.push(value);
-        match key {
-            Some(Ok(id)) => {
-                self.objects.insert(id, h);
-            }
-            Some(Err(p)) => {
-                self.tables.insert(p, h);
-            }
-            None => {}
+        if let ScriptValue::Ref(k) = &value {
+            self.objects.insert(k.clone(), h);
         }
+        self.refs.push(value);
         Ok(h)
     }
 }
-fn lua_err(e: mlua::Error) -> wasmi::Error {
-    wasmi::Error::new(error_text::roblox_message(&e))
+impl Drop for Host {
+    fn drop(&mut self) {
+        if let Ok(mut api) = self.api.lock() {
+            api.listeners.retain(|id, _| !self.conns.contains_key(id));
+        }
+    }
+}
+fn host_err(e: Box<dyn std::error::Error>) -> wasmi::Error {
+    wasmi::Error::new(e.to_string())
 }
 fn env_of<C: AsContext<Data = Host>>(c: &C) -> WResult<Env> {
     c.as_context()
@@ -398,26 +445,26 @@ fn put_f32s(b: &mut [u8; SLOT as usize], values: &[f32]) {
         b[8 + i * 4..12 + i * 4].copy_from_slice(&v.to_le_bytes());
     }
 }
-/// Writes one Luau value into the 56-byte slot at `addr`.
-fn put<C: AsContextMut<Data = Host>>(c: &mut C, addr: u32, v: &L, depth: u32) -> WResult<()> {
+/// Writes one API value into the 56-byte slot at `addr`.
+fn put<C: AsContextMut<Data = Host>>(
+    c: &mut C,
+    addr: u32,
+    v: &ScriptValue,
+    depth: u32,
+) -> WResult<()> {
     let mut b = [0u8; SLOT as usize];
     let tag = |b: &mut [u8; SLOT as usize], t: u32, n: u32| {
         b[0..4].copy_from_slice(&t.to_le_bytes());
         b[4..8].copy_from_slice(&n.to_le_bytes());
     };
     match v {
-        L::Nil => {}
-        L::Boolean(x) => tag(&mut b, 1, *x as u32),
-        L::Integer(_) | L::Number(_) => {
-            let n = match v {
-                L::Integer(i) => *i as f64,
-                L::Number(n) => *n,
-                _ => 0.,
-            };
+        ScriptValue::Nil => {}
+        ScriptValue::Boolean(x) => tag(&mut b, 1, *x as u32),
+        ScriptValue::Number(n) => {
             tag(&mut b, 2, 0);
             b[8..16].copy_from_slice(&n.to_le_bytes());
         }
-        L::String(s) => {
+        ScriptValue::String(s) => {
             let bytes = s.as_bytes();
             let bytes = &bytes[..bytes.len().min(MAX_STRING as usize)];
             let p = alloc(c, bytes.len() as u32)?;
@@ -425,24 +472,18 @@ fn put<C: AsContextMut<Data = Host>>(c: &mut C, addr: u32, v: &L, depth: u32) ->
             tag(&mut b, 3, bytes.len() as u32);
             b[8..12].copy_from_slice(&p.to_le_bytes());
         }
-        L::Vector(x) => {
+        ScriptValue::Vector(x) => {
             tag(&mut b, 5, 0);
-            put_f32s(&mut b, &[x.x(), x.y(), x.z()]);
+            put_f32s(&mut b, x);
         }
-        L::UserData(u) if u.is::<Frame>() => {
-            let f = *u.borrow::<Frame>().map_err(lua_err)?;
+        ScriptValue::Frame(f) => {
             tag(&mut b, 6, 0);
             let m = Mat3::from_quat(f.1).to_cols_array();
             for (i, v) in f.0.to_array().iter().chain(m.iter()).enumerate() {
                 b[8 + i * 4..12 + i * 4].copy_from_slice(&v.to_le_bytes());
             }
         }
-        L::Table(t) if depth == 0 && t.raw_len() > 0 => {
-            let items: Vec<L> = t
-                .sequence_values::<L>()
-                .take(4096)
-                .collect::<mlua::Result<_>>()
-                .map_err(lua_err)?;
+        ScriptValue::List(items) if depth < 8 && items.len() <= 4096 => {
             let base = alloc(c, items.len() as u32 * SLOT)?;
             for (i, item) in items.iter().enumerate() {
                 put(c, base + i as u32 * SLOT, item, depth + 1)?;
@@ -457,21 +498,32 @@ fn put<C: AsContextMut<Data = Host>>(c: &mut C, addr: u32, v: &L, depth: u32) ->
     }
     write_bytes(c, addr, &b)
 }
-/// Reads the slot at `addr` as a Luau value.
-fn take<C: AsContextMut<Data = Host>>(c: &mut C, addr: u32) -> WResult<L> {
+fn take<C: AsContextMut<Data = Host>>(c: &mut C, addr: u32) -> WResult<ScriptValue> {
+    decode(c, addr, &mut 4096, 0)
+}
+fn decode<C: AsContextMut<Data = Host>>(
+    c: &mut C,
+    addr: u32,
+    left: &mut usize,
+    depth: u8,
+) -> WResult<ScriptValue> {
+    if *left == 0 || depth > 8 {
+        return Err(wasmi::Error::new("argument nesting or size limit"));
+    }
+    *left -= 1;
     let b = read_bytes(c, addr, SLOT)?;
     let u32at = |o: usize| u32::from_le_bytes(b[o..o + 4].try_into().unwrap());
-    let lua = c.as_context().data().lua.clone();
+
     Ok(match u32at(0) {
-        0 => L::Nil,
-        1 => L::Boolean(u32at(4) != 0),
-        2 => L::Number(f64::from_le_bytes(b[8..16].try_into().unwrap())),
+        0 => ScriptValue::Nil,
+        1 => ScriptValue::Boolean(u32at(4) != 0),
+        2 => ScriptValue::Number(f64::from_le_bytes(b[8..16].try_into().unwrap())),
         3 => {
             let s = read_bytes(c, u32at(8), u32at(4).min(MAX_STRING))?;
-            L::String(lua.create_string(&s).map_err(lua_err)?)
+            ScriptValue::String(String::from_utf8_lossy(&s).into_owned())
         }
         4 => c.as_context().data().target(u32at(4))?,
-        5 => L::Vector(Vector::new(f32s(&b, 0), f32s(&b, 1), f32s(&b, 2))),
+        5 => ScriptValue::Vector([f32s(&b, 0), f32s(&b, 1), f32s(&b, 2)]),
         6 => {
             let m: [f32; 9] = std::array::from_fn(|i| f32s(&b, 3 + i));
             let q = Quat::from_mat3(&Mat3::from_cols_array(&m));
@@ -479,25 +531,53 @@ fn take<C: AsContextMut<Data = Host>>(c: &mut C, addr: u32) -> WResult<L> {
             if !q.is_finite() || !p.is_finite() {
                 return Err(wasmi::Error::new("invalid CFrame"));
             }
-            L::UserData(
-                lua.create_userdata(Frame(p, q.normalize()))
-                    .map_err(lua_err)?,
-            )
+            ScriptValue::Frame(Frame(p, q.normalize()))
+        }
+        kind @ (7 | 8) => {
+            let mut values = Vec::new();
+            let mut base = u32at(8);
+            for _ in 0..u32at(4) {
+                values.push(decode(c, base, left, depth + 1)?);
+                base = base
+                    .checked_add(SLOT)
+                    .ok_or_else(|| wasmi::Error::new("address overflow"))?;
+            }
+            if kind == 7 {
+                ScriptValue::List(values)
+            } else {
+                let mut m = HashMap::new();
+                let mut it = values.into_iter();
+                while let Some(key) = it.next() {
+                    m.insert(
+                        key.text().map_err(host_err)?.to_string(),
+                        it.next()
+                            .ok_or_else(|| wasmi::Error::new("missing field"))?,
+                    );
+                }
+                ScriptValue::Map(m)
+            }
         }
         t => return Err(wasmi::Error::new(format!("cannot pass value kind {t}"))),
     })
 }
-fn take_args<C: AsContextMut<Data = Host>>(c: &mut C, addr: u32, n: u32) -> WResult<Vec<L>> {
+fn take_args<C: AsContextMut<Data = Host>>(
+    c: &mut C,
+    addr: u32,
+    n: u32,
+) -> WResult<Vec<ScriptValue>> {
     if n > MAX_ARGS {
         return Err(wasmi::Error::new("too many arguments"));
     }
-    (0..n).map(|i| take(c, addr + i * SLOT)).collect()
+    (0..n)
+        .map(|i| {
+            take(
+                c,
+                addr.checked_add(i * SLOT)
+                    .ok_or_else(|| wasmi::Error::new("address overflow"))?,
+            )
+        })
+        .collect()
 }
-fn fn_of(host: &Host, name: &str) -> WResult<mlua::Function> {
-    host.helpers.get(name).map_err(lua_err)
-}
-const ALLOWED_STATIC: &[&str] = &["Instance", "CFrame", "Vector3", "Color3", "Enum", "math"];
-
 fn link(linker: &mut Linker<Host>) -> WResult<()> {
     linker.func_wrap(
         "purna",
@@ -517,8 +597,13 @@ fn link(linker: &mut Linker<Host>) -> WResult<()> {
         "get",
         |mut c: Caller<'_, Host>, h: u32, kp: u32, kl: u32, out: u32| -> WResult<()> {
             let key = read_str(&c, kp, kl)?;
-            let (f, target) = (fn_of(c.data(), "get")?, c.data().target(h)?);
-            let v: L = f.call((target, key)).map_err(lua_err)?;
+            let v = c
+                .data()
+                .api
+                .lock()
+                .unwrap()
+                .get(&c.data().target(h)?, &key)
+                .map_err(host_err)?;
             put(&mut c, out, &v, 0)
         },
     )?;
@@ -528,8 +613,12 @@ fn link(linker: &mut Linker<Host>) -> WResult<()> {
         |mut c: Caller<'_, Host>, h: u32, kp: u32, kl: u32, v: u32| -> WResult<()> {
             let key = read_str(&c, kp, kl)?;
             let value = take(&mut c, v)?;
-            let (f, target) = (fn_of(c.data(), "set")?, c.data().target(h)?);
-            f.call::<()>((target, key, value)).map_err(lua_err)
+            c.data()
+                .api
+                .lock()
+                .unwrap()
+                .set(&c.data().target(h)?, &key, value)
+                .map_err(host_err)
         },
     )?;
     linker.func_wrap(
@@ -545,14 +634,13 @@ fn link(linker: &mut Linker<Host>) -> WResult<()> {
          -> WResult<()> {
             let name = read_str(&c, np, nl)?;
             let values = take_args(&mut c, args, n)?;
-            let (f, target) = (fn_of(c.data(), "call")?, c.data().target(h)?);
-            let mut all = mlua::MultiValue::new();
-            all.push_back(target);
-            all.push_back(L::String(
-                c.data().lua.create_string(&name).map_err(lua_err)?,
-            ));
-            all.extend(values);
-            let v: L = f.call(all).map_err(lua_err)?;
+            let v = c
+                .data()
+                .api
+                .lock()
+                .unwrap()
+                .call(&c.data().target(h)?, &name, &values)
+                .map_err(host_err)?;
             put(&mut c, out, &v, 0)
         },
     )?;
@@ -569,18 +657,14 @@ fn link(linker: &mut Linker<Host>) -> WResult<()> {
          out: u32|
          -> WResult<()> {
             let (space, name) = (read_str(&c, sp, sl)?, read_str(&c, fp, fl)?);
-            if !ALLOWED_STATIC.contains(&space.as_str()) {
-                return Err(wasmi::Error::new(format!(
-                    "{space} is not available to C++"
-                )));
-            }
             let values = take_args(&mut c, args, n)?;
-            let lua = c.data().lua.clone();
-            let table: mlua::Table = lua.globals().get(space.as_str()).map_err(lua_err)?;
-            let f: mlua::Function = table.get(name.as_str()).map_err(lua_err)?;
-            let v: L = f
-                .call(mlua::MultiValue::from_iter(values))
-                .map_err(lua_err)?;
+            let v = c
+                .data()
+                .api
+                .lock()
+                .unwrap()
+                .construct(&space, &name, &values)
+                .map_err(host_err)?;
             put(&mut c, out, &v, 0)
         },
     )?;
@@ -591,17 +675,9 @@ fn link(linker: &mut Linker<Host>) -> WResult<()> {
             let name = read_str(&c, np, nl)?;
             let host = c.data();
             let v = match name.as_str() {
-                "game" => L::UserData(host.lua.create_userdata(host.game).map_err(lua_err)?),
-                "workspace" => {
-                    L::UserData(host.lua.create_userdata(host.workspace).map_err(lua_err)?)
-                }
-                "script" => match host.script {
-                    Some(s) => L::UserData(host.lua.create_userdata(s).map_err(lua_err)?),
-                    None => L::Nil,
-                },
-                other if ALLOWED_STATIC.contains(&other) => {
-                    host.lua.globals().get(other).map_err(lua_err)?
-                }
+                "game" => ScriptValue::obj(host.game),
+                "workspace" => ScriptValue::obj(host.workspace),
+                "script" => obj(host.script),
                 other => return Err(wasmi::Error::new(format!("unknown global {other}"))),
             };
             put(&mut c, out, &v, 0)
@@ -616,26 +692,14 @@ fn link(linker: &mut Linker<Host>) -> WResult<()> {
             if host.conns.len() >= 4096 {
                 return Err(wasmi::Error::new("connection limit"));
             }
-            let (target, queue) = (host.target(h)?, host.queue.clone());
-            let callback = host
-                .lua
-                .create_function(move |_, args: MultiValue| {
-                    let mut q = queue.lock().unwrap();
-                    if q.len() < 4096 {
-                        q.push((cb, args.into_iter().take(8).collect()));
-                    }
-                    Ok(())
-                })
-                .map_err(lua_err)?;
-            let connection: L = fn_of(host, "connect")?
-                .call((target, event, callback))
-                .map_err(lua_err)?;
-            let host = c.data_mut();
-            let id = host.next_conn;
-            host.next_conn = id
-                .checked_add(1)
-                .ok_or_else(|| wasmi::Error::new("connection ids exhausted"))?;
-            host.conns.insert(id, connection);
+            let key = host.target(h)?.key().map_err(host_err)?;
+            let id = host
+                .api
+                .lock()
+                .unwrap()
+                .connect(key, event, cb, &host.queue)
+                .map_err(host_err)?;
+            c.data_mut().conns.insert(id, ());
             Ok(id)
         },
     )?;
@@ -644,10 +708,8 @@ fn link(linker: &mut Linker<Host>) -> WResult<()> {
         "disconnect",
         |mut c: Caller<'_, Host>, id: i32| -> WResult<()> {
             let host = c.data_mut();
-            if let Some(connection) = host.conns.remove(&id) {
-                fn_of(host, "disconnect")?
-                    .call::<()>(connection)
-                    .map_err(lua_err)?;
+            if host.conns.remove(&id).is_some() {
+                host.api.lock().unwrap().listeners.remove(&id);
             }
             Ok(())
         },
@@ -663,7 +725,12 @@ fn wasi(linker: &mut Linker<Host>) -> WResult<()> {
             let mut total = 0u32;
             let mut data = vec![];
             for i in 0..n.min(64) {
-                let iov = read_bytes(&c, iovs + i * 8, 8)?;
+                let iov = read_bytes(
+                    &c,
+                    iovs.checked_add(i * 8)
+                        .ok_or_else(|| wasmi::Error::new("address overflow"))?,
+                    8,
+                )?;
                 let (p, l) = (
                     u32::from_le_bytes(iov[0..4].try_into().unwrap()),
                     u32::from_le_bytes(iov[4..8].try_into().unwrap()),
@@ -774,7 +841,7 @@ pub(super) struct Script {
 }
 impl Script {
     pub fn load(
-        lua: &Lua,
+        api: &Shared,
         name: &str,
         id: Option<InstanceId>,
         root: InstanceId,
@@ -791,22 +858,19 @@ impl Script {
         stub_missing(&mut linker, &module).map_err(wrap)?;
         let queue: Queue = Arc::default();
         let host = Host {
-            lua: lua.clone(),
-            helpers: lua.load(HELPERS).eval().map_err(|e| e.to_string())?,
+            api: api.clone(),
             limits: StoreLimitsBuilder::new()
                 .memory_size(64 << 20)
                 .instances(1)
                 .build(),
             env: None,
-            refs: vec![L::Nil],
+            refs: vec![ScriptValue::Nil],
             objects: HashMap::new(),
-            tables: HashMap::new(),
             conns: HashMap::new(),
-            next_conn: 0,
             queue: queue.clone(),
-            game: Object(root),
-            workspace: Object(workspace),
-            script: id.map(Object),
+            game: root,
+            workspace,
+            script: id,
             out: vec![],
             err: vec![],
             clock: Instant::now(),

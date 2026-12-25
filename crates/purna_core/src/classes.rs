@@ -989,7 +989,7 @@ const CONSTRAINT_PROPS: &[PropDef] = &[
     p("Damping", "Joint", PropKind::Number(12.)),
 ];
 /// `Part0`/`Part1` hold the dotted full name of a part (`Workspace.Door.Hinge`), so they survive
-/// saving and loading, which renumbers instance handles. Luau reads and writes them as Instances.
+/// saving and loading, which renumbers instance handles. C++ reads and writes them as Instances.
 const WELD_PROPS: &[PropDef] = &[
     p("Enabled", "Behavior", PropKind::Bool(true)),
     p("Part0", "Data", PropKind::Text("")),
@@ -1190,7 +1190,7 @@ const VEHICLE_PROPS: &[PropDef] = &[
     p("Steer", "Drive", PropKind::Number(0.)),
     p("Brake", "Drive", PropKind::Number(0.)),
 ];
-const MODULE_PROPS: &[PropDef] = &[p("Source", "Data", PropKind::Text("return {}"))];
+const MODULE_PROPS: &[PropDef] = &[p("Source", "Data", PropKind::Text("// C++ module\n"))];
 const RIG_PROPS: &[PropDef] = &[
     p("WalkSpeed", "Character", PropKind::Number(16.)),
     p("JumpPower", "Character", PropKind::Number(32.)),

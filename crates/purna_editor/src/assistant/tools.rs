@@ -147,7 +147,12 @@ pub(super) fn apply(
             };
             let next = match op {
                 "read_script" => return Ok(json!(s)),
-                "check_script" => return Ok(json!(purna_script::syntax_error("Assistant", s))),
+                "check_script" => {
+                    return Ok(json!(purna_script::syntax_error(
+                        "Assistant",
+                        &purna_script::expand_cpp(m, s)?
+                    )))
+                }
                 "write_script" => arg("source")?.to_owned(),
                 _ => {
                     let old = arg("old")?;
