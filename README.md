@@ -6,7 +6,7 @@
 > Issues and pull requests may not be answered. Forks are welcome under the MIT license.
 
 A native Rust editor and runtime for `.purna` scenes, with a workflow inspired by Roblox Studio:
-Explorer and Properties panels, a 3D viewport with gizmos, an Output window and Luau scripting.
+Explorer and Properties panels, a 3D viewport with gizmos, an Output window and C++ scripting.
 Windows x86_64 is the intended target (DX12 first, Vulkan fallback).
 
 ![Purna Engine Studio](docs/screenshots/final-home.png)
@@ -19,15 +19,15 @@ Windows x86_64 is the intended target (DX12 first, Vulkan fallback).
 > **The editor has not been verified on a physical GPU or on Windows by the original author**, so treat
 > Windows behavior as untested.
 
-> **Game scripts can be written in real C++20**, compiled to WebAssembly with wasi-sdk (see [docs/CPP.md](docs/CPP.md)); Luau scripts still run.
+> **Game scripts use C++20**, compiled to WebAssembly with wasi-sdk (see [docs/CPP.md](docs/CPP.md)).
 
 ## What is in the repository
 
 | Area | State |
 |---|---|
-| Editor | Dockable layout (menu, ribbon, Explorer, Properties, Output, Luau command bar), selection, axis gizmos, snapping, copy/paste/duplicate, undo/redo, save/open `.purna` |
+| Editor | Dockable layout (menu, ribbon, Explorer, Properties, Output, C++ command bar), selection, axis gizmos, snapping, copy/paste/duplicate, undo/redo, save/open `.purna` |
 | Scene model | Instance tree with services and a class schema driving Insert Object and Properties |
-| Scripting | Luau (via `mlua`) with separate Server and Client VMs, a subset of the Roblox-style API, a script editor with diagnostics. Real C++20 scripts compiled with wasi-sdk to WebAssembly and run by `wasmi` ([docs/CPP.md](docs/CPP.md)) |
+| Scripting | C++20 via wasi-sdk and wasmi, separate server and client sessions, Rust scene bindings and compiler diagnostics ([guide](docs/CPP.md)) |
 | Physics | Rapier at a fixed 240 Hz step, kinematic character controller, joints, a simple vehicle |
 | Rendering | `wgpu` renderer with a directional light and cascaded shadows, point and spot lights, MSAA, instanced batches |
 | Assets | glTF/GLB and OBJ import |
@@ -46,7 +46,7 @@ Constraint.Kind adds Cylindrical (slide and twist about Axis) and Planar (plane 
 
 ## Catch-up tools
 
-See [measured status](docs/STATUS.md) for the benchmark method, limitations and raw samples. `purna parity` inventories class bindings and direct Luau calls, not semantic compatibility. `purna stats game.purna` counts instances; `purna run game.purna [frames]` advances local Play headlessly (default 60, maximum 36,000). `purna build game.purna [output]` packages for the current platform.
+See [measured status](docs/STATUS.md) for the benchmark method, limitations and raw samples. `purna parity` inventories class bindings and C++ test calls, not semantic compatibility. `purna stats game.purna` counts instances; `purna run game.purna [frames]` advances local Play headlessly (default 60, maximum 36,000). `purna build game.purna [output]` packages for the current platform.
 
 In the Assets panel, enter `assets/hinge.gltf` and choose **Import skin (Play preview)**. Play drives the first clip of one skinned triangle primitive. Saving preserves only static geometry. Bloom and color grading are optional next to MSAA. See [new asset sources](data/ASSETS-LICENSES.md).
 
@@ -66,14 +66,14 @@ In the Assets panel, enter `assets/hinge.gltf` and choose **Import skin (Play pr
 - **Module migration:** public API paths are retained, but automated tests do not establish interactive equivalence of every panel or script workflow.
 - **Unverified:** Windows builds and the `build-exe.yml` workflow, DPI handling, real mouse and keyboard
   QA, physical GPU rendering.
-- **Security:** Play executes the scripts stored in a scene. Only open projects you trust. The Luau sandbox is a
+- **Security:** Play executes the scripts stored in a scene. Only open projects you trust. The WebAssembly runtime is a
   safeguard, not a security boundary.
 
 See [PROGRESS.md](PROGRESS.md) for the detailed, stage-by-stage status and measurements.
 
 ## Build
 
-Rust 1.93 and a C++ toolchain are required (Luau is built from source). On Windows use the x64 MSVC toolchain
+Install Rust and run `cargo run --locked -p purna -- sdk` before the tests. On Windows use the x64 MSVC toolchain
 with the Windows SDK.
 
 ```sh
@@ -97,7 +97,7 @@ purna build Coin.purna Coin.exe  # package the host player and scene together (n
 ## Repository layout
 
 `crates/purna_ai` (native provider transport) · `purna_core` (scene model, schema, templates) · `purna_editor` (egui editor) · `purna_renderer` and
-`purna_gfx` (wgpu) · `purna_render` (mesh import) · `purna_physics` (Rapier) · `purna_script` (Luau) ·
+`purna_gfx` (wgpu) · `purna_render` (mesh import) · `purna_physics` (Rapier) · `purna_script` (C++/Wasm) ·
 `purna_runtime` (Play) · `purna` (CLI). More in [docs/architecture.md](docs/architecture.md) and
 [docs/Studio.tr.md](docs/Studio.tr.md) (Turkish usage guide). Roadmap: [ROADMAP.md](ROADMAP.md).
 

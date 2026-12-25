@@ -35,7 +35,7 @@ impl Editor {
                     state.sim.pause(false);
                     return Ok(());
                 }
-                if self.compile_first(label) {
+                if self.compile_first(label)? {
                     return Ok(());
                 }
                 self.checkpoint();
@@ -67,16 +67,16 @@ impl Editor {
     }
     /// Start a background build when a C++ script has no module yet. Play resumes from
     /// [`Self::poll_compile`], so the UI never waits for clang.
-    fn compile_first(&mut self, label: &str) -> bool {
+    fn compile_first(&mut self, label: &str) -> Result<bool> {
         if self.compiling.is_some() {
-            return true;
+            return Ok(true);
         }
-        let mut sources = purna_script::cpp_sources(&self.model);
+        let mut sources = purna_script::cpp_sources(&self.model)?;
         sources.retain(|(_, source)| !purna_script::is_cpp_ready(source));
         if sources.is_empty()
             || (purna_script::find_wasi_sdk().is_none() && !purna_script::sdk_download_allowed())
         {
-            return false;
+            return Ok(false);
         }
         self.panes
             .info(&format!("Compiling {} C++ script(s)…", sources.len()));
@@ -87,7 +87,7 @@ impl Editor {
             }
         });
         self.compiling = Some((worker, label.to_owned()));
-        true
+        Ok(true)
     }
     pub(super) fn poll_compile(&mut self) -> Result<()> {
         if !self.compiling.as_ref().is_some_and(|c| c.0.is_finished()) {

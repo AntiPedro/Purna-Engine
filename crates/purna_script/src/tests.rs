@@ -3,10 +3,21 @@ use super::*;
 mod session {
     use super::*;
     #[test]
-    fn typed_luau_and_update() {
+    fn typed_cpp_and_update() {
         let mut vm = Runtime::new().unwrap();
         let mut d = DataModel::new();
-        let out=vm.run(&mut d,None,"local n: number = 4; n += 1; print(n); return function(dt) workspace.Baseplate.Position = Vector3.new(dt,2,3) end");
+        let out = vm.run(
+            &mut d,
+            None,
+            r#"#include <Purna.hpp>
+void Start() {
+    int n = 4;
+    std::cout << ++n << std::endl;
+}
+void Update(float dt) {
+    purna::workspace().FindFirstChild("Baseplate")["Position"] = Vector3(dt,2,3);
+}"#,
+        );
         assert_eq!(out, vec![Message::Print("5".into())]);
         assert!(vm.tick(&mut d, 0.5).is_empty());
         let id = d.children(d.service(C::Workspace))[3];
@@ -19,8 +30,19 @@ mod session {
     fn interrupts_loop() {
         let mut vm = Runtime::new().unwrap();
         assert!(matches!(
-            vm.run(&mut DataModel::new(), None, "while true do end")
-                .first(),
+            vm.run(
+                &mut DataModel::new(),
+                None,
+                cpp!(
+                    r#"
+    volatile int n = 0;
+    while (true) {
+        n = n + 1;
+    }
+"#
+                )
+            )
+            .first(),
             Some(Message::Error(_))
         ));
     }
@@ -55,22 +77,41 @@ fn examples_respond_to_player() {
 fn creates_and_respects_locks() {
     let mut vm = Runtime::new().unwrap();
     let mut d = DataModel::new();
-    let lines=vm.run(&mut d,None,r#"local p=Instance.new("Part",game:GetService("Workspace"));p.Name="LuauBlock";p.Anchored=true;warn(p.Name)"#);
-    assert_eq!(lines, vec![Message::Warn("LuauBlock".into())]);
+    let lines = vm.run(
+        &mut d,
+        None,
+        cpp!(
+            r#"
+    auto p = make("Part", service("Workspace"));
+    p["Name"] = "CppBlock";
+    p["Anchored"] = true;
+    Warn(p.Name());
+"#
+        ),
+    );
+    assert_eq!(lines, vec![Message::Warn("CppBlock".into())]);
     let id = *d.children(d.service(C::Workspace)).last().unwrap();
     d.set_property(id, "Locked", Value::Bool(true)).unwrap();
     assert!(matches!(
-        vm.run(&mut d, None, "workspace.LuauBlock.Name='changed'")
-            .first(),
+        vm.run(
+            &mut d,
+            None,
+            cpp!(
+                r#"
+    w("CppBlock")["Name"] = "changed";
+"#
+            )
+        )
+        .first(),
         Some(Message::Error(_))
     ));
-    assert_eq!(d.name(id), Some("LuauBlock"));
+    assert_eq!(d.name(id), Some("CppBlock"));
 }
 #[test]
 fn syntax_check() {
     let mut d = DataModel::new();
     let id = d.children(d.service(C::ServerScriptService))[0];
-    d.set_property(id, "Source", Value::Text("local =".into()))
+    d.set_property(id, "Source", Value::Text("int =".into()))
         .unwrap();
     assert!(validate(&d).is_err());
     d.set_property(id, "Disabled", Value::Bool(true)).unwrap();
@@ -84,15 +125,16 @@ fn workspace_queries_observe_script_writes() {
     let logs = vm.run(
         &mut d,
         None,
-        r#"
-local v=Vector3.new
-local hit=workspace:Raycast(v(20,10,0),v(0,-15,0))
-assert(hit.Instance==workspace.Baseplate and math.abs(hit.Distance-10)<0.01)
-assert(workspace:Raycast(v(20,10,0),v(0,-1,0))==nil)
-assert(#workspace:GetPartBoundsInBox(v(0,1,0),v(1,1,1))==1)
-workspace.SpawnLocation.Position=v(0,-2,0)
-assert(workspace:GetPartsInPart(workspace.SpawnLocation)[1]==workspace.Baseplate)
-"#,
+        cpp!(
+            r#"
+    auto hit = ws().Call("Raycast", {V(20, 10, 0), V(0, -15, 0)}).As<I>();
+    check(ref(hit, "Instance") == w("Baseplate") && std::abs(num(hit, "Distance") - 10) < .01);
+    check(ws().Call("Raycast", {V(20, 10, 0), V(0, -1, 0)}).IsNil());
+    check(ws().Call("GetPartBoundsInBox", {V(0, 1, 0), V(1, 1, 1)}).items.size() == 1);
+    w("SpawnLocation")["Position"] = V(0, -2, 0);
+    check(ws().Call("GetPartsInPart", {w("SpawnLocation")}).items.at(0).As<I>() == w("Baseplate"));
+"#
+        ),
     );
     assert!(logs.is_empty(), "{logs:?}");
 }
@@ -105,13 +147,15 @@ fn contact_connections() {
     let logs = vm.run(
         &mut d,
         None,
-        r#"
-local p=workspace.SpawnLocation
-p.Touched:Once(function(other) print(other.Name) end)
-local c=p.Touched:Connect(function() error("disconnected") end)
-c:Disconnect()
-p.TouchEnded:Connect(function() print("end") end)
-"#,
+        cpp!(
+            r#"
+    auto p = w("SpawnLocation");
+    p.Once("Touched", [](I o) { P(o.Name()); });
+    auto c = p.Connect("Touched", [] { __builtin_trap(); });
+    c.Disconnect();
+    p.Connect("TouchEnded", [] { P("end"); });
+"#
+        ),
     );
     assert!(logs.is_empty(), "{logs:?}");
     let ws = d.service(C::Workspace);
@@ -147,12 +191,14 @@ fn humanoid_death_and_respawn() {
     let logs = vm.run(
         &mut d,
         None,
-        r#"
-local h=workspace.Player.Humanoid
-h.WalkSpeed=8
-h.Died:Connect(function() print("Died") end)
-h.Health=0
-"#,
+        cpp!(
+            r#"
+    auto h = child(w("Player"), "Humanoid");
+    h["WalkSpeed"] = 8;
+    h.Connect("Died", [] { P("Died"); });
+    h["Health"] = 0;
+"#
+        ),
     );
     assert!(logs.is_empty(), "{logs:?}");
     let mut events = vec![];
@@ -179,21 +225,25 @@ fn services_advance_on_simulation_time() {
     let init = vm.run(
         &mut d,
         None,
-        r#"
-        local h=game:GetService('RunService').Heartbeat
-        local n=0
-        local c=h:Connect(function() n+=1 end)
-        h:Once(function() c:Disconnect() end)
-        local skip=task.delay(0,function() error('cancel failed') end)
-        task.cancel(skip)
-        local light=game:GetService('Lighting')
-        local t=game:GetService('TweenService'):Create(light,TweenInfo.new(1),{ClockTime=18})
-        t.Completed:Once(function(state) print(state) end)
-        t:Play()
-        task.delay(1,function() print(n) end)
-        task.wait(0.5)
-        print('awake')
-    "#,
+        cpp!(
+            r#"
+    auto r = service("RunService");
+    static int n = 0;
+    static auto c = r.Connect("Heartbeat", [] { ++n; });
+    r.Once("Heartbeat", [] { c.Disconnect(); });
+    auto skip = task::delay(0, [] { __builtin_trap(); });
+    task::cancel(skip);
+    auto tween = service("TweenService")
+                     .Call("Create", {service("Lighting"), TweenInfo{1},
+                                      Value::Dictionary({{"ClockTime", 18}})})
+                     .As<I>();
+    tween.Once("Completed", [](const Args &a) { P(a[0].str); });
+    tween.Call("Play");
+    task::delay(1, [] { P(n); });
+    co_await task::wait(.5);
+    P("awake");
+"#
+        ),
     );
     assert_eq!(init, vec![]);
     assert_eq!(vm.tick(&mut d, 0.5), vec![Message::Print("awake".into())]);
@@ -215,17 +265,21 @@ fn module_cache_and_cycles() {
     let mut d = DataModel::new();
     let mut vm = Runtime::new().unwrap();
     let id = d.create(C::ModuleScript, d.service(C::Workspace)).unwrap();
-    d.set_property(id, "Source", Value::Text("return require(script)".into()))
-        .unwrap();
-    let logs = vm.run(&mut d, None, "require(workspace.ModuleScript)");
+    d.set_property(
+        id,
+        "Source",
+        Value::Text("#include \"Workspace.ModuleScript\"".into()),
+    )
+    .unwrap();
+    let logs = vm.run(&mut d, None, "#include \"Workspace.ModuleScript\"");
     assert!(matches!(logs.first(),Some(Message::Error(e)) if e.contains("circular require")));
-    d.set_property(id, "Source", Value::Text("return {}".into()))
+    d.set_property(id, "Source", Value::Text("inline int shared=0;".into()))
         .unwrap();
     assert_eq!(
         vm.run(
             &mut d,
             None,
-            "assert(require(workspace.ModuleScript)==require(workspace.ModuleScript))"
+            "#include <Purna.hpp>\n#include \"Workspace.ModuleScript\"\n#include \"Workspace.ModuleScript\"\nvoid Start(){auto* a=&shared; ++shared;if(&shared!=a||*a!=1)__builtin_trap();}"
         ),
         vec![]
     );
@@ -236,11 +290,33 @@ fn players_follow_the_session_character() {
     let mut d = DataModel::new();
     let mut vm = Runtime::new().unwrap();
     assert_eq!(
-        vm.run(&mut d, None, "assert(#game.Players:GetPlayers()==0)"),
+        vm.run(
+            &mut d,
+            None,
+            cpp!(
+                r#"
+    check(game().Get<I>("Players").Call("GetPlayers").items.empty());
+"#
+            )
+        ),
         vec![]
     );
     vm.set_character(purna_physics::spawn(&mut d)).unwrap();
-    assert_eq!(vm.run(&mut d,None,"local p=game:GetService('Players');assert(p.LocalPlayer.Character==workspace.Player and p:GetPlayerFromCharacter(workspace.Player)==p:GetPlayers()[1])"),vec![]);
+    assert_eq!(
+        vm.run(
+            &mut d,
+            None,
+            cpp!(
+                r#"
+    auto p = service("Players");
+    check(ref(ref(p, "LocalPlayer"), "Character") == w("Player") &&
+          p.Call("GetPlayerFromCharacter", {w("Player")}).As<I>() ==
+              p.Call("GetPlayers").items.at(0).As<I>());
+"#
+            )
+        ),
+        vec![]
+    );
 }
 
 #[test]
@@ -263,9 +339,19 @@ fn starter_round_trip_and_controls() {
     let logs = vm.run(
         &mut d,
         None,
-        r#"local h=workspace.Player.Humanoid
- h.Running:Connect(function(n) if n>0 then print('moving') end end)
- h.Jumping:Connect(function(b) if b then print('jump') end end)"#,
+        cpp!(
+            r#"
+    auto h = child(w("Player"), "Humanoid");
+    h.Connect("Running", [](double n) {
+        if (n > 0)
+            P("moving");
+    });
+    h.Connect("Jumping", [](const Args &a) {
+        if (a[0].b)
+            P("jump");
+    });
+"#
+        ),
     );
     assert!(logs.is_empty(), "{logs:?}");
     vm.input(&["W", "Space"], [0., 0.]).unwrap();
@@ -281,7 +367,17 @@ fn starter_round_trip_and_controls() {
         d.property(h, "MoveDirection"),
         Some(&Value::Vector3([0., 0., -1.]))
     );
-    let logs=vm.run(&mut d,None,"assert(workspace.Camera.CameraSubject==workspace.Player.HumanoidRootPart and workspace.Camera.CFrame.Position.Z>0)");
+    let logs = vm.run(
+        &mut d,
+        None,
+        cpp!(
+            r#"
+    auto c = w("Camera");
+    check(ref(c, "CameraSubject") == child(w("Player"), "HumanoidRootPart") &&
+          c.Get<CFrame>("CFrame").Position().z > 0);
+"#
+        ),
+    );
     assert!(logs.is_empty(), "{logs:?}");
     vm.input(&["Right"], [10., 2.]).unwrap();
     assert!(vm.tick(&mut d, 0.016).is_empty());
@@ -301,12 +397,8 @@ fn broken_avatar_has_no_fallback() {
     let starter = d.service(C::StarterPlayer);
     let modules = d.child(starter, "StarterPlayerScripts").unwrap();
     let avatar = d.child(modules, "Avatar").unwrap();
-    d.set_property(
-        avatar,
-        "Source",
-        Value::Text("error('broken avatar')".into()),
-    )
-    .unwrap();
+    d.set_property(avatar, "Source", Value::Text("#error broken avatar".into()))
+        .unwrap();
     let mut vm = Runtime::new().unwrap();
     let (body, logs) = vm.start_player(&mut d, None);
     assert!(body.is_none());
@@ -320,18 +412,21 @@ fn clone_parent_destroy_and_wait() {
     let logs = vm.run(
         &mut d,
         None,
-        r#"
- local a=Instance.new('Folder',workspace)
- local b=Instance.new('Part',a)
- b.Name='Box'
- local c=a:Clone()
- assert(c.Parent==nil and #c:GetChildren()==1 and c.Box~=b)
- c.Parent=workspace
- c:Destroy()
- assert(not c.Parent)
- task.delay(.01,function() b.Name='Ready' end)
- assert(a:WaitForChild('Ready',1)==b)
- print('ready')"#,
+        cpp!(
+            r#"
+    auto a = make("Folder"), b = make("Part", a);
+    b["Name"] = "Box";
+    auto c = a.Clone();
+    check(!ref(c, "Parent") && c.GetChildren().size() == 1 && child(c, "Box") != b);
+    c.SetParent(ws());
+    c.Destroy();
+    check(!ref(c, "Parent"));
+    task::delay(.01, [b] { b["Name"] = "Ready"; });
+    auto ready = co_await WaitForChild(a, "Ready", 1);
+    check(ready == b);
+    P("ready");
+"#
+        ),
     );
     assert!(logs.is_empty(), "{logs:?}");
     assert_eq!(vm.tick(&mut d, 0.02), vec![Message::Print("ready".into())]);
@@ -349,11 +444,14 @@ fn clone_limit_follows_subtree_not_whole_model() {
     let logs = vm.run(
         &mut d,
         None,
-        r#"
- local f=Instance.new('Folder',workspace)
- Instance.new('Part',f)
- local c=f:Clone()
- assert(#c:GetChildren()==1)"#,
+        cpp!(
+            r#"
+    auto f = make("Folder");
+    make("Part", f);
+    auto c = f.Clone();
+    check(c.GetChildren().size() == 1);
+"#
+        ),
     );
     assert!(logs.is_empty(), "{logs:?}");
 }
@@ -370,10 +468,12 @@ fn script_instance_cap_blocks_new_and_clone() {
     let logs = vm.run(
         &mut d,
         None,
-        r#"
- assert(not pcall(function() Instance.new('Part',workspace) end))
- local f=workspace:FindFirstChild('Folder')
- assert(not pcall(function() return f:Clone() end))"#,
+        cpp!(
+            r#"
+    check(!test(ws(), "new", {"Part", ws()}));
+    check(!test(w("Folder"), "Clone"));
+"#
+        ),
     );
     assert!(logs.is_empty(), "{logs:?}");
     assert_eq!(d.subtree_len(folder), 1);
@@ -381,11 +481,11 @@ fn script_instance_cap_blocks_new_and_clone() {
 
 #[test]
 fn diagnostic_line() {
-    assert_eq!(syntax_error("Broken", "local a=2\nlocal = 1").unwrap().0, 2);
-    assert!(syntax_error("Ok", "return 2").is_none());
+    assert_eq!(syntax_error("Broken", "int a=2;\nint = 1;").unwrap().0, 2);
+    assert!(syntax_error("Ok", "#include <Purna.hpp>\nint f(){return 2;}").is_none());
 }
 #[test]
-fn luau_drives_rapier_and_animation() {
+fn cpp_drives_rapier_and_animation() {
     let mut d = DataModel::new();
     let mut vm = Runtime::new().unwrap();
     let mut world = purna_physics::World::default();
@@ -432,7 +532,7 @@ fn failed_build_rolls_back_partial_objects() {
         avatar,
         "Source",
         Value::Text(
-            "return {build=function() Instance.new('Model',workspace);error('partial') end}".into(),
+            r#"void Pose(Instance,float,float){Instance::New("Model",purna::workspace());purna::workspace().Call("partial");}"#.into(),
         ),
     )
     .unwrap();
@@ -453,8 +553,14 @@ fn client_and_server_only_count_live_entry_points() {
         .unwrap();
     for (kind, text) in [(C::Script, "server"), (C::LocalScript, "client")] {
         let id = d.create(kind, ws).unwrap();
-        d.set_property(id, "Source", Value::Text(format!("print('{text}')")))
-            .unwrap();
+        d.set_property(
+            id,
+            "Source",
+            Value::Text(format!(
+                "#include <Purna.hpp>\nvoid Start(){{purna::Print(\"{text}\");}}"
+            )),
+        )
+        .unwrap();
     }
     let mut server = Runtime::new().unwrap();
     let mut client = Runtime::new().unwrap();
@@ -466,7 +572,11 @@ fn client_and_server_only_count_live_entry_points() {
     let logs = server.run(
         &mut d,
         None,
-        "task.spawn(function() error('async error') end)",
+        cpp!(
+            r#"
+    task::spawn([] { ws().Call("async error"); });
+"#
+        ),
     );
     assert!(matches!(&logs[..],[Message::Error(t)] if t.contains("async error")));
 }
@@ -474,9 +584,25 @@ fn client_and_server_only_count_live_entry_points() {
 fn reflected_base_and_invalid_member() {
     let mut vm = Runtime::new().unwrap();
     let mut d = DataModel::new();
-    let logs=vm.run(&mut d,None,"assert(workspace.Baseplate:IsA('BasePart')); assert(not workspace.Baseplate:IsA('Folder'))");
+    let logs = vm.run(
+        &mut d,
+        None,
+        cpp!(
+            r#"
+    check(w("Baseplate").IsA("BasePart") && !w("Baseplate").IsA("Folder"));
+"#
+        ),
+    );
     assert!(logs.is_empty(), "{logs:?}");
-    let logs = vm.run(&mut d, None, "print(workspace.Baseplate.NoSuchProperty)");
+    let logs = vm.run(
+        &mut d,
+        None,
+        cpp!(
+            r#"
+    P(str(w("Baseplate"), "NoSuchProperty"));
+"#
+        ),
+    );
     assert!(
         matches!(&logs[..],[Message::Error(text)] if text.contains("is not a valid member of Part")&&!text.contains("stack traceback")),
         "{logs:?}"
@@ -489,12 +615,18 @@ fn property_signals_are_deferred_and_once() {
     let logs = vm.run(
         &mut d,
         None,
-        r#"local p=workspace.Baseplate
- local s=p:GetPropertyChangedSignal('Transparency')
- assert(s==p:GetPropertyChangedSignal('Transparency'))
- s:Once(function() print('once') end)
- s:Connect(function() print('changed') end)
- p.Transparency=0.5;p.Transparency=0.5;p.Transparency=0.8"#,
+        cpp!(
+            r#"
+    auto p = w("Baseplate");
+    auto s = p.Call("GetPropertyChangedSignal", {"Transparency"}).As<I>();
+    check(s == p.Call("GetPropertyChangedSignal", {"Transparency"}).As<I>());
+    s.Once("Changed", [] { P("once"); });
+    s.Connect("Changed", [] { P("changed"); });
+    p["Transparency"] = .5;
+    p["Transparency"] = .5;
+    p["Transparency"] = .8;
+"#
+        ),
     );
     assert!(logs.is_empty(), "{logs:?}");
     assert_eq!(
@@ -509,15 +641,17 @@ fn supported_constructors_and_material_ids() {
     let logs = vm.run(
         &mut d,
         None,
-        r#"
-local p=Instance.new('Part',workspace)
-p.Material=Enum.Material.Wood
-assert(p.Material==1)
-local value=Instance.new('StringValue',p)
-value.Value='ok'
-assert(value.Value=='ok')
-assert(not pcall(function() Instance.new('Animator',p) end))
-"#,
+        cpp!(
+            r#"
+    auto p = make("Part");
+    p["Material"] = int(Material::Wood);
+    check(num(p, "Material") == 1);
+    auto v = make("StringValue", p);
+    v["Value"] = "ok";
+    check(str(v, "Value") == "ok");
+    check(!test(ws(), "new", {"Animator", p}));
+"#
+        ),
     );
     assert!(logs.is_empty(), "{logs:?}");
 }
@@ -530,22 +664,25 @@ fn lookup_input_and_tween_controls() {
     let logs = vm.run(
         &mut d,
         None,
-        r#"
-        assert(workspace:FindFirstChild('Baseplate') ~= nil)
-        assert(workspace:FindFirstChild('Missing') == nil)
-        local input=game:GetService('UserInputService')
-        assert(input:IsKeyDown('W') and not input:IsKeyDown('S'))
-        local delta=input:GetMouseDelta()
-        assert(delta.X==3 and delta.Y==-2)
-        local light=game:GetService('Lighting')
-        local t=game:GetService('TweenService'):Create(light,TweenInfo.new(1),{ClockTime=18})
-        t:Play()
-        t:Pause()
-        assert(t.PlaybackState=='Paused')
-        t:Play()
-        t:Cancel()
-        assert(t.PlaybackState=='Cancelled')
-    "#,
+        cpp!(
+            r#"
+    check(w("Baseplate") && !w("Missing"));
+    auto input = service("UserInputService");
+    check(input.Call("IsKeyDown", {"W"}).b && !input.Call("IsKeyDown", {"S"}).b);
+    auto d = input.Call("GetMouseDelta").As<V>();
+    check(d.x == 3 && d.y == -2);
+    auto t = service("TweenService")
+                 .Call("Create",
+                       {service("Lighting"), TweenInfo{1}, Value::Dictionary({{"ClockTime", 18}})})
+                 .As<I>();
+    t.Call("Play");
+    t.Call("Pause");
+    check(str(t, "PlaybackState") == "Paused");
+    t.Call("Play");
+    t.Call("Cancel");
+    check(str(t, "PlaybackState") == "Cancelled");
+"#
+        ),
     );
     assert_eq!(logs, vec![]);
     assert_eq!(vm.tick(&mut d, 0.5), vec![]);
@@ -563,14 +700,28 @@ fn simulation_signal_order() {
         .run(
             &mut d,
             None,
-            r#"
- local r=game:GetService('RunService')
- local n=0
- r.Stepped:Once(function(t,dt) assert(t==dt and dt==0.25); n+=1 end)
- r.PreSimulation:Once(function(dt) assert(n==1 and dt==0.25); n+=1 end)
- r.PostSimulation:Once(function(dt) assert(n==2 and dt==0.25); n+=1 end)
- r.Heartbeat:Once(function() assert(n==3); print('done') end)
- "#
+            cpp!(
+                r#"
+    auto r = service("RunService");
+    static int n = 0;
+    r.Once("Stepped", [](const Args &a) {
+        check(a[0].num == a[1].num && a[1].num == .25);
+        ++n;
+    });
+    r.Once("PreSimulation", [](double dt) {
+        check(n == 1 && dt == .25);
+        ++n;
+    });
+    r.Once("PostSimulation", [](double dt) {
+        check(n == 2 && dt == .25);
+        ++n;
+    });
+    r.Once("Heartbeat", [] {
+        check(n == 3);
+        P("done");
+    });
+"#
+            )
         )
         .is_empty());
     assert!(vm.pre_simulation(&mut d, 0.25).is_empty());
@@ -587,39 +738,47 @@ fn shape_queries_and_part_data() {
     let logs = vm.run(
         &mut d,
         None,
-        r#"
- local v=Vector3.new
- local pos,dir=v(20,10,0),v(0,-15,0)
- local base=workspace.Baseplate
- local hit=workspace:Spherecast(pos,1,dir)
- assert(hit.Instance==base and math.abs(hit.Distance-9)<0.02 and hit.Normal.Y>0.99)
- assert(hit.Material==base.Material and math.abs(hit.Position.Y)<0.02)
- local box=workspace:Blockcast(CFrame.new(20,10,0),v(2,2,2),dir)
- assert(box.Instance==base and math.abs(box.Distance-9)<0.02)
- local model=Instance.new('Model',workspace)
- local a=Instance.new('Part',model)
- a.Size=v(2,2,2);a.Position=pos;a.Anchored=false
- assert(a:GetMass()>0)
- a.AssemblyLinearVelocity=v(2,0,0)
- a.AssemblyAngularVelocity=v(0,1,0)
- assert(math.abs(a:GetVelocityAtPosition(pos+v(0,0,1)).X-3)<0.001)
- assert(workspace:Shapecast(a,dir).Instance==base)
- local p=RaycastParams.new()
- p:AddToFilter(model)
- assert(workspace:Raycast(pos+v(0,3,0),dir,p).Instance==base)
- p.FilterType=Enum.RaycastFilterType.Include
- assert(workspace:Raycast(pos+v(0,3,0),dir,p).Instance==a)
- local o=OverlapParams.new()
- o.FilterType=Enum.RaycastFilterType.Include
- assert(#workspace:GetPartBoundsInRadius(pos,2,o)==0)
- o:AddToFilter({model,base}); o.MaxParts=1
- assert(#workspace:GetPartBoundsInRadius(pos,15,o)==1)
- assert(workspace:GetPartBoundsInBox(CFrame.new(20,10,0),v(1,1,1),o)[1]==a)
- a.CanCollide=false;o.RespectCanCollide=true
- assert(#workspace:GetPartBoundsInRadius(pos,1,o)==0)
- assert(not pcall(function() workspace:GetMass() end))
- assert(not pcall(function() a:Spherecast(pos,1,dir) end))
- "#,
+        cpp!(
+            r#"
+    V pos(20, 10, 0), dir(0, -15, 0);
+    auto base = w("Baseplate");
+    auto hit = ws().Call("Spherecast", {pos, 1, dir}).As<I>();
+    check(ref(hit, "Instance") == base && std::abs(num(hit, "Distance") - 9) < .02 &&
+          vec(hit, "Normal").y > .99);
+    check(num(hit, "Material") == num(base, "Material") && std::abs(vec(hit, "Position").y) < .02);
+    auto box = ws().Call("Blockcast", {CFrame(pos), V(2, 2, 2), dir}).As<I>();
+    check(ref(box, "Instance") == base && std::abs(num(box, "Distance") - 9) < .02);
+    auto m = make("Model"), a = make("Part", m);
+    a["Size"] = V(2, 2, 2);
+    a["Position"] = pos;
+    a["Anchored"] = false;
+    check(a.Call("GetMass").num > 0);
+    a["AssemblyLinearVelocity"] = V(2, 0, 0);
+    a["AssemblyAngularVelocity"] = V(0, 1, 0);
+    check(std::abs(a.Call("GetVelocityAtPosition", {pos + V(0, 0, 1)}).As<V>().x - 3) < .001);
+    check(ref(ws().Call("Shapecast", {a, dir}).As<I>(), "Instance") == base);
+    RaycastParams p;
+    p.AddToFilter(m);
+    auto ray = [&] {
+        return ref(ws().Call("Raycast", {pos + V(0, 3, 0), dir, p}).As<I>(), "Instance");
+    };
+    check(ray() == base);
+    p.FilterType = 1;
+    check(ray() == a);
+    OverlapParams o;
+    o.FilterType = 1;
+    check(ws().Call("GetPartBoundsInRadius", {pos, 2, o}).items.empty());
+    o.AddToFilter(m);
+    o.AddToFilter(base);
+    o.MaxParts = 1;
+    check(ws().Call("GetPartBoundsInRadius", {pos, 15, o}).items.size() == 1);
+    check(ws().Call("GetPartBoundsInBox", {CFrame(pos), V(1, 1, 1), o}).items.at(0).As<I>() == a);
+    a["CanCollide"] = false;
+    o.RespectCanCollide = true;
+    check(ws().Call("GetPartBoundsInRadius", {pos, 1, o}).items.empty());
+    check(!test(ws(), "GetMass") && !test(a, "Spherecast", {pos, 1, dir}));
+"#
+        ),
     );
     assert!(logs.is_empty(), "{logs:?}");
 }
@@ -630,26 +789,36 @@ fn impulses_and_hierarchy() {
     let logs = vm.run(
         &mut d,
         None,
-        r#"
- local m=Instance.new('Model',workspace);m.Name='Lab'
- local p=Instance.new('Part',m);p.Name='Box';p.Anchored=false
- assert(workspace:FindFirstChild('Box',true)==p and workspace:FindFirstChild('Box')==nil)
- assert(m:GetDescendants()[1]==p and m:FindFirstChildOfClass('Part')==p)
- assert(m:FindFirstChildWhichIsA('BasePart')==p and p:GetFullName()=='Workspace.Lab.Box')
- assert(p:FindFirstAncestor('Lab')==m and p:FindFirstAncestorOfClass('Model')==m)
- assert(p:FindFirstAncestorWhichIsA('Instance')==m)
- assert(p:IsDescendantOf(workspace) and m:IsAncestorOf(p) and not p:IsAncestorOf(p))
- local j=Vector3.xAxis*p:GetMass()
- p:ApplyImpulse(j);p:ApplyImpulse(j)
- assert(math.abs(p.AssemblyLinearVelocity.X-2)<0.001)
- p:ApplyAngularImpulse(Vector3.yAxis)
- assert(p.AssemblyAngularVelocity.Y>0)
- p:ApplyImpulseAtPosition(j,p.Position+Vector3.yAxis)
- assert(p.AssemblyAngularVelocity.Z<0)
- p.Anchored=true
- local old=p.AssemblyLinearVelocity;p:ApplyImpulse(j);assert(p.AssemblyLinearVelocity==old)
- assert(not pcall(function() m:ApplyImpulse(j) end))
- "#,
+        cpp!(
+            r#"
+    auto m = make("Model"), p = make("Part", m);
+    m["Name"] = "Lab";
+    p["Name"] = "Box";
+    p["Anchored"] = false;
+    check(ws().Call("FindFirstChild", {"Box", true}).As<I>() == p && !w("Box"));
+    check(m.GetDescendants().at(0) == p && m.FindFirstChildOfClass("Part") == p);
+    check(m.Call("FindFirstChildWhichIsA", {"BasePart"}).As<I>() == p &&
+          p.Call("GetFullName").str == "Workspace.Lab.Box");
+    check(p.Call("FindFirstAncestor", {"Lab"}).As<I>() == m &&
+          p.Call("FindFirstAncestorOfClass", {"Model"}).As<I>() == m);
+    check(p.Call("FindFirstAncestorWhichIsA", {"Instance"}).As<I>() == m);
+    check(p.Call("IsDescendantOf", {ws()}).b && m.Call("IsAncestorOf", {p}).b &&
+          !p.Call("IsAncestorOf", {p}).b);
+    V j(p.Call("GetMass").num, 0, 0);
+    p.Call("ApplyImpulse", {j});
+    p.Call("ApplyImpulse", {j});
+    check(std::abs(vec(p, "AssemblyLinearVelocity").x - 2) < .001);
+    p.Call("ApplyAngularImpulse", {V(0, 1, 0)});
+    check(vec(p, "AssemblyAngularVelocity").y > 0);
+    p.Call("ApplyImpulseAtPosition", {j, vec(p, "Position") + V(0, 1, 0)});
+    check(vec(p, "AssemblyAngularVelocity").z < 0);
+    p["Anchored"] = true;
+    auto old = vec(p, "AssemblyLinearVelocity");
+    p.Call("ApplyImpulse", {j});
+    check(vec(p, "AssemblyLinearVelocity") == old);
+    check(!test(m, "ApplyImpulse", {j}));
+"#
+        ),
     );
     assert!(logs.is_empty(), "{logs:?}");
 }
@@ -657,20 +826,36 @@ fn impulses_and_hierarchy() {
 fn metadata_and_vm_context() {
     let mut vm = Runtime::new().unwrap();
     let mut d = DataModel::new();
-    let logs=vm.run(&mut d,None,r#"
- local p=Instance.new('Part',workspace)
- local c=game:GetService('CollectionService')
- p:AddTag('Ladder'); c:AddTag(p,'Ladder')
- assert(c:HasTag(p,'Ladder') and p:HasTag('Ladder'))
- assert(#c:GetTags(p)==1 and p:GetTags()[1]=='Ladder' and c:GetTagged('Ladder')[1]==p)
- c:RemoveTag(p,'Ladder'); p:RemoveTag('Ladder');assert(#c:GetTagged('Ladder')==0)
- p:SetAttribute('a',false);p:SetAttribute('b',Vector3.xAxis);p:SetAttribute('c',42);p:SetAttribute('d','test')
- local values=p:GetAttributes(); assert(values.b==Vector3.xAxis and values.c==42 and values.d=='test' and values.a==false)
- p:SetAttribute('a',nil);assert(p:GetAttribute('a')==nil)
- assert(not pcall(function() p:SetAttribute('d',{}) end) and p:GetAttribute('d')=='test')
- assert(not pcall(function() p:SetAttribute('e',0/0) end))
- assert(game:GetService('RunService'):IsEdit())
- "#);
+    let logs = vm.run(
+        &mut d,
+        None,
+        cpp!(
+            r#"
+    auto p = make("Part"), c = service("CollectionService");
+    p.Call("AddTag", {"Ladder"});
+    c.Call("AddTag", {p, "Ladder"});
+    check(c.Call("HasTag", {p, "Ladder"}).b && p.Call("HasTag", {"Ladder"}).b);
+    check(c.Call("GetTags", {p}).items.size() == 1 &&
+          p.Call("GetTags").items.at(0).str == "Ladder" &&
+          c.Call("GetTagged", {"Ladder"}).items.at(0).As<I>() == p);
+    c.Call("RemoveTag", {p, "Ladder"});
+    p.Call("RemoveTag", {"Ladder"});
+    check(c.Call("GetTagged", {"Ladder"}).items.empty());
+    p.Call("SetAttribute", {"a", false});
+    p.Call("SetAttribute", {"b", V(1, 0, 0)});
+    p.Call("SetAttribute", {"c", 42});
+    p.Call("SetAttribute", {"d", "test"});
+    auto v = p.Call("GetAttributes").As<I>();
+    check(vec(v, "b") == V(1, 0, 0) && num(v, "c") == 42 && str(v, "d") == "test" && !flag(v, "a"));
+    p.Call("SetAttribute", {"a", nullptr});
+    check(p.Call("GetAttribute", {"a"}).IsNil());
+    check(!test(p, "SetAttribute", {"d", Value::Dictionary({})}) &&
+          p.Call("GetAttribute", {"d"}).str == "test");
+    check(!test(p, "SetAttribute", {"e", NAN}));
+    check(service("RunService").Call("IsEdit").b);
+"#
+        ),
+    );
     assert!(logs.is_empty(), "{logs:?}");
     d.set_property(
         d.child(d.service(C::Workspace), "Baseplate").unwrap(),
@@ -682,15 +867,41 @@ fn metadata_and_vm_context() {
         .run(
             &mut d,
             None,
-            "assert(not pcall(function() workspace.Baseplate:AddTag('locked') end))"
+            cpp!(
+                r#"
+    check(!test(w("Baseplate"), "AddTag", {"locked"}));
+"#
+            )
         )
         .is_empty());
     let mut d = DataModel::new();
     vm.start(&mut d);
-    assert!(vm.run(&mut d,None,"local r=game:GetService('RunService');assert(r:IsServer() and r:IsRunning() and not r:IsClient())").is_empty());
+    assert!(vm
+        .run(
+            &mut d,
+            None,
+            cpp!(
+                r#"
+    auto r = service("RunService");
+    check(r.Call("IsServer").b && r.Call("IsRunning").b && !r.Call("IsClient").b);
+"#
+            )
+        )
+        .is_empty());
     let mut client = Runtime::new().unwrap();
     assert!(client.start_player(&mut d, None).0.is_some());
-    assert!(client.run(&mut d,None,"local r=game:GetService('RunService');assert(r:IsClient() and not r:IsServer() and not r:IsEdit())").is_empty());
+    assert!(client
+        .run(
+            &mut d,
+            None,
+            cpp!(
+                r#"
+    auto r = service("RunService");
+    check(r.Call("IsClient").b && !r.Call("IsServer").b && !r.Call("IsEdit").b);
+"#
+            )
+        )
+        .is_empty());
 }
 
 #[test]
@@ -700,34 +911,36 @@ fn value_objects_fire_changed_and_round() {
     let out = vm.run(
         &mut d,
         None,
-        r#"
-        local n = Instance.new('IntValue', workspace)
-        n.Value = 2.6
-        assert(n.Value == 3)
-        n.Changed:Connect(function(v)
-            workspace:SetAttribute('seen', v)
-            workspace:SetAttribute('count', (workspace:GetAttribute('count') or 0) + 1)
-        end)
-        n.Value = 7
-        n.Value = 7
-        local s = Instance.new('StringValue', workspace)
-        s.Value = 'hi'
-        assert(s.Value == 'hi')
-        local target = Instance.new('Part', workspace)
-        local o = Instance.new('ObjectValue', workspace)
-        assert(o.Value == nil)
-        o.Changed:Connect(function() workspace:SetAttribute('hits', (workspace:GetAttribute('hits') or 0) + 1) end)
-        o.Value = target
-        assert(o.Value == o.Value, 'an instance equals itself')
-        assert(o.Value == target)
-        target:Destroy()
-        assert(o.Value == nil, 'destroyed targets read as nil')
-        local c = Instance.new('CFrameValue', workspace)
-        assert(c.Value.Position == Vector3.zero)
-        c.Value = CFrame.new(1, 2, 3)
-        assert(c.Value.Position == Vector3.new(1, 2, 3))
-        print('ok')
-    "#,
+        cpp!(
+            r#"
+    auto n = make("IntValue");
+    n["Value"] = 2.6;
+    check(num(n, "Value") == 3);
+    n.Connect("Changed", [](double v) {
+        ws().Call("SetAttribute", {"seen", v});
+        ws().Call("SetAttribute", {"count", ws().Call("GetAttribute", {"count"}).As<int>() + 1});
+    });
+    n["Value"] = 7;
+    n["Value"] = 7;
+    auto s = make("StringValue");
+    s["Value"] = "hi";
+    check(str(s, "Value") == "hi");
+    auto target = make("Part"), o = make("ObjectValue");
+    check(!ref(o, "Value"));
+    o.Connect("Changed", [] {
+        ws().Call("SetAttribute", {"hits", ws().Call("GetAttribute", {"hits"}).As<int>() + 1});
+    });
+    o["Value"] = target;
+    check(ref(o, "Value") == ref(o, "Value") && ref(o, "Value") == target);
+    target.Destroy();
+    check(!ref(o, "Value"));
+    auto c = make("CFrameValue");
+    check(c.Get<CFrame>("Value").p == V());
+    c["Value"] = CFrame(1, 2, 3);
+    check(c.Get<CFrame>("Value").p == V(1, 2, 3));
+    P("ok");
+"#
+        ),
     );
     assert_eq!(out, vec![Message::Print("ok".into())], "{out:?}");
     assert!(vm.tick(&mut d, 0.1).is_empty());
@@ -745,23 +958,26 @@ fn bindables_connect_fire_and_invoke() {
     let out = vm.run(
         &mut d,
         None,
-        r#"
-        local e = Instance.new('BindableEvent', workspace)
-        local got
-        e.Event:Connect(function(a, b) got = a + b end)
-        e:Fire(2, 5)
-        assert(got == 7)
-        local w = Instance.new('BindableEvent', workspace)
-        task.spawn(function() print(w.Event:Wait()) end)
-        w:Fire('waited')
-        local f = Instance.new('BindableFunction', workspace)
-        f.OnInvoke = function(x) return x * 2, 'done' end
-        local a, b = f:Invoke(21)
-        assert(a == 42 and b == 'done')
-        assert(not pcall(function() Instance.new('BindableFunction', workspace):Invoke() end))
-        assert(not pcall(function() e:Invoke() end))
-        print('ok')
-    "#,
+        cpp!(
+            r#"
+    auto e = make("BindableEvent");
+    static int got = 0;
+    e.Connect("Event", [](const Args &a) { got = a[0].num + a[1].num; });
+    e.Call("Fire", {2, 5});
+    auto bell = make("BindableEvent");
+    task::spawn([bell]() -> Task {
+        auto args = co_await NextEvent(bell, "Event");
+        P(args.at(0).str);
+    });
+    bell.Call("Fire", {"waited"});
+    auto f = make("BindableFunction");
+    f.OnInvoke("OnInvoke", [](const Args &a) { return Args{a[0].num * 2, "done"}; });
+    auto result = co_await Invoke(f, "Invoke", {21});
+    check(got == 7 && result[0].num == 42 && result[1].str == "done");
+    check(!test(make("BindableFunction"), "Invoke") && !test(e, "Invoke"));
+    P("ok");
+"#
+        ),
     );
     assert_eq!(
         out,
@@ -777,12 +993,14 @@ fn debris_removes_items_after_their_lifetime() {
     let out = vm.run(
         &mut d,
         None,
-        r#"
-        local p = Instance.new('Part', workspace)
-        p.Name = 'Brief'
-        game:GetService('Debris'):AddItem(p, 0.5)
-        assert(workspace:FindFirstChild('Brief'))
-    "#,
+        cpp!(
+            r#"
+    auto p = make("Part");
+    p["Name"] = "Brief";
+    service("Debris").Call("AddItem", {p, .5});
+    check(w("Brief"));
+"#
+        ),
     );
     assert!(out.is_empty(), "{out:?}");
     vm.tick(&mut d, 0.25);
@@ -798,31 +1016,30 @@ fn weld_parts_read_back_as_instances_and_survive_renames() {
     let out = vm.run(
         &mut d,
         None,
-        r#"
-        local a = Instance.new('Part', workspace)
-        a.Name = 'Base'
-        local b = Instance.new('Part', workspace)
-        b.Name = 'Arm'
-        local w = Instance.new('WeldConstraint', a)
-        assert(w.Part0 == nil and w.Part1 == nil)
-        w.Part0 = a
-        w.Part1 = b
-        assert(w.Part0 == a and w.Part1 == b)
-        assert(w.Enabled == true)
-        local seen = 0
-        w:GetPropertyChangedSignal('Part1'):Connect(function() seen += 1 end)
-        w.Part1 = nil
-        task.wait()
-        assert(w.Part1 == nil and seen == 1)
-        assert(not pcall(function() w.Part0 = workspace end))
-        assert(not pcall(function() w.Part0 = 5 end))
-        local weld = Instance.new('Weld', a)
-        weld.Part0 = b
-        assert(weld.Part0 == b)
-        b:Destroy()
-        assert(weld.Part0 == nil)
-        print('ok')
-    "#,
+        cpp!(
+            r#"
+    auto a = make("Part"), b = make("Part");
+    a["Name"] = "Base";
+    b["Name"] = "Arm";
+    auto joint = make("WeldConstraint", a);
+    check(!ref(joint, "Part0") && !ref(joint, "Part1"));
+    joint["Part0"] = a;
+    joint["Part1"] = b;
+    check(ref(joint, "Part0") == a && ref(joint, "Part1") == b && flag(joint, "Enabled"));
+    static int seen = 0;
+    joint.Call("GetPropertyChangedSignal", {"Part1"}).As<I>().Connect("Changed", [] { ++seen; });
+    joint.Set("Part1", nullptr);
+    co_await task::wait();
+    check(!ref(joint, "Part1") && seen == 1);
+    check(!test(joint, "set", {"Part0", ws()}) && !test(joint, "set", {"Part0", 5}));
+    auto weld = make("Weld", a);
+    weld["Part0"] = b;
+    check(ref(weld, "Part0") == b);
+    b.Destroy();
+    check(!ref(weld, "Part0"));
+    P("ok");
+"#
+        ),
     );
     let mut out = out;
     for _ in 0..3 {
@@ -839,38 +1056,52 @@ fn remote_events_loop_back_in_one_vm() {
     let out = vm.run(
         &mut d,
         None,
-        r#"
-        local r = Instance.new('RemoteEvent', workspace)
-        local got
-        r.OnServerEvent:Connect(function(player, a, b) got = {player.Name, a, b} end)
-        r:FireServer('x', 2)
-        assert(got and got[1] == 'Player' and got[2] == 'x' and got[3] == 2)
-        local client
-        r.OnClientEvent:Connect(function(a, t) client = {a, t.k} end)
-        r:FireAllClients('all', {k = 'v'})
-        assert(client[1] == 'all' and client[2] == 'v')
-        r:FireClient(game.Players.LocalPlayer, 'one', {k = 'w'})
-        assert(client[1] == 'one' and client[2] == 'w')
-        assert(not pcall(function() r:FireClient(nil) end))
-        assert(not pcall(function() Instance.new('RemoteFunction', workspace):FireServer() end))
-        local f = Instance.new('RemoteFunction', workspace)
-        f.OnServerInvoke = function(player, x) return x + 1, player.Name end
-        local n, name = f:InvokeServer(41)
-        assert(n == 42 and name == 'Player')
-        f.OnClientInvoke = function(x) error('boom') end
-        assert(not pcall(function() f:InvokeClient(game.Players.LocalPlayer, 1) end))
-        local g = Instance.new('RemoteFunction', workspace)
-        assert(not pcall(function() g:InvokeServer() end))
-        f.OnServerInvoke = function(player) task.wait(0.1) return 'late' end
-        local late
-        task.spawn(function() late = f:InvokeServer() end)
-        assert(late == nil)
-        print('ok')
-    "#,
+        cpp!(
+            r#"
+    auto r = make("RemoteEvent");
+    static int heard = 0;
+    r.Connect("OnServerEvent", [](const Args &a) {
+        check(a[0].As<I>().Name() == "Player" && a[1].str == "x" && a[2].num == 2);
+        ++heard;
+    });
+    r.Call("FireServer", {"x", 2});
+    r.Connect("OnClientEvent", [](const Args &a) {
+        check(a[0].str == (heard == 1 ? "all" : "one") &&
+              str(a[1].As<I>(), "k") == (heard == 1 ? "v" : "w"));
+        ++heard;
+    });
+    r.Call("FireAllClients", {"all", Value::Dictionary({{"k", "v"}})});
+    auto player = ref(service("Players"), "LocalPlayer");
+    r.Call("FireClient", {player, "one", Value::Dictionary({{"k", "w"}})});
+    check(!test(r, "FireClient", {nullptr}) && !test(make("RemoteFunction"), "FireServer"));
+    auto f = make("RemoteFunction");
+    auto c = f.OnInvoke("OnServerInvoke",
+                        [](const Args &a) { return Args{a[1].num + 1, a[0].As<I>().Name()}; });
+    auto ans = co_await Invoke(f, "InvokeServer", {41});
+    check(heard == 3 && ans[0].num == 42 && ans[1].str == "Player");
+    c.Disconnect();
+    check(!test(make("RemoteFunction"), "InvokeServer"));
+    f.OnInvoke("OnClientInvoke", [](const Args &) { return InvokeError{"boom"}; });
+    auto err = co_await TryInvoke(f, "InvokeClient", {player, 1});
+    check(!err.ok && err.error == "boom");
+    f.Connect("OnServerInvoke", [f](const Args &a) {
+        task::delay(.1, [f, id = a[0]] { f.Call("Respond", {id, "late"}); });
+    });
+    auto request = f.Call("InvokeServer").As<I>();
+    static bool late = false;
+    request.Once("Result", [](const Args &a) {
+        check(a[0].b && a[1].str == "late");
+        late = true;
+        P("late");
+    });
+    check(!late);
+    P("ok");
+"#
+        ),
     );
     assert_eq!(out, vec![Message::Print("ok".into())], "{out:?}");
-    vm.tick(&mut d, 0.2);
-    vm.tick(&mut d, 0.2);
+    assert_eq!(vm.tick(&mut d, 0.2), vec![Message::Print("late".into())]);
+    assert!(vm.tick(&mut d, 0.2).is_empty());
 }
 
 #[test]
@@ -890,23 +1121,31 @@ fn remote_events_cross_between_bridged_vms() {
     let out = server.run(
         &mut d,
         None,
-        r#"
-        workspace.Ping.OnServerEvent:Connect(function(player, text, where)
-            print('server got ' .. text .. ' from ' .. player.Name .. ' at ' .. tostring(where.X))
-            workspace.Ping:FireAllClients('pong', workspace.Ping)
-        end)
-        workspace.Ask.OnServerInvoke = function(player, n) return n * 2 end
-    "#,
+        cpp!(
+            r#"
+    auto r = w("Ping");
+    r.Connect("OnServerEvent", [r](const Args &a) {
+        P("server got", a[1].str, "from", a[0].As<I>().Name(), "at", a[2].As<V>().x);
+        r.Call("FireAllClients", {"pong", r});
+    });
+    w("Ask").OnInvoke("OnServerInvoke", [](const Args &a) { return Args{a[1].num * 2}; });
+"#
+        ),
     );
     assert!(out.is_empty(), "{out:?}");
     let out = client.run(
         &mut d,
         None,
-        r#"
-        workspace.Ping.OnClientEvent:Connect(function(text, obj) print('client got ' .. text .. ' ' .. obj.Name) end)
-        workspace.Ping:FireServer('ping', Vector3.new(7, 0, 0))
-        task.spawn(function() print('answer ' .. workspace.Ask:InvokeServer(21)) end)
-    "#,
+        cpp!(
+            r#"
+    auto r = w("Ping");
+    r.Connect("OnClientEvent",
+              [](const Args &a) { P("client got", a[0].str, a[1].As<I>().Name()); });
+    r.Call("FireServer", {"ping", V(7, 0, 0)});
+    auto a = co_await Invoke(w("Ask"), "InvokeServer", {21});
+    P("answer", a[0].num);
+"#
+        ),
     );
     assert!(out.is_empty(), "{out:?}");
     let mut seen = vec![];
@@ -942,44 +1181,48 @@ fn proximity_prompts_trigger_after_their_hold_duration() {
     let out = vm.run(
         &mut d,
         None,
-        r#"
-        local p = Instance.new('Part', workspace)
-        local prompt = Instance.new('ProximityPrompt', p)
-        assert(prompt.ActionText == 'Interact' and prompt.HoldDuration == 0)
-        local log = {}
-        prompt.Triggered:Connect(function() table.insert(log, 'triggered') end)
-        prompt.TriggerEnded:Connect(function() table.insert(log, 'ended') end)
-        prompt.PromptButtonHoldBegan:Connect(function() table.insert(log, 'began') end)
-        prompt:InputHoldBegin()
-        prompt:InputHoldEnd()
-        task.wait()
-        assert(table.concat(log, ',') == 'began,triggered,ended', table.concat(log, ','))
-        log = {}
-        prompt.HoldDuration = 0.3
-        prompt:InputHoldBegin()
-        task.wait(0.1)
-        assert(#log == 1)
-        task.wait(0.3)
-        assert(table.concat(log, ',') == 'began,triggered', table.concat(log, ','))
-        prompt:InputHoldEnd()
-        task.wait()
-        assert(log[3] == 'ended')
-        log = {}
-        prompt.Enabled = false
-        prompt:InputHoldBegin()
-        assert(#log == 0)
-        assert(not pcall(function() p:InputHoldBegin() end))
-        print('ok')
-    "#,
+        cpp!(
+            r#"
+    auto p = make("ProximityPrompt", make("Part"));
+    check(str(p, "ActionText") == "Interact" && num(p, "HoldDuration") == 0);
+    static S log;
+    p.Connect("Triggered", [] { log += "T"; });
+    p.Connect("TriggerEnded", [] { log += "E"; });
+    p.Connect("PromptButtonHoldBegan", [] { log += "B"; });
+    p.Call("InputHoldBegin");
+    p.Call("InputHoldEnd");
+    co_await task::wait();
+    check(log == "BTE");
+    log.clear();
+    p["HoldDuration"] = .3;
+    p.Call("InputHoldBegin");
+    co_await task::wait(.1);
+    check(log == "B");
+    co_await task::wait(.3);
+    check(log == "BT");
+    p.Call("InputHoldEnd");
+    co_await task::wait();
+    check(log == "BTE");
+    log.clear();
+    p["Enabled"] = false;
+    p.Call("InputHoldBegin");
+    co_await task::wait();
+    check(log.empty() && !test(ref(p, "Parent"), "InputHoldBegin"));
+    P("ok");
+"#
+        ),
     );
     assert!(out.is_empty(), "{out:?}");
+    let mut completions = 0;
     for _ in 0..20 {
         let logs = vm.tick(&mut d, 0.05);
+        completions += usize::from(!logs.is_empty());
         assert!(
             logs.is_empty() || logs == vec![Message::Print("ok".into())],
             "{logs:?}"
         );
     }
+    assert_eq!(completions, 1);
 }
 
 #[test]
@@ -1000,12 +1243,14 @@ fn proximity_prompts_follow_the_player_and_the_key() {
     let out = vm.run(
         &mut d,
         None,
-        r#"
-        local prompt = workspace.Door.ProximityPrompt
-        prompt.PromptShown:Connect(function() print('shown') end)
-        prompt.PromptHidden:Connect(function() print('hidden') end)
-        prompt.Triggered:Connect(function(who) print('triggered ' .. who.Name) end)
-    "#,
+        cpp!(
+            r#"
+    auto p = child(w("Door"), "ProximityPrompt");
+    p.Connect("PromptShown", [] { P("shown"); });
+    p.Connect("PromptHidden", [] { P("hidden"); });
+    p.Connect("Triggered", [](I who) { P("triggered", who.Name()); });
+"#
+        ),
     );
     assert!(out.is_empty(), "{out:?}");
     let step = |vm: &mut Runtime, d: &mut DataModel, keys: &[&str]| {
@@ -1055,13 +1300,15 @@ fn click_detectors_fire_for_a_player_in_range() {
     let out = vm.run(
         &mut d,
         None,
-        r#"
-        local c = workspace.Button.ClickDetector
-        c.MouseClick:Connect(function(who) print('click ' .. who.Name) end)
-        c.RightMouseClick:Connect(function() print('right') end)
-        c.MouseHoverEnter:Connect(function() print('enter') end)
-        c.MouseHoverLeave:Connect(function() print('leave') end)
-    "#,
+        cpp!(
+            r#"
+    auto c = child(w("Button"), "ClickDetector");
+    c.Connect("MouseClick", [](I who) { P("click", who.Name()); });
+    c.Connect("RightMouseClick", [] { P("right"); });
+    c.Connect("MouseHoverEnter", [] { P("enter"); });
+    c.Connect("MouseHoverLeave", [] { P("leave"); });
+"#
+        ),
     );
     assert!(out.is_empty(), "{out:?}");
     let mut seen = vm.hover(&mut d, Some(button));
@@ -1125,41 +1372,46 @@ fn tools_equip_activate_and_unequip() {
     run_to_ok(
         &mut vm,
         &mut d,
-        r#"
-        local hero = workspace.Hero
-        local h = hero.Humanoid
-        local pack = Instance.new('Folder', hero)
-        pack.Name = 'Backpack'
-        local tool = Instance.new('Tool', pack)
-        tool.Name = 'Sword'
-        assert(tool.Enabled and tool.CanBeDropped and tool.RequiresHandle and tool.ToolTip == '')
-        local handle = Instance.new('Part', tool)
-        handle.Name = 'Handle'
-        handle.Position = Vector3.new(80, 1, 80)
-        local log = {}
-        tool.Equipped:Connect(function(mouse) table.insert(log, 'equipped:' .. mouse.Name) end)
-        tool.Unequipped:Connect(function() table.insert(log, 'unequipped') end)
-        tool.Activated:Connect(function() table.insert(log, 'activated') end)
-        tool:Activate()
-        task.wait()
-        assert(#log == 0, 'not equipped yet: ' .. table.concat(log, ','))
-        h:EquipTool(tool)
-        assert(tool.Parent == hero, 'tool moves into the character')
-        assert(handle.Anchored and not handle.CanCollide, 'handle is held')
-        tool:Activate()
-        tool.Enabled = false
-        tool:Activate()
-        tool.Enabled = true
-        task.wait()
-        assert(table.concat(log, ',') == 'equipped:Mouse,activated', table.concat(log, ','))
-        h:UnequipTools()
-        task.wait()
-        assert(tool.Parent == pack, 'tool returns to the backpack')
-        assert(not handle.Anchored and handle.CanCollide, 'handle is released')
-        assert(log[3] == 'unequipped', table.concat(log, ','))
-        assert(not pcall(function() return tool.Nope end))
-        print('ok')
-    "#,
+        cpp!(
+            r#"
+    auto hero = w("Hero"), h = child(hero, "Humanoid"), pack = make("Folder", hero);
+    pack["Name"] = "Backpack";
+    auto tool = make("Tool", pack);
+    tool["Name"] = "Sword";
+    check(flag(tool, "Enabled") && flag(tool, "CanBeDropped") && flag(tool, "RequiresHandle") &&
+          str(tool, "ToolTip").empty());
+    auto handle = make("Part", tool);
+    handle["Name"] = "Handle";
+    handle["Position"] = V(80, 1, 80);
+    static S log;
+    tool.Connect("Equipped", [](I mouse) { log += "equipped:" + mouse.Name(); });
+    tool.Connect("Unequipped", [] { log += ",unequipped"; });
+    tool.Connect("Activated", [] { log += ",activated"; });
+    tool.Call("Activate");
+    co_await task::wait();
+    check(log.empty());
+    h.Call("EquipTool", {tool});
+    check(ref(tool, "Parent") == hero && flag(handle, "Anchored") && !flag(handle, "CanCollide"));
+    tool.Call("Activate");
+    tool["Enabled"] = false;
+    tool.Call("Activate");
+    tool["Enabled"] = true;
+    co_await task::wait();
+    check(log == "equipped:Mouse,activated");
+    static int released = 0;
+    tool.Connect("Deactivated", [] { ++released; });
+    tool.Call("Deactivate");
+    tool.Call("Deactivate");
+    co_await task::wait();
+    check(released == 1 && !test(h, "Deactivate"));
+    h.Call("UnequipTools");
+    co_await task::wait();
+    check(ref(tool, "Parent") == pack && !flag(handle, "Anchored") && flag(handle, "CanCollide") &&
+          log == "equipped:Mouse,activated,unequipped");
+    check(!test(tool, "get", {"Nope"}));
+    P("ok");
+"#
+        ),
         10,
     );
 }
@@ -1174,15 +1426,16 @@ fn tools_are_picked_up_hotbar_equipped_and_dropped() {
     run_to_ok(
         &mut vm,
         &mut d,
-        r#"
-        local tool = Instance.new('Tool', workspace)
-        local handle = Instance.new('Part', tool)
-        handle.Name = 'Handle'
-        handle.Position = Vector3.new(2, 1, 0)
-        task.wait(0.3)
-        assert(tool.Parent == workspace.Hero.Backpack, 'picked up when walked into')
-        print('ok')
-    "#,
+        cpp!(
+            r#"
+    auto tool = make("Tool"), h = make("Part", tool);
+    h["Name"] = "Handle";
+    h["Position"] = V(2, 1, 0);
+    co_await task::wait(.3);
+    check(ref(tool, "Parent") == child(w("Hero"), "Backpack"));
+    P("ok");
+"#
+        ),
         8,
     );
     let tool = d.child(pack, "Tool").expect("tool is in the backpack");
@@ -1218,25 +1471,24 @@ fn accessories_follow_the_head() {
     run_to_ok(
         &mut vm,
         &mut d,
-        r#"
-        local hero = workspace.Hero
-        local hat = Instance.new('Accessory')
-        local handle = Instance.new('Part', hat)
-        handle.Name = 'Handle'
-        handle.Size = Vector3.new(1, 1, 1)
-        assert(hat.AccessoryType == 1, 'Hat is the default type')
-        hero.Humanoid:AddAccessory(hat)
-        task.wait(0.2)
-        assert(#hero.Humanoid:GetAccessories() == 1)
-        local y = handle.Position.Y
-        assert(math.abs(y - 7) < 0.1, 'hat sits on top of the head: ' .. y)
-        hero.Head.Position = Vector3.new(0, 10, 0)
-        task.wait(0.2)
-        assert(math.abs(handle.Position.Y - 11) < 0.1, 'hat follows the head')
-        hero.Humanoid:RemoveAccessories()
-        assert(#hero.Humanoid:GetAccessories() == 0)
-        print('ok')
-    "#,
+        cpp!(
+            r#"
+    auto hero = w("Hero"), hat = make("Accessory"), h = make("Part", hat),
+         hum = child(hero, "Humanoid");
+    h["Name"] = "Handle";
+    h["Size"] = V(1, 1, 1);
+    check(num(hat, "AccessoryType") == 1);
+    hum.Call("AddAccessory", {hat});
+    co_await task::wait(.2);
+    check(hum.Call("GetAccessories").items.size() == 1 && std::abs(vec(h, "Position").y - 7) < .1);
+    child(hero, "Head")["Position"] = V(0, 10, 0);
+    co_await task::wait(.2);
+    check(std::abs(vec(h, "Position").y - 11) < .1);
+    hum.Call("RemoveAccessories");
+    check(hum.Call("GetAccessories").items.empty());
+    P("ok");
+"#
+        ),
         10,
     );
 }
@@ -1253,26 +1505,31 @@ fn seats_seat_the_player_and_release_on_jump() {
     run_to_ok(
         &mut vm,
         &mut d,
-        r#"
-        local seat = workspace.Seat
-        local h = workspace.Hero.Humanoid
-        assert(seat.Occupant == nil and seat.Disabled == false and h.SeatPart == nil)
-        local log = {}
-        h.Seated:Connect(function(active, part) table.insert(log, tostring(active) .. ':' .. tostring(part == seat)) end)
-        seat.Disabled = true
-        assert(seat:Sit(h) == false, 'disabled seats refuse')
-        seat.Disabled = false
-        assert(seat:Sit(h) == true)
-        task.wait(0.1)
-        assert(seat.Occupant == h and h.SeatPart == seat and h.Sit)
-        local root = workspace.Hero.HumanoidRootPart
-        assert(root.Anchored and math.abs(root.Position.X - 30) < 0.01 and math.abs(root.Position.Y - 2.6) < 0.01, tostring(root.Position))
-        h.Sit = false
-        task.wait(0.1)
-        assert(seat.Occupant == nil and h.SeatPart == nil and not root.Anchored)
-        assert(table.concat(log, ',') == 'true:true,false:false', table.concat(log, ','))
-        print('ok')
-    "#,
+        cpp!(
+            r#"
+    auto seat = w("Seat"), hero = w("Hero"), h = child(hero, "Humanoid");
+    check(!ref(seat, "Occupant") && !flag(seat, "Disabled") && !ref(h, "SeatPart"));
+    static S log;
+    h.Connect("Seated", [seat](const Args &a) {
+        log += (a[0].b ? "true:" : "false:");
+        log += a[1].As<I>() == seat ? "true" : "false";
+    });
+    seat["Disabled"] = true;
+    check(!seat.Call("Sit", {h}).b);
+    seat["Disabled"] = false;
+    check(seat.Call("Sit", {h}).b);
+    co_await task::wait(.1);
+    check(ref(seat, "Occupant") == h && ref(h, "SeatPart") == seat && flag(h, "Sit"));
+    auto r = child(hero, "HumanoidRootPart");
+    check(flag(r, "Anchored") && std::abs(vec(r, "Position").x - 30) < .01 &&
+          std::abs(vec(r, "Position").y - 2.6) < .01);
+    h["Sit"] = false;
+    co_await task::wait(.1);
+    check(!ref(seat, "Occupant") && !ref(h, "SeatPart") && !flag(r, "Anchored") &&
+          log == "true:truefalse:false");
+    P("ok");
+"#
+        ),
         10,
     );
     // Standing next to the seat again sits down once the exit cool-down is over;
@@ -1324,7 +1581,13 @@ fn vehicle_seats_report_throttle_and_steer() {
     let out = vm.run(
         &mut d,
         None,
-        "local s = workspace.VehicleSeat assert(s.ThrottleFloat == -1 and s.Occupant ~= nil) print('ok')",
+        cpp!(
+            r#"
+    auto s = w("VehicleSeat");
+    check(num(s, "ThrottleFloat") == -1 && ref(s, "Occupant"));
+    P("ok");
+"#
+        ),
     );
     assert_eq!(out, vec![Message::Print("ok".into())]);
 }
@@ -1336,28 +1599,53 @@ fn native_part_joint_and_mover_classes_work_from_scripts() {
     let out = vm.run(
         &mut d,
         None,
-        r#"
-        for _, name in {'WedgePart', 'CornerWedgePart', 'TrussPart'} do
-            local part = Instance.new(name, workspace)
-            assert(part.ClassName == name and part:IsA('BasePart'))
-            part.Anchored = true
-        end
-        local a = Instance.new('Attachment', workspace.WedgePart)
-        for _, name in {'HingeConstraint', 'BallSocketConstraint', 'PrismaticConstraint',
-            'SpringConstraint', 'RopeConstraint', 'RodConstraint'} do
-            local joint = Instance.new(name, workspace.WedgePart)
-            joint.Attachment0 = a
-            assert(joint.Attachment0 == a)
-            assert(not pcall(function() joint.Attachment1 = workspace.TrussPart end))
-        end
-        for _, name in {'LinearVelocity', 'AngularVelocity', 'VectorForce', 'Torque'} do
-            local mover = Instance.new(name, workspace.TrussPart)
-            mover.Vector = Vector3.new(1, 2, 3)
-            assert(mover.Vector.Y == 2)
-        end
-        Instance.new('AlignPosition', workspace.TrussPart).Position = Vector3.new(0, 9, 0)
-        Instance.new('AlignOrientation', workspace.TrussPart).Rotation = Vector3.new(0, 90, 0)
-    "#,
+        cpp!(
+            r#"
+    for (auto name : {"WedgePart", "CornerWedgePart", "TrussPart"}) {
+        auto p = make(name);
+        check(str(p, "ClassName") == name && p.IsA("BasePart"));
+        p["Anchored"] = true;
+    }
+    auto a = make("Attachment", w("WedgePart"));
+    for (auto name : {"HingeConstraint", "BallSocketConstraint", "PrismaticConstraint",
+                      "SpringConstraint", "RopeConstraint", "RodConstraint"}) {
+        auto j = make(name, w("WedgePart"));
+        j["Attachment0"] = a;
+        check(ref(j, "Attachment0") == a && !test(j, "set", {"Attachment1", w("TrussPart")}));
+    }
+    for (auto name : {"LinearVelocity", "AngularVelocity", "VectorForce", "Torque"}) {
+        auto m = make(name, w("TrussPart"));
+        m["Vector"] = V(1, 2, 3);
+        check(vec(m, "Vector").y == 2);
+    }
+    make("AlignPosition", w("TrussPart"))["Position"] = V(0, 9, 0);
+    make("AlignOrientation", w("TrussPart"))["Rotation"] = V(0, 90, 0);
+"#
+        ),
     );
     assert_eq!(out, vec![], "{out:?}");
+}
+
+#[test]
+fn transforms_round_trip() {
+    let mut d = DataModel::new();
+    let mut vm = Runtime::new().unwrap();
+    assert_eq!(
+        vm.run(
+            &mut d,
+            None,
+            cpp!(
+                r#"
+    auto p = make("Part");
+    p["CFrame"] = CFrame(1, 2, 3) * CFrame::Angles(0, 1.57079633f, 0);
+    auto cf = p.Get<CFrame>("CFrame");
+    check(vec(p, "Position") == V(1, 2, 3));
+    check((cf.LookVector() + V(1, 0, 0)).Magnitude() < .001);
+    V one(1, 1, 1);
+    check((cf.Inverse() * (cf * one) - one).Magnitude() < .001);
+"#
+            )
+        ),
+        vec![]
+    );
 }

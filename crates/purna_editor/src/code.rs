@@ -5,14 +5,14 @@ fn highlight(ui: &Ui, buf: &str, _: f32) -> std::sync::Arc<egui::Galley> {
     let mut job = egui::text::LayoutJob::default();
     let mut rest = buf;
     let light = !ui.visuals().dark_mode;
-    let cpp = purna_script::is_cpp(buf);
+
     while let Some(c) = rest.chars().next() {
         let mut len = c.len_utf8();
         let mut color = ui.visuals().text_color();
-        if (!cpp && rest.starts_with("--")) || (cpp && rest.starts_with("//")) {
+        if rest.starts_with("//") {
             len = rest.find('\n').unwrap_or(rest.len());
             color = Color32::from_rgb(105, 158, 125)
-        } else if cpp && c == '#' {
+        } else if c == '#' {
             len = rest.find('\n').unwrap_or(rest.len());
             color = Color32::from_rgb(222, 134, 193)
         } else if matches!(c, '\'' | '"' | '`') {
@@ -40,32 +40,22 @@ fn highlight(ui: &Ui, buf: &str, _: f32) -> std::sync::Arc<egui::Galley> {
                 | "switch" | "case" | "default" | "try" | "catch" | "throw" | "nullptr"
                 | "true" | "false" | "return" | "if" | "else" | "for" | "while" | "do"
                 | "break" | "continue" | "std" | "string" | "vector" | "map" | "cout" | "endl"
-                    if cpp =>
-                {
+                | "co_await" | "co_return" => {
                     if light {
                         Color32::from_rgb(120, 50, 180)
                     } else {
                         Color32::from_rgb(205, 152, 255)
                     }
                 }
-                "local" | "function" | "end" | "return" | "if" | "then" | "else" | "elseif"
-                | "do" | "repeat" | "until" | "while" | "for" | "in" | "nil" | "true" | "false"
-                | "and" | "or" | "not" | "break" | "continue" | "type" => {
-                    if light {
-                        Color32::from_rgb(120, 50, 180)
-                    } else {
-                        Color32::from_rgb(205, 152, 255)
-                    }
-                }
-                "game" | "script" | "workspace" | "Vector3" | "Color3" | "print" | "warn"
-                | "math" | "CFrame" | "task" | "require" | "TweenInfo" | "Instance" => {
+                "game" | "script" | "workspace" | "Vector3" | "Color3" | "Print" | "Warn"
+                | "purna" | "CFrame" | "task" | "Task" | "TweenInfo" | "Instance" => {
                     if light {
                         Color32::DARK_BLUE
                     } else {
                         Color32::from_rgb(104, 189, 255)
                     }
                 }
-                "new" | "fromRGB" | "GetService" | "FindFirstChild" | "GetChildren" | "Clone"
+                "New" | "FromRGB" | "GetService" | "FindFirstChild" | "GetChildren" | "Clone"
                 | "Connect" => Color32::from_rgb(86, 203, 192),
                 _ if c.is_numeric() => Color32::from_rgb(223, 147, 60),
                 _ => color,
@@ -93,7 +83,7 @@ fn suggestions(src: &str, index: usize, force: bool) -> (usize, Vec<&'static str
         .next()
         .unwrap_or_default();
     let context = &before[..end - word.len()];
-    let options: &[&str] = if context.ends_with(r#"game:GetService(""#) {
+    let options: &[&str] = if context.ends_with(r#"game().GetService(""#) {
         &[
             "Players",
             "RunService",
@@ -102,7 +92,7 @@ fn suggestions(src: &str, index: usize, force: bool) -> (usize, Vec<&'static str
             "Workspace",
             "ReplicatedStorage",
         ]
-    } else if context.ends_with(r#"Instance.new(""#) {
+    } else if context.ends_with(r#"Instance::New(""#) {
         &[
             "Part",
             "Model",
@@ -114,16 +104,7 @@ fn suggestions(src: &str, index: usize, force: bool) -> (usize, Vec<&'static str
             "Constraint",
             "Vehicle",
         ]
-    } else if context.ends_with("workspace.") {
-        &[
-            "Camera",
-            "SpawnLocation",
-            "Baseplate",
-            "Player",
-            "Raycast",
-            "GetPartBoundsInBox",
-        ]
-    } else if context.ends_with("script.Parent.") {
+    } else if context.ends_with("[\"") {
         &[
             "Name",
             "ClassName",
@@ -133,68 +114,58 @@ fn suggestions(src: &str, index: usize, force: bool) -> (usize, Vec<&'static str
             "Color",
             "Archivable",
         ]
-    } else if context.ends_with('.') || context.ends_with(':') {
+    } else if context.ends_with('.') {
         &[
-            "Parent",
-            "Name",
-            "Position",
-            "Size",
-            "Color",
+            "Get",
+            "Set",
             "GetService",
             "FindFirstChild",
+            "FindFirstChildOfClass",
             "GetChildren",
+            "GetDescendants",
             "Clone",
             "Destroy",
-            "new",
-            "fromRGB",
+            "Name",
+            "Call",
+            "Connect",
+            "Once",
+            "Disconnect",
+            "IsA",
+            "SetParent",
+            "OnInvoke",
         ]
+    } else if context.ends_with("Instance::") {
+        &["New"]
+    } else if context.ends_with("Color3::") {
+        &["FromRGB"]
+    } else if context.ends_with("task::") {
+        &["delay", "spawn", "wait", "cancel", "defer"]
     } else if force || word.len() >= 2 {
         &[
+            "purna",
             "game",
             "workspace",
             "script",
-            "require",
             "Vector3",
             "Color3",
             "CFrame",
             "TweenInfo",
             "Instance",
-            "GetService",
-            "GetPlayers",
+            "RaycastParams",
+            "OverlapParams",
+            "NextEvent",
             "WaitForChild",
-            "Clone",
-            "Destroy",
-            "RenderStepped",
-            "UserInputService",
-            "IsKeyDown",
-            "GetChildren",
-            "GetPlayerFromCharacter",
-            "FindFirstChild",
-            "RunService",
-            "TweenService",
-            "Players",
-            "Lighting",
-            "LocalPlayer",
-            "Heartbeat",
-            "Connect",
-            "Disconnect",
-            "Completed",
-            "Position",
-            "Rotation",
-            "Anchored",
-            "Transparency",
-            "Raycast",
+            "Invoke",
+            "Task",
             "task",
-            "delay",
-            "spawn",
-            "wait",
-            "defer",
-            "cancel",
-            "function",
+            "co_await",
             "return",
-            "local",
-            "print",
-            "warn",
+            "auto",
+            "void",
+            "Start",
+            "Update",
+            "Print",
+            "Warn",
         ]
     } else {
         &[]
@@ -211,6 +182,7 @@ fn suggestions(src: &str, index: usize, force: bool) -> (usize, Vec<&'static str
 }
 #[derive(Default, Clone)]
 struct Check {
+    result: std::sync::Arc<std::sync::OnceLock<Option<(usize, String)>>>,
     hash: Option<egui::Id>,
     due: Option<f64>,
     error: Option<(usize, String)>,
@@ -248,7 +220,7 @@ fn matching_pair(source: &str, caret: usize) -> Option<(usize, usize)> {
             }
             continue;
         }
-        if c == '-' && chars.peek().is_some_and(|(_, ch)| *ch == '-') {
+        if c == '/' && chars.peek().is_some_and(|(_, ch)| *ch == '/') {
             comment = true;
             continue;
         }
@@ -272,11 +244,11 @@ fn matching_pair(source: &str, caret: usize) -> Option<(usize, usize)> {
     None
 }
 fn block(line: &str) -> bool {
-    let code = line.split("--").next().unwrap_or_default().trim();
-    code.ends_with('{')
-        || code.ends_with(" then") && !code.starts_with("elseif ")
-        || code.ends_with(" do")
-        || code.contains("function") && code.ends_with(')')
+    line.split("//")
+        .next()
+        .unwrap_or_default()
+        .trim_end()
+        .ends_with('{')
 }
 fn fold_end(lines: &[&str], start: usize) -> Option<usize> {
     let mut depth = 0;
@@ -284,7 +256,7 @@ fn fold_end(lines: &[&str], start: usize) -> Option<usize> {
         let t = line.trim_start();
         if block(t) {
             depth += 1;
-        } else if t == "end" || t.starts_with("end)") || t.starts_with('}') {
+        } else if t.starts_with('}') {
             depth -= 1;
             if depth == 0 {
                 return Some(i);
@@ -340,7 +312,8 @@ pub fn editor(ui: &mut Ui, e: &mut Editor, id: InstanceId) {
     }
     let diagnostic = ui.id().with(("diagnostic", id));
     let now = ui.input(|i| i.time);
-    let hash = Some(egui::Id::new((&src, d.name(id))));
+    let expanded = purna_script::expand_cpp(d, &src);
+    let hash = Some(egui::Id::new((&expanded, d.name(id))));
     let mut check = ui
         .data(|data| data.get_temp::<Check>(diagnostic))
         .unwrap_or_default();
@@ -349,17 +322,30 @@ pub fn editor(ui: &mut Ui, e: &mut Editor, id: InstanceId) {
             hash,
             due: Some(now + 0.4),
             error: None,
+            result: Default::default(),
         };
     }
     if let Some(due) = check.due {
         if now >= due {
             check.due = None;
-            check.error = purna_script::syntax_error(d.name(id).unwrap_or("Script"), &src)
-                .filter(|(_, msg)| !msg.contains("<eof>") && !msg.contains("Malformed string"));
+            let result = check.result.clone();
+            let ctx = ui.ctx().clone();
+            let name = d.name(id).unwrap_or("Script").to_owned();
+            std::thread::spawn(move || {
+                let error = match expanded {
+                    Ok(source) => purna_script::syntax_error(&name, &source),
+                    Err(e) => Some((1, e)),
+                };
+                let _ = result.set(error);
+                ctx.request_repaint();
+            });
         } else {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_secs_f64(due - now));
         }
+    }
+    if let Some(result) = check.result.get() {
+        check.error.clone_from(result)
     }
     ui.data_mut(|data| data.insert_temp(diagnostic, check.clone()));
     let mut jump = None;
@@ -567,8 +553,8 @@ pub fn editor(ui: &mut Ui, e: &mut Editor, id: InstanceId) {
                         lines
                             .split('\n')
                             .map(|s| {
-                                s.strip_prefix("--")
-                                    .map_or_else(|| format!("--{s}"), str::to_string)
+                                s.strip_prefix("//")
+                                    .map_or_else(|| format!("//{s}"), str::to_string)
                             })
                             .collect::<Vec<_>>()
                             .join("\n")
@@ -609,9 +595,9 @@ pub fn editor(ui: &mut Ui, e: &mut Editor, id: InstanceId) {
                                 } else if src[..at]
                                     .rsplit('\n')
                                     .next()
-                                    .is_some_and(|l| l.trim() == "end" && l.ends_with("    end"))
+                                    .is_some_and(|l| l.trim() == "}" && l.ends_with("    }"))
                                 {
-                                    src.replace_range(at - 7..at - 3, "");
+                                    src.replace_range(at - 5..at - 1, "");
                                     cursor.index -= 4;
                                 }
                             }
@@ -645,9 +631,9 @@ pub fn editor(ui: &mut Ui, e: &mut Editor, id: InstanceId) {
                             let hint = src[..byte(&src, cursor.index)].rsplit_once('(').and_then(
                                 |(prefix, _)| {
                                     [
-                                        ("game:GetService", "GetService(name: string)"),
-                                        ("Instance.new", "new(class: string, parent: Instance?)"),
-                                        ("Vector3.new", "new(x: number, y: number, z: number)"),
+                                        ("game().GetService", "GetService(std::string name)"),
+                                        ("Instance::New", "New(std::string cls, Instance parent)"),
+                                        ("Vector3", "Vector3(float x, float y, float z)"),
                                     ]
                                     .into_iter()
                                     .find_map(|(key, text)| prefix.ends_with(key).then_some(text))
@@ -757,10 +743,7 @@ pub fn editor(ui: &mut Ui, e: &mut Editor, id: InstanceId) {
 fn nested_brackets_and_folding() {
     assert_eq!(matching_pair(r#"f(")", {2})"#, 2), Some((1, 10)));
     assert_eq!(
-        fold_end(
-            &["local function f()", "if a then", "print(a)", "end", "end"],
-            0
-        ),
+        fold_end(&["void f() {", "if (a) {", "Print(a);", "}", "}"], 0),
         Some(4)
     );
 }

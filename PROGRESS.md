@@ -289,3 +289,10 @@ Linux: `cargo test -p purna_core -p purna_physics -p purna_script` — 11 çekir
 - `purna sdk` wasi-sdk 27.0'ı indirip doğruladı ve kurdu. Kayıtlı örnek 0 CLI'da 120 kare / 240 adım çalıştı. Editör testi kayıt sonrası derleme, Start, Update ve Stop'u denetliyor.
 - Derleme, fmt, Clippy ve `PURNA_REQUIRE_WASI=1` ile 186 test geçti. Dört benchmark atlandı. Altı örnek kazanıldı. Etkileşimli pencere elle denenmedi. C++ Script ekle, kaydet, yeniden aç, Play'de mavi CppPart hareketini ve Stop'ta kaybolduğunu kontrol et.
 - Sıradaki aşama 2. `docs/LUAU.md` sırasını izle.
+
+## Aşama 2 — Yalnız C++20
+
+- Luau ve mlua kaldırıldı. Rust sahne API’si, sinyaller, servisler ve oyuncu denetleyicisi doğrudan Wasm ile çalışıyor. Avatar ve Animate düzenlenebilir C++ kaynakları. ModuleScript, proje yoluyla eklenen bir C++ başlığıdır. Eski kaynaklar otomatik çevrilmez, geçiş için `docs/LUAU.md` dosyasına bakın.
+- Windows 11 x64 GNU, wasi-sdk 27.0 ve `PURNA_REQUIRE_WASI=1` ile derleme, fmt, Clippy ve 188 test geçti. Dört benchmark atlandı. Altı oyun testi geçti. CLI örnek 0, 240 adım çalıştı. Çevrimdışı parity 92/3462 bağlama, 92/92 C++ test çağrısı buldu. Bu sayı tam uyumluluk ölçümü değildir.
+- Elle denenmedi. Avatar → Animate kaynağında salınımı değiştirip kaydedin, yeniden açıp Play’de WASD, Space, kamera ve Stop’u deneyin. MSVC ve canlı AI sağlayıcısı sınanmadı.
+- Sıradaki aşama 3. `docs/CLASSES.md` sırasındaki ilk 10 boş sınıfla devam edin. Bu dal 1. aşamanın commit’ini de içerir.

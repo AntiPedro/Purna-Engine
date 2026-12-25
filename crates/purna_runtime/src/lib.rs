@@ -5,7 +5,7 @@ const DT: f64 = 1. / 120.;
 /// Inputs sampled once per render frame.
 #[derive(Default)]
 pub struct Input<'a> {
-    /// Held Luau key names.
+    /// Held key names.
     pub keys: Vec<&'a str>,
     /// Relative look motion in pixels.
     pub mouse: [f32; 2],
@@ -284,7 +284,7 @@ fn six_templates_boot_with_real_character() -> Result<(), Box<dyn std::error::Er
     Ok(())
 }
 #[test]
-fn luau_controls_motion_camera_and_jump() -> Result<(), Box<dyn std::error::Error>> {
+fn native_controls_motion_camera_and_jump() -> Result<(), Box<dyn std::error::Error>> {
     use purna_core::ClassName as C;
     let mut d = DataModel::new();
     let mut game = Play::start(&mut d, Mode::Test)?;
@@ -332,16 +332,28 @@ fn remote_events_and_prompts_cross_the_server_client_boundary(
         server,
         "Source",
         Value::Text(
-            "workspace.Hello.OnServerEvent:Connect(function(player, text) print('server heard ' .. text .. ' from ' .. player.Name) end)\n\
-             workspace.Button.ClickDetector.MouseClick:Connect(function(player) print('server click ' .. player.Name) end)"
-                .into(),
+            r#"#include <Purna.hpp>
+void Start(){
+ auto ws=purna::workspace();
+ ws.FindFirstChild("Hello").Connect("OnServerEvent",[](const Args& a){
+   purna::Print("server heard "+a[1].str+" from "+a[0].As<Instance>().Name());
+ });
+ ws.FindFirstChild("Button").FindFirstChild("ClickDetector").Connect("MouseClick",[](Instance p){
+   purna::Print("server click "+p.Name());
+ });
+}"#
+            .into(),
         ),
     )?;
     let local = d.create(C::LocalScript, d.service(C::StarterGui))?;
     d.set_property(
         local,
         "Source",
-        Value::Text("workspace.Hello:FireServer('hi')".into()),
+        Value::Text(
+            r#"#include <Purna.hpp>
+void Start(){purna::workspace().FindFirstChild("Hello").Call("FireServer",{"hi"});}"#
+                .into(),
+        ),
     )?;
     let mut s = Play::start(&mut d, Mode::Test)?;
     assert!(s.detectors);

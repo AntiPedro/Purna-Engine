@@ -598,6 +598,52 @@ mod tests {
         Ok(())
     }
     #[test]
+    fn edited_module_rebuilds_after_save_and_play() -> Result<()> {
+        let mut editor = Editor::default();
+        let shared = editor.model.service(C::ReplicatedStorage);
+        editor.add(shared, C::ModuleScript)?;
+        let module = editor.selection.ok_or("ModuleScript missing")?;
+        editor.model.set_name(module, "Settings")?;
+        editor.add_cpp_script(editor.model.service(C::ServerScriptService))?;
+        let script = editor.selection.ok_or("Script missing")?;
+        editor.model.set_property(
+            script,
+            "Source",
+            Value::Text(
+                r#"#include <Purna.hpp>
+#include "ReplicatedStorage.Settings"
+void Start() { purna::workspace().Call("SetAttribute", {"score", score}); }"#
+                    .into(),
+            ),
+        )?;
+        for score in [7, 42] {
+            let module = editor
+                .model
+                .resolve_path("ReplicatedStorage.Settings")
+                .ok_or("settings missing")?;
+            editor.model.set_property(
+                module,
+                "Source",
+                Value::Text(format!("constexpr int score = {score};")),
+            )?;
+            editor.model = DataModel::from_purna(&editor.model.to_purna()?)?;
+            editor.control("Play")?;
+            while editor.compiling.is_some() {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+                editor.poll_compile()?;
+            }
+            assert!(!editor.play.as_ref().ok_or("no Play")?.sim.has_errors());
+            let ws = editor.model.service(C::Workspace);
+            assert_eq!(
+                editor.model.attributes(ws)?.get("score"),
+                Some(&Value::Number(score.into()))
+            );
+            editor.control("Stop")?;
+            assert!(!editor.model.attributes(ws)?.contains_key("score"));
+        }
+        Ok(())
+    }
+    #[test]
     fn nested_folders_survive_project_roundtrip() -> Result<()> {
         let mut editor = Editor::default();
         editor.insert(C::Model)?;

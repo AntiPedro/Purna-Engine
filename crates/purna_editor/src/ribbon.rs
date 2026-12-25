@@ -278,7 +278,7 @@ impl Editor {
                     }
                 }
             });
-            for label in ["Avatar", "Movement", "Animate"] {
+            for label in ["Avatar", "Animate"] {
                 if ribbon_button(ui, label, false) {
                     self.open_starter(label)
                 }

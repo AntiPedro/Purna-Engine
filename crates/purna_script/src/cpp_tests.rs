@@ -32,12 +32,15 @@ fn detects_cpp_sources() {
     assert!(!cpp::is_cpp(
         "-- #include is only a comment mention\nprint(1)"
     ));
-    assert!(syntax_error("Cpp", "#include <Purna.hpp>\nthis is not luau").is_none());
+    assert!(syntax_error("Cpp", "#include <Purna.hpp>\nthis is invalid C++").is_some());
     let mut d = DataModel::new();
     let s = d
         .create(C::Script, d.service(C::ServerScriptService))
         .unwrap();
     d.set_property(s, "Source", Value::Text("#include <Purna.hpp>\n{".into()))
+        .unwrap();
+    assert!(validate(&d).is_err());
+    d.set_property(s, "Source", Value::Text(cpp::TEMPLATE.into()))
         .unwrap();
     validate(&d).unwrap();
 }
@@ -221,8 +224,20 @@ fn compile_errors_runtime_errors_and_limits_are_reported() {
         matches!(&logs[..], [Message::Error(e)] if e.contains("NoSuchThing")),
         "{logs:?}"
     );
-    // Luau keeps working next to C++.
-    assert_eq!(prints(&vm.run(&mut d, None, "print('luau')")), ["luau"]);
+    // The VM still runs a valid program after trapping, and rejects legacy code.
+    assert_eq!(
+        prints(&vm.run(
+            &mut d,
+            None,
+            r#"#include <Purna.hpp>
+void Start(){purna::Print("recovered");}"#
+        )),
+        ["recovered"]
+    );
+    assert!(matches!(
+        &vm.run(&mut d, None, "print('legacy')")[..],
+        [Message::Error(_)]
+    ));
 }
 
 /// `cargo test --release -p purna_script interpreter_speed -- --ignored --nocapture`
@@ -292,7 +307,8 @@ fn default_script_source_is_compilable_cpp() {
     let Some(purna_core::Value::Text(body)) = d.property(module, "Source") else {
         panic!("Source");
     };
-    assert!(!cpp::is_cpp(body), "ModuleScript has no C++ require yet");
+    assert!(cpp::is_cpp(body));
+    compile("WithModule", &format!("{source}\n{body}"));
     compile("DefaultScript", &source);
 }
 
@@ -393,4 +409,30 @@ void Start() { purna::workspace().FindFirstChild("Hello").Call("FireServer", {"h
     logs.extend(sv.deliver(&mut d, &packets));
     logs.extend(sv.tick(&mut d, 0.1));
     assert_eq!(prints(&logs), ["heard hi"]);
+}
+
+#[test]
+fn animator_step_and_fade_are_owned_by_the_animator() {
+    let src = cpp!(
+        r#"
+    auto m = make("Model"), h = make("Humanoid", m), a = make("Animation", m);
+    a["Length"] = 10;
+    auto t = h.Call("LoadAnimation", {a}).As<I>(), an = h.FindFirstChildOfClass("Animator");
+    t.Call("Play", {0});
+    t.Call("AdjustWeight", {.5, .2});
+    an.Call("StepAnimations", {.1});
+    check(std::abs(num(t, "WeightCurrent") - .75) < .001 && num(t, "TimePosition") == .1);
+    check(!test(h, "StepAnimations", {.1}));
+    t.Call("Stop", {.2});
+    check(flag(t, "IsPlaying"));
+    an.Call("StepAnimations", {.1});
+    check(flag(t, "IsPlaying") && num(t, "WeightCurrent") > 0);
+    an.Call("StepAnimations", {.1});
+    check(!flag(t, "IsPlaying") && num(t, "WeightCurrent") == 0);
+    t.Destroy();
+    check(!test(t, "Play"));
+    P("done");
+"#
+    );
+    assert_eq!(run_frames(src, "Tracks", 1).unwrap(), ["done"]);
 }

@@ -38,6 +38,7 @@ impl Assistant {
         let mut history = self.chat.clone();
         if let Some((_, last)) = history.last_mut() {
             last.push_str(&format!("\nSelected path: {}", json!(selection)));
+            last.push_str("\nUse only C++20 game code. Include <Purna.hpp> and define void Start() or void Update(float dt). Use Instance::New, purna::workspace(), part[\"Position\"] and .Call(). ModuleScripts are C++ headers included by dotted project path.");
             if self.config.tools {
                 last.push('\n');
                 last.push_str(tools::GUIDE)

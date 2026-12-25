@@ -1,6 +1,6 @@
 # Roblox class coverage plan
 
-`data/schema/classes.json` holds the full Roblox class list; `purna_support` says how much of each class Purna implements (`placeholder` classes cannot be created from Luau or the AI assistant). Each batch promotes classes only together with Luau tests.
+`data/schema/classes.json` holds the full Roblox class list; `purna_support` says how much of each class Purna implements (`placeholder` classes cannot be created from C++ or the AI assistant). Each batch promotes classes only together with C++ tests.
 
 | Batch | Classes | State |
 |---|---|---|
@@ -14,18 +14,18 @@
 | 6a | RemoteEvent, RemoteFunction (cross-VM during Play) | done (`partial`) |
 | 6b | Tool, Accessory, Seat, VehicleSeat | done (`partial`) |
 
-Rules: never reorder persisted class IDs, add a Luau assertion per method, and only mark a class `partial`/`full` when its behaviour runs.
+Rules: never reorder persisted class IDs, add a C++ assertion per method, and only mark a class `partial`/`full` when its behaviour runs.
 
 ## Batch 2 and 6a notes
 
-- `WeldConstraint`/`Weld`: `Part0`/`Part1` are stored as dotted full names (`Workspace.Door.Hinge`) so they survive save/load; Luau reads and writes them as Instances (nil once the target is destroyed or renamed away). The joint freezes the parts' pose at build time and is rebuilt only when the pair changes. `Weld.C0/C1` are not implemented.
-- `RemoteEvent`/`RemoteFunction`: during Play the server and client VMs are bridged. `FireServer`, `FireClient`, `FireAllClients`, `OnServerEvent`, `OnClientEvent`, `InvokeServer`, `InvokeClient`, `OnServerInvoke`, `OnClientInvoke` work across them (values: nil, booleans, numbers, strings, Vector3, Instances, Players and nested tables; CFrames and functions arrive as nil). A single VM, such as the command bar, loops messages back locally. There is one local player, so `FireClient(player, ...)` reaches that client.
+- `WeldConstraint`/`Weld`: `Part0`/`Part1` are stored as dotted full names (`Workspace.Door.Hinge`) so they survive save/load; C++ reads and writes them as Instances (nil once the target is destroyed or renamed away). The joint freezes the parts' pose at build time and is rebuilt only when the pair changes. `Weld.C0/C1` are not implemented.
+- `RemoteEvent`/`RemoteFunction`: during Play the server and client VMs are bridged. `FireServer`, `FireClient`, `FireAllClients`, `OnServerEvent`, `OnClientEvent`, `InvokeServer`, `InvokeClient`, `OnServerInvoke`, `OnClientInvoke` work across them (values: nil, booleans, numbers, strings, Vector3, Instances, Players and nested arrays, dictionaries and CFrames). A single VM, such as the command bar, loops messages back locally. There is one local player, so `FireClient(player, ...)` reaches that client.
 - `ProximityPrompt`: `Triggered`, `TriggerEnded`, `PromptShown`, `PromptHidden`, `PromptButtonHoldBegan/Ended`, `InputHoldBegin/End`, `HoldDuration`, `MaxActivationDistance`, `Enabled`, `KeyboardKeyCode` (E, F or R in the editor). No in-world prompt UI is drawn yet.
 - `ClickDetector`: `MouseClick`, `RightMouseClick`, `MouseHoverEnter/Leave` fire when the cursor is over the part in Play and the player is within `MaxActivationDistance`. Picking uses the existing renderer pick.
 
 ## Batch 6b notes
 
-- Gameplay members (`Tool.Equipped`, `Seat.Occupant`, `Humanoid:EquipTool` ...) are written in Luau in `purna_script/src/services.rs` and reached through the `member` hook in `object.rs`, which runs when a key is neither a property nor a child. They run on the client VM (or the only VM) and signals are mirrored to the server VM.
+- Gameplay logic lives in `purna_script/src/gameplay.rs`. The client handles local input and forwards tool, seat and prompt signals to the server.
 - `Seat` and `VehicleSeat` are base parts (rendered, simulated, weldable; `ClassName::is_base_part`). A player touching an enabled seat sits down after a 1.5 s exit cool-down; a fresh Space press, `Humanoid.Sit = false`, death or `Disabled` stands up. `Seat:Sit(humanoid)`, `Seat.Occupant`, `Humanoid.SeatPart` and `Humanoid.Seated` work. `VehicleSeat.Throttle/Steer` follow W/S and A/D while seated; driving constraints is up to scripts, like Roblox. The seated character is pinned (anchored) to the seat; no sit animation yet.
 - `Tool`: lives in `Player.Backpack` (a Folder filled from `StarterPack` on spawn) or in a character. `Equipped(mouse)`, `Unequipped`, `Activated`, `Deactivated`, `Tool:Activate()`, `Humanoid:EquipTool/UnequipTools`. In Play, keys 1-9 equip, left mouse activates, Backspace drops (`CanBeDropped`), and a tool lying in Workspace is picked up when its Handle is within 5 studs. The Handle follows the right hand (`GripPos` offsets it). `mouse` is a stub (`Hit`, `X`, `Y`, `Button1Down/Up`). No hotbar GUI yet.
 - `Accessory`: `Humanoid:AddAccessory/GetAccessories/RemoveAccessories`, or parent it to a character. The Handle follows Head/UpperTorso/LowerTorso by `AccessoryType`; `AttachmentPos` offsets it.
@@ -40,7 +40,7 @@ Rules: never reorder persisted class IDs, add a Luau assertion per method, and o
 
 ## Batch 3, 4 and 7 notes (C++ scripting milestone)
 
-All behaviour is in `services.rs` (Luau layer) and covered by `class_tests.rs`; scripts can be Luau or C++.
+Rust services in `services.rs` are exercised by C++ programs in `class_tests.rs`.
 
 - `Sound`: `Play/Pause/Resume/Stop`, `IsPlaying/IsPaused/IsLoaded`, `Playing`, `TimePosition`, `PlaybackSpeed`, `Looped` and the signals `Played, Paused, Resumed, Stopped, Ended, DidLoop`, plus `SoundService:PlayLocalSound`. Setting `Playing` or `TimePosition` from a script works. **No audio is produced** (no audio device or decoder); `TimeLength` is a writable property because the asset cannot be read. `SoundGroup` holds `Volume` and is referenced through `Sound.SoundGroup`.
 - `Animation`/`Animator`/`AnimationTrack`: `Animator:LoadAnimation`, `Humanoid:LoadAnimation` (creates the Animator), `GetPlayingAnimationTracks`, `StepAnimations`, `AnimationPlayed`; tracks have `Play/Stop/AdjustSpeed/AdjustWeight`, `IsPlaying`, `TimePosition`, `Speed`, `WeightCurrent/Target` with fades, `Priority`, `Looped`, `Stopped/Ended/DidLoop`. `Animation.Length` and `Animation.Looped` are Purna properties that stand in for the animation asset; **no bones are posed yet**. `Enum.AnimationPriority`, `Enum.NormalId`, `Enum.RollOffMode` were added.

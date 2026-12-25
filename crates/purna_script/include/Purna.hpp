@@ -23,7 +23,7 @@
 
 namespace purna_abi {
 // One marshalled value (56 bytes). Must match crates/purna_script/src/cpp.rs.
-enum Tag : uint32_t { NIL = 0, BOOL, NUMBER, STRING, REF, VEC3, CFRAME, ARRAY };
+enum Tag : uint32_t { NIL = 0, BOOL, NUMBER, STRING, REF, VEC3, CFRAME, ARRAY, DICTIONARY };
 struct Slot {
     uint32_t tag;
     uint32_t n;  // bool value, string length, ref handle or array length
@@ -88,6 +88,13 @@ struct CFrame {
     explicit CFrame(Vector3 v) : p(v) {}
     static CFrame Angles(float rx, float ry, float rz);
     Vector3 Position() const { return p; }
+    CFrame Inverse() const {
+        CFrame r;
+        for (int i=0; i<3; ++i)
+            for (int j=0; j<3; ++j) r.m[i*3+j] = m[j*3+i];
+        r.p = r * (-p);
+        return r;
+    }
     Vector3 RightVector() const { return {m[0], m[1], m[2]}; }
     Vector3 UpVector() const { return {m[3], m[4], m[5]}; }
     Vector3 LookVector() const { return {-m[6], -m[7], -m[8]}; }
@@ -118,6 +125,17 @@ public:
     float f[12] = {};
     std::vector<Value> items;
 
+    mutable std::vector<purna_abi::Slot> encoded;
+    Value(std::vector<Value> values) : tag(purna_abi::ARRAY), items(std::move(values)) {}
+    static Value Dictionary(std::initializer_list<std::pair<std::string,Value>> fields) {
+        Value v;
+        v.tag = purna_abi::DICTIONARY;
+        for (const auto& [key, value] : fields) {
+            v.items.emplace_back(key);
+            v.items.push_back(value);
+        }
+        return v;
+    }
     Value() = default;
     Value(std::nullptr_t) {}
     Value(bool v) : tag(purna_abi::BOOL), b(v) {}
@@ -147,6 +165,13 @@ public:
             case purna_abi::STRING:
                 s.n = (uint32_t)str.size();
                 s.ptr = (uint32_t)(uintptr_t)str.data();
+                break;
+            case purna_abi::ARRAY:
+            case purna_abi::DICTIONARY:
+                encoded.resize(items.size());
+                for (size_t i=0; i<items.size(); ++i) items[i].Encode(encoded[i]);
+                s.n = (uint32_t)items.size();
+                s.ptr = (uint32_t)(uintptr_t)encoded.data();
                 break;
             case purna_abi::REF: s.n = handle; break;
             case purna_abi::VEC3:
@@ -183,6 +208,14 @@ public:
 };
 
 using Args = std::vector<Value>;
+namespace purna {
+struct InvokeError { std::string message; };
+struct InvokeResult {
+    bool ok;
+    Args values;
+    std::string error;
+};
+} // namespace purna
 
 inline Value Call(uint32_t handle, const std::string& name, const Args& args) {
     std::vector<purna_abi::Slot> slots(args.size() + 1);
@@ -254,7 +287,7 @@ public:
     bool Connected() const { return id_ >= 0 && purna_detail::callbacks().count(callback_); }
 };
 
-// Any scene object (or service / Luau table the engine hands out).
+// Any scene object (or service / result record the engine hands out).
 class Instance {
     uint32_t h_ = 0;
 public:
@@ -323,6 +356,19 @@ public:
         return Connection(
             purna_abi::p_connect(h_, event.data(), (uint32_t)event.size(), key), key);
     }
+    // Handlers return one or more values. A request is delivered to the
+    // owning module without re-entering its running WebAssembly stack.
+    template<class F> Connection OnInvoke(const std::string& event, F handler) const {
+        return Connect(event, [self=*this, handler](const Args& args) {
+            auto reply = handler(Args(args.begin()+1, args.end()));
+            if constexpr (std::is_same_v<decltype(reply), purna::InvokeError>) {
+                self.Call("Reject", {args.at(0), reply.message});
+            } else {
+                reply.insert(reply.begin(), args.at(0));
+                self.Call("Respond", reply);
+            }
+        });
+    }
     // Like Connect, but disconnects before running the callback the first time.
     template <class F> Connection Once(const std::string& event, F fn) const {
         auto connection = std::make_shared<Connection>();
@@ -386,7 +432,7 @@ inline void Print(const std::string& s) { purna_abi::p_log(0, s.data(), (uint32_
 inline void Warn(const std::string& s) { purna_abi::p_log(1, s.data(), (uint32_t)s.size()); }
 }  // namespace purna
 
-// Waiting without blocking the engine: the C++ counterpart of Luau's `task` library.
+// Waiting without blocking the engine: frame-based C++20 coroutines.
 //
 //     purna::Task blink(Instance part) {
 //         co_await purna::task::wait(1.0);                   // task.wait(1)
@@ -419,6 +465,7 @@ inline std::map<uint32_t, Timer>& timers() {
 }
 inline double now = 0;
 inline uint32_t next_id = 1;
+inline std::vector<std::function<void()>> afterTimers;
 inline void step(double dt) {
     now += dt;
     std::vector<std::pair<double, uint32_t>> due;
@@ -434,6 +481,8 @@ inline void step(double dt) {
         timers().erase(found);
         run();
     }
+    auto poll = std::exchange(afterTimers, {});
+    for (auto& f : poll) f();
 }
 }  // namespace detail
 
@@ -475,6 +524,67 @@ struct NextEvent {
         });
     }
     Args await_resume() { return std::move(result); }
+};
+struct TryInvoke : NextEvent {
+    TryInvoke(Instance object, const std::string& method, const Args& args = {})
+        : NextEvent(object.Call(method, args).As<Instance>(), "Result") {}
+    InvokeResult await_resume() {
+        if (result.empty() || !result.front().As<bool>())
+            return {false, {}, result.size() > 1 ? result[1].str : "invoke failed"};
+        result.erase(result.begin());
+        return {true, std::move(result), {}};
+    }
+};
+struct Invoke : TryInvoke {
+    using TryInvoke::TryInvoke;
+    Args await_resume() {
+        auto reply = TryInvoke::await_resume();
+        if (!reply.ok) {
+            Warn(reply.error);
+            __builtin_trap();
+        }
+        return std::move(reply.values);
+    }
+};
+struct ChildAwaiter {
+    Instance parent;
+    std::string name;
+    double deadline;
+    Instance result;
+    bool await_ready() {
+        result = parent.FindFirstChild(name);
+        return result.Valid() || task::detail::now >= deadline;
+    }
+    void await_suspend(std::coroutine_handle<> h) {
+        task::detail::afterTimers.emplace_back([this,h] {
+            if (await_ready()) h.resume();
+            else await_suspend(h);
+        });
+    }
+    Instance await_resume() { return result; }
+};
+inline ChildAwaiter WaitForChild(Instance parent, std::string name, double timeout = INFINITY) {
+    return {parent, std::move(name), task::detail::now + timeout, {}};
+}
+struct RaycastParams {
+    Args FilterDescendantsInstances;
+    int FilterType = 0, MaxParts = 0;
+    bool RespectCanCollide = false;
+    std::string CollisionGroup = "Default";
+    void AddToFilter(Instance i) { FilterDescendantsInstances.emplace_back(i); }
+    operator Value() const {
+        return Value::Dictionary({{"FilterDescendantsInstances", FilterDescendantsInstances},
+            {"FilterType",FilterType},{"MaxParts",MaxParts},{"RespectCanCollide",RespectCanCollide},
+            {"CollisionGroup",CollisionGroup}});
+    }
+};
+using OverlapParams = RaycastParams;
+enum class NormalId { Right, Top, Back, Left, Bottom, Front };
+enum class AnimationPriority { Idle, Movement, Action, Action2, Action3, Action4, Core };
+enum class Material { Plastic, Wood, Metal, Concrete, Grass, Glass, Neon, Brick, Marble, Asphalt, Basalt, Cardboard, Carpet, CeramicTiles, ClayRoofTiles, Cobblestone, CorrodedMetal, CrackedLava, DiamondPlate, Fabric, Foil, Glacier, Granite, Ground, Ice, LeafyGrass, Leather, Limestone, Mud, Pavement, Pebble, Plaster, Rock, RoofShingles, Rubber, Salt, Sand, Sandstone, Slate, Snow, WoodPlanks };
+struct TweenInfo {
+    double Time;
+    operator Value() const { return Value::Dictionary({{"Time",Time}}); }
 };
 }  // namespace purna
 

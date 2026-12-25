@@ -92,15 +92,18 @@ impl Editor {
                         .desired_width((ui.available_width() - 80.).max(10.))
                         .margin(egui::Margin::symmetric(10, 6))
                         .font(theme::mono(12.5))
-                        .hint_text(
-                            "Command Bar: Luau, or C++ (start with // C++) • Enter to execute",
-                        ),
+                        .hint_text("C++ statement • Enter to execute"),
                 );
                 if (kit::button(ui, "Run", Some("play"), kit::Kind::Primary).clicked()
                     || r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)))
                     && !s.cmd.trim().is_empty()
                 {
                     let cmd = std::mem::take(&mut s.cmd);
+                    let cmd = if purna_script::is_cpp(&cmd) || cmd.contains("void Start(") {
+                        cmd
+                    } else {
+                        format!("#include <Purna.hpp>\nvoid Start(){{ {cmd}; }}")
+                    };
                     match purna_script::Runtime::new() {
                         Ok(mut vm) => {
                             let before = self.model.clone();

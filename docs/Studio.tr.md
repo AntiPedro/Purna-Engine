@@ -13,15 +13,15 @@ File → Open / Save As penceresinde `.purna` dosyasını seçin veya tam yolunu
 
 ![Yerel ışıklar](screenshots/final-lights.png)
 
-## Luau
+## C++20
 
-Script, LocalScript veya ModuleScript üzerine çift tıklayın. Avatar sekmesinden başlangıç modüllerine ulaşılır. Satır kenarından kod katlanır. Ctrl+Space öneri, oklar seçim, Tab/Enter kabul, Ctrl+F bul ve tümünü değiştir, Ctrl+/ yorum, Ctrl+D satır çoğaltma. Tanı yaklaşık 400 ms sonra editörde belirir; tamamlanmamış dizge ve EOF iletileri gizlenir. Komut çubuğu edit sahnesini değiştirir; yalnızca güvendiğiniz kodu çalıştırın.
+Script, LocalScript veya ModuleScript üzerine çift tıklayın. Avatar sekmesinden başlangıç modüllerine ulaşılır. Satır kenarından kod katlanır. Ctrl+Space öneri, oklar seçim, Tab/Enter kabul, Ctrl+F bul ve tümünü değiştir, Ctrl+/ yorum, Ctrl+D satır çoğaltma. Yazmayı bıraktıktan yaklaşık 400 ms sonra arka planda derleme başlar. ModuleScript bir C++ başlığıdır. Örneğin `#include "StarterPlayer.StarterPlayerScripts.Avatar"` proje içindeki Avatar kaynağını ekler. Komut çubuğu edit sahnesini değiştirir; yalnızca güvendiğiniz kodu çalıştırın.
 
 ![Kaynak](screenshots/final-script.png)
 
 ## Play
 
-Test oyuncuyu SpawnLocation üzerinde başlatır. Run yalnız sunucu, Play Here merkez ışınına göre oyuncu başlatır. WASD/oklar, Space, sağ fare sürükleme, Shift ve Ctrl girişleri Luau tarafına aktarılır. Avatar → Rig settings hız ve zıplama başlangıç değerlerini değiştirir. Pause ile duraklatın, Play ile sürdürün. Stop öncesindeki canlı değişiklikler kaydedilmez. Output bağlam filtresi Studio, Client ve Server iletilerini ayırır.
+Test oyuncuyu SpawnLocation üzerinde başlatır. Run yalnız sunucu, Play Here merkez ışınına göre oyuncu başlatır. WASD/oklar, Space, sağ fare sürükleme, Shift ve Ctrl girişlerini Rust oyuncu denetleyicisi işler. Avatar → Rig settings hız ve zıplama başlangıç değerlerini değiştirir. Pause ile duraklatın, Play ile sürdürün. Stop öncesindeki canlı değişiklikler kaydedilmez. Output bağlam filtresi Studio, Client ve Server iletilerini ayırır.
 
 ## Doğrulama
 

@@ -507,7 +507,7 @@ impl DataModel {
         if !def.accepts(&value) {
             return Err(CoreError::TypeMismatch(name.to_owned()));
         }
-        // IntValue stores whole numbers only, whoever writes it (editor, AI, Luau).
+        // IntValue stores whole numbers only, whoever writes it (editor, AI, C++).
         let value = match value {
             Value::Number(n) if node.class == ClassName::IntValue && name == "Value" => {
                 Value::Number(n.round())

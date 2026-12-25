@@ -1,21 +1,106 @@
 //! Offline inventory of class methods, not a conformance score.
 use purna_core::schema::API;
 
-const OBJECT: &str = include_str!("../../purna_script/src/object.rs");
-const SERVICES: &str = include_str!("../../purna_script/src/services.rs");
+// The schema can assign the same name to unrelated receivers.
+// Keep the receiver list explicit even when a host operation is shared.
+fn supported(class: &str, name: &str) -> bool {
+    match class {
+        "Instance" | "Object" => matches!(
+            name,
+            "IsA"
+                | "GetPropertyChangedSignal"
+                | "GetChildren"
+                | "GetDescendants"
+                | "FindFirstChild"
+                | "WaitForChild"
+                | "FindFirstChildOfClass"
+                | "FindFirstChildWhichIsA"
+                | "FindFirstAncestor"
+                | "FindFirstAncestorOfClass"
+                | "FindFirstAncestorWhichIsA"
+                | "IsDescendantOf"
+                | "IsAncestorOf"
+                | "GetFullName"
+                | "Clone"
+                | "Destroy"
+                | "AddTag"
+                | "RemoveTag"
+                | "HasTag"
+                | "GetTags"
+                | "GetAttribute"
+                | "GetAttributes"
+                | "SetAttribute"
+        ),
+        "Players" => matches!(name, "GetPlayers" | "GetPlayerFromCharacter"),
+        "WorldRoot" => matches!(
+            name,
+            "Raycast"
+                | "Spherecast"
+                | "Shapecast"
+                | "Blockcast"
+                | "GetPartsInPart"
+                | "GetPartBoundsInBox"
+                | "GetPartBoundsInRadius"
+        ),
+        "BasePart" => matches!(
+            name,
+            "GetMass"
+                | "GetVelocityAtPosition"
+                | "ApplyImpulse"
+                | "ApplyAngularImpulse"
+                | "ApplyImpulseAtPosition"
+        ),
+        "ServiceProvider" => name == "GetService",
+        "CollectionService" => matches!(
+            name,
+            "GetTags" | "GetTagged" | "HasTag" | "AddTag" | "RemoveTag"
+        ),
+        "RunService" => matches!(name, "IsServer" | "IsClient" | "IsEdit" | "IsRunning"),
+        "UserInputService" => matches!(name, "IsKeyDown" | "GetMouseDelta"),
+        "TweenService" => name == "Create",
+        "TweenBase" => matches!(name, "Play" | "Pause" | "Cancel"),
+        "Debris" => name == "AddItem",
+        "BindableEvent" => name == "Fire",
+        "BindableFunction" => name == "Invoke",
+        "RemoteEvent" => matches!(name, "FireServer" | "FireClient" | "FireAllClients"),
+        "RemoteFunction" => matches!(name, "InvokeServer" | "InvokeClient"),
+        "ProximityPrompt" => matches!(name, "InputHoldBegin" | "InputHoldEnd"),
+        "Tool" => matches!(name, "Activate" | "Deactivate"),
+        "Seat" | "VehicleSeat" => name == "Sit",
+        "Humanoid" => matches!(
+            name,
+            "EquipTool"
+                | "UnequipTools"
+                | "AddAccessory"
+                | "RemoveAccessories"
+                | "GetAccessories"
+                | "LoadAnimation"
+                | "GetPlayingAnimationTracks"
+        ),
+        "Animator" => matches!(
+            name,
+            "LoadAnimation" | "GetPlayingAnimationTracks" | "StepAnimations"
+        ),
+        "AnimationTrack" => matches!(name, "Play" | "Stop" | "AdjustSpeed" | "AdjustWeight"),
+        "Sound" => matches!(name, "Play" | "Stop" | "Pause" | "Resume"),
+        "SoundService" => name == "PlayLocalSound",
+        "ParticleEmitter" => matches!(name, "Emit" | "Clear" | "GetParticleCount"),
+        "HttpService" => matches!(
+            name,
+            "GenerateGUID" | "UrlEncode" | "JSONEncode" | "JSONDecode"
+        ),
+        _ => false,
+    }
+}
 const TESTS: &str = concat!(
     include_str!("../../purna_script/src/tests.rs"),
+    include_str!("../../purna_script/src/cpp_tests.rs"),
     include_str!("../../purna_script/src/class_tests.rs")
 );
 
 fn inventory() -> (usize, Vec<(String, bool)>) {
     let mut total = 0;
     let mut bound = Vec::new();
-    let registrations: Vec<_> = ["m.add_method(", "m.add_function("]
-        .into_iter()
-        .flat_map(|prefix| OBJECT.split(prefix).skip(1))
-        .filter_map(|s| s.trim_start().strip_prefix('"')?.split('"').next())
-        .collect();
     for (class, data) in &API.classes {
         for member in data["members"].as_array().into_iter().flatten() {
             if member["kind"] != "Function" {
@@ -23,47 +108,11 @@ fn inventory() -> (usize, Vec<(String, bool)>) {
             }
             total += 1;
             let name = member["name"].as_str().expect("schema method name");
-            // Object userdata is shared by classes. Don't credit unrelated classes
-            // with same-named functions (e.g. Team.GetPlayers).
-            let implemented = match (class.as_str(), name) {
-                ("Instance", "WaitForChild") => OBJECT.contains("key == \"WaitForChild\""),
-                (
-                    "Instance" | "Object" | "ServiceProvider" | "Players" | "BasePart"
-                    | "WorldRoot",
-                    _,
-                ) => registrations.contains(&name),
-                (
-                    "BindableEvent" | "BindableFunction" | "RemoteEvent" | "RemoteFunction"
-                    | "ProximityPrompt",
-                    _,
-                ) => {
-                    registrations.contains(&name)
-                        || (matches!(name, "InvokeServer" | "InvokeClient")
-                            && OBJECT.contains("\"remoteInvokeFn\""))
-                }
-                ("Tool" | "Seat" | "VehicleSeat" | "Accessory" | "Humanoid", _) => {
-                    SERVICES.contains(&format!("{name}=function(id"))
-                }
-                ("Sound" | "SoundService" | "Animator" | "ParticleEmitter", _) => {
-                    SERVICES.contains(&format!("{name}=function(id"))
-                }
-                ("HttpService", _) => SERVICES.contains(&format!("function http:{name}(")),
-                ("AnimationTrack", _) => SERVICES.contains(&format!("function tr:{name}(")),
-                ("Debris", _) => SERVICES.contains(&format!("function debris:{name}(")),
-                ("RunService", _) => SERVICES.contains(&format!("function run:{name}(")),
-                ("CollectionService", _) => {
-                    SERVICES.contains(&format!("function collection:{name}("))
-                }
-                ("TweenBase", _) => SERVICES.contains(&format!("function self:{name}(")),
-                ("TweenService", _) => SERVICES.contains(&format!("function tween:{name}(")),
-                ("UserInputService", _) => SERVICES.contains(&format!("function input:{name}(")),
-                _ => false,
-            };
-            if implemented {
-                let call = format!(":{name}(");
-                let covered = TESTS
-                    .match_indices(&call)
-                    .any(|(i, _)| !TESTS[..i].ends_with(':'));
+            if supported(class, name) {
+                let covered = TESTS.contains(&format!(".{name}("))
+                    || TESTS.contains(&format!(".Call(\"{name}\""))
+                    || TESTS.contains(&format!(", \"{name}\""))
+                    || TESTS.contains(&format!(" {name}("));
                 bound.push((format!("{class}.{name}"), covered));
             }
         }
@@ -75,14 +124,14 @@ fn inventory() -> (usize, Vec<(String, bool)>) {
 pub fn report() {
     let (total, methods) = inventory();
     println!(
-        "Bound (including partial): {}/{total}; direct Luau test calls: {}/{}",
+        "Bound (including partial): {}/{total}; direct C++ test calls: {}/{}",
         methods.len(),
         methods.iter().filter(|m| m.1).count(),
         methods.len()
     );
     for (method, tested) in methods {
         println!(
-            "{method}\tLuau test call: {}",
+            "{method}\tC++ test call: {}",
             if tested { "yes" } else { "not found" }
         );
     }
@@ -96,6 +145,7 @@ fn distinguishes_class_owners() {
     assert!(!methods.iter().any(|m| m.0 == "Team.GetPlayers"));
     for method in [
         "Tool.Activate",
+        "Tool.Deactivate",
         "Humanoid.EquipTool",
         "Humanoid.AddAccessory",
         "Humanoid.LoadAnimation",
@@ -106,6 +156,8 @@ fn distinguishes_class_owners() {
         "SoundService.PlayLocalSound",
         "Animator.LoadAnimation",
         "Animator.GetPlayingAnimationTracks",
+        "Animator.StepAnimations",
+        "AnimationTrack.AdjustWeight",
         "AnimationTrack.Play",
         "AnimationTrack.Stop",
         "AnimationTrack.AdjustSpeed",
@@ -116,7 +168,7 @@ fn distinguishes_class_owners() {
     ] {
         assert!(
             methods.contains(&(method.into(), true)),
-            "{method} is bound and has a Luau test call"
+            "{method} is bound and has a C++ test call"
         );
     }
 }
