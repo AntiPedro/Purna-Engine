@@ -1267,6 +1267,7 @@ const EMITTER_PROPS: &[PropDef] = &[
     p("Acceleration", "Emission", PropKind::Vector3([0.; 3])),
     p("Drag", "Emission", PropKind::Number(0.)),
     p("Rotation", "Emission", PropKind::Number(0.)),
+    num("RotSpeed", "Emission", 0.),
     p("Size", "Appearance", PropKind::Number(1.)),
     p("Color", "Appearance", PropKind::Color3([1.; 3])),
     p("Transparency", "Appearance", PropKind::Number(0.)),

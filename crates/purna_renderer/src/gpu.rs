@@ -537,6 +537,10 @@ impl Renderer {
         self.world.sync(m);
         self.world.pick(eye, dir, None)
     }
+    /// Query an effect center against the last submitted scene, without resynchronizing it.
+    pub fn occludes(&self, eye: Vec3, point: Vec3) -> bool {
+        self.world.occludes(eye, point)
+    }
     /// Override only submitted object matrices, not model state or picking.
     pub fn presentation(
         &mut self,

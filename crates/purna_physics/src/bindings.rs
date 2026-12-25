@@ -259,7 +259,8 @@ impl World {
                     let throttle = number(d, id, "Throttle").clamp(-1., 1.);
                     let steer = number(d, id, "Steer").clamp(-1., 1.);
                     let top = number(d, id, "MaxSpeed").clamp(0., 1000.);
-                    let power = number(d, id, "Torque").clamp(0., 10000.);
+                    // Convert arcade torque to acceleration with a short effective drive radius.
+                    let power = number(d, id, "Torque").clamp(0., 10000.) * 8.;
                     let mut forward = body.rotation() * Vector::NEG_Z;
                     forward.y = 0.;
                     let forward = forward.normalize_or_zero();
@@ -650,4 +651,31 @@ fn legacy_body_movers_follow_the_selected_axes() {
         };
         assert!(speed.x > 0. && speed.y == 0. && speed.z == 0., "{class:?}");
     }
+}
+
+#[test]
+fn seat_can_pull_away_on_a_flat_floor() {
+    let mut d = DataModel::new();
+    let ws = d.service(C::Workspace);
+    let floor = d.create(C::Part, ws).unwrap();
+    d.set_property(floor, "Anchored", Value::Bool(true))
+        .unwrap();
+    d.set_property(floor, "Position", Value::Vector3([100., 50., 0.]))
+        .unwrap();
+    d.set_property(floor, "Size", Value::Vector3([50., 1., 100.]))
+        .unwrap();
+    let seat = d.create(C::VehicleSeat, ws).unwrap();
+    d.set_property(seat, "Anchored", Value::Bool(false))
+        .unwrap();
+    d.set_property(seat, "Position", Value::Vector3([100., 51., 0.]))
+        .unwrap();
+    d.set_property(seat, "Size", Value::Vector3([4., 1., 6.]))
+        .unwrap();
+    d.set_property(seat, "Throttle", Value::Number(1.)).unwrap();
+    let mut world = World::default();
+    for _ in 0..120 {
+        world.advance(&mut d, None, 1. / 120., [0.; 2], false);
+    }
+    let [_, y, z] = vector(&d, seat, "Position");
+    assert!(z < -1. && y > 50., "seat position y={y}, z={z}");
 }

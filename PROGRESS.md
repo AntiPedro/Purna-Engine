@@ -444,3 +444,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - UI → Constraints ile boyut ve yazı sınırlarını deneyin. Team grubu ve tam ad araması düzeltildi. purna parity sınıf sayıları verir. Yerelde test veya derleme yapılmadı. CI ve elle ekran boyutu kontrolü bekleniyor.
 
 - Model → Gameplay ile sürüş ve dört efekt, Properties ile klip seçimi ve ters oynatma eklendi. Dört BodyMover kısmi. Efektler duvar arkasından görünebilir. Yerel derleme ve test yapılmadı, CI ve elle Play kontrolü bekleniyor.
+
+- PR #20 — İlk Ubuntu turunda Clippy çizgi kalınlığı türünü reddetti. Düzeltildi. Seçili efektin canlı önizlemesi ve opak yüzey kontrolü eklendi. Parçacık merkezleri denetleniyor, büyük görsellerin kenarları taşabilir. Düz zemin kalkışı için fizik testi eklendi.

@@ -166,7 +166,7 @@ impl Editor {
             ("Anchored", Value::Bool(false)),
             ("Size", Value::Vector3([4., 1., 6.])),
             ("Color", Value::Color3([0.08, 0.53, 0.78])),
-            ("Torque", Value::Number(85.)),
+            ("Torque", Value::Number(12.)),
             ("TurnSpeed", Value::Number(2.)),
             ("MaxSpeed", Value::Number(40.)),
         ] {

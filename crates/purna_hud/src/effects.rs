@@ -14,9 +14,14 @@ fn displacement(velocity: Vec3, acceleration: Vec3, drag: f32, t: f32) -> Vec3 {
     velocity * span + acceleration * ((t - span) / drag)
 }
 
+pub enum EffectSource<'a> {
+    Play(&'a Play),
+    Preview(InstanceId, f64),
+}
 pub fn paint_world(
     m: &DataModel,
-    play: &Play,
+    source: EffectSource<'_>,
+    scene: &purna_renderer::Renderer,
     camera: Camera,
     view: Rect,
     painter: &egui::Painter,
@@ -28,7 +33,11 @@ pub fn paint_world(
     let painter = painter.with_clip_rect(view.intersect(painter.clip_rect()));
     let vp = camera.matrix(view.aspect_ratio());
     let mut remaining = 4096;
-    for batch in play.particle_batches(m) {
+    let (batches, seat) = match source {
+        EffectSource::Play(play) => (play.particle_batches(m), play.occupied_seat()),
+        EffectSource::Preview(id, t) => (purna_runtime::ParticleBatch::preview(m, id, t), None),
+    };
+    for batch in batches {
         if remaining == 0 {
             break;
         }
@@ -112,6 +121,8 @@ pub fn paint_world(
                     azimuth.sin() * tilt.sin(),
                 );
             let world = Vec3::from_array(origin) + displacement(dir * speed, acceleration, drag, t);
+            let world = world
+                + (camera.eye - world).normalize_or_zero() * n("ZOffset", 0.).clamp(-100., 100.);
             let clip = vp * world.extend(1.);
             if clip.w <= 0. || clip.z < 0. || clip.z > clip.w || !clip.is_finite() {
                 continue;
@@ -121,22 +132,21 @@ pub fn paint_world(
             let radius =
                 (size * vp.y_axis.y.abs() * view.height() / (4. * clip.w)).clamp(0.5, 180.);
             let rect = Rect::from_center_size(center, egui::Vec2::splat(radius * 2.));
-            if !rect.intersects(view) {
+            if !rect.intersects(view) || scene.occludes(camera.eye, world) {
                 continue;
             }
             let tint = color(rgb, 1. - opacity);
             if let Some(tex) = image {
-                painter.image(
-                    tex,
-                    rect,
-                    Rect::from_min_max(pos2(0., 0.), pos2(1., 1.)),
-                    tint,
-                );
+                let mut sprite = egui::Mesh::with_texture(tex);
+                sprite.add_rect_with_uv(rect, Rect::from_min_max(pos2(0., 0.), pos2(1., 1.)), tint);
+                let angle = (n("Rotation", 0.) + n("RotSpeed", 0.) * t).to_radians();
+                sprite.rotate(egui::emath::Rot2::from_angle(angle), center);
+                painter.add(egui::Shape::mesh(sprite));
             } else if class == C::Sparkles {
                 for delta in [vec2(radius, 0.), vec2(0., radius)] {
                     painter.line_segment(
                         [center - delta, center + delta],
-                        egui::Stroke::new(1.6, tint),
+                        egui::Stroke::new(1.6_f32, tint),
                     );
                 }
             } else {
@@ -151,7 +161,7 @@ pub fn paint_world(
             }
         }
     }
-    if let Some(seat) = play.occupied_seat().filter(|&id| {
+    if let Some(seat) = seat.filter(|&id| {
         m.class(id) == Some(C::VehicleSeat) && gui::flag(m, id, "HeadsUpDisplay", true)
     }) {
         let v = gui::vector(m, seat, "AssemblyLinearVelocity");

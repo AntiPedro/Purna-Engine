@@ -829,3 +829,23 @@ fn reverse_animation_starts_at_end_and_stops_at_zero() {
     );
     assert_eq!(play(src, 1.), ["0.5 -2 false", "true", "false 0"]);
 }
+
+#[test]
+fn preview_respects_attachment_offset_and_does_not_change_project() {
+    let mut d = DataModel::new();
+    let part = d.create(C::Part, d.service(C::Workspace)).unwrap();
+    d.set_property(part, "Position", Value::Vector3([4., 1., 0.]))
+        .unwrap();
+    let socket = d.create(C::Attachment, part).unwrap();
+    d.set_property(socket, "Position", Value::Vector3([0., 2., 0.]))
+        .unwrap();
+    let emitter = d.create(C::ParticleEmitter, socket).unwrap();
+    let before = d.to_purna().unwrap();
+    let preview = ParticleBatch::preview(&d, emitter, 2.);
+    assert_eq!(preview.len(), 20);
+    assert_eq!(preview[0].origin, [4., 3., 0.]);
+    assert_eq!(before, d.to_purna().unwrap());
+    d.set_property(emitter, "Enabled", Value::Bool(false))
+        .unwrap();
+    assert!(ParticleBatch::preview(&d, emitter, 2.).is_empty());
+}

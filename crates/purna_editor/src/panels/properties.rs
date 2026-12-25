@@ -109,6 +109,21 @@ impl Editor {
                 self.history.extra.len() + 1
             ));
         }
+        if !multiple
+            && self.play.is_none()
+            && matches!(class, C::ParticleEmitter | C::Fire | C::Smoke | C::Sparkles)
+        {
+            ui.horizontal_wrapped(|ui| {
+                let mut show = !self.panes.hide_effect_preview;
+                if kit::switch(ui, &mut show).changed() {
+                    self.panes.hide_effect_preview = !show;
+                }
+                ui.label("Preview effect");
+                if self.model.property(id, "Enabled") == Some(&Value::Bool(false)) {
+                    ui.weak("Disabled");
+                }
+            });
+        }
         let q = self.panes.prop.to_lowercase();
         let matches = |name: &str| name.to_lowercase().contains(&q);
         let layout = &*purna_core::schema::LAYOUT;

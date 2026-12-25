@@ -43,6 +43,51 @@ pub fn particle_origin(d: &DataModel, id: InstanceId) -> Option<[f32; 3]> {
     }
     Some(purna_core::gui::vector(d, p, "Position"))
 }
+fn emission(d: &DataModel, id: Id, class: C) -> (f64, f64) {
+    match class {
+        C::Fire => (36., 0.85),
+        C::Smoke => (10., 3.),
+        C::Sparkles => (16., 1.),
+        C::ParticleEmitter => (
+            f64::from(purna_core::gui::number(d, id, "Rate", 0.).clamp(0., 100000.)),
+            f64::from(purna_core::gui::number(d, id, "Lifetime", 0.).clamp(0., 120.)),
+        ),
+        _ => (0., 0.),
+    }
+}
+impl ParticleBatch {
+    /// Steady-state preview, independent of the live simulation and its random sequence.
+    pub fn preview(d: &DataModel, id: InstanceId, seconds: f64) -> Vec<Self> {
+        let Some(origin) = particle_origin(d, id) else {
+            return vec![];
+        };
+        let Some(class) = d.class(id) else {
+            return vec![];
+        };
+        let (rate, life) = emission(d, id, class);
+        if rate <= 0. || life <= 0. || !purna_core::gui::flag(d, id, "Enabled", false) {
+            return vec![];
+        }
+        let clock = seconds
+            * f64::from(purna_core::gui::number(d, id, "TimeScale", 1.).clamp(0., 10.))
+            * rate;
+        let count = (rate * life).ceil().min(256.) as u32;
+        (0..count)
+            .filter_map(|index| {
+                let age = (clock.fract() + f64::from(index)) / rate;
+                (age < life).then_some(Self {
+                    id,
+                    origin,
+                    count: 1,
+                    age: age as f32,
+                    lifetime: life as f32,
+                    seed: (clock as u32).wrapping_sub(index),
+                    automatic: true,
+                })
+            })
+            .collect()
+    }
+}
 impl Emitter {
     fn emit(&mut self, d: &DataModel, id: Id, life: f64, count: u32, automatic: bool) {
         if count == 0 || life <= 0. {
@@ -707,15 +752,7 @@ impl Api {
                     }
                 }
                 Some(c @ (C::ParticleEmitter | C::Fire | C::Smoke | C::Sparkles)) => {
-                    let (rate, life) = match c {
-                        C::Fire => (36., 0.85),
-                        C::Smoke => (10., 3.),
-                        C::Sparkles => (16., 1.),
-                        _ => (
-                            self.num(i, "Rate").clamp(0., 100000.),
-                            self.num(i, "Lifetime"),
-                        ),
-                    };
+                    let (rate, life) = emission(&self.d, i, c);
                     let elapsed = dt * self.num(i, "TimeScale").clamp(0., 10.);
                     let enabled = self.flag(i, "Enabled");
                     let e = self.systems.particles.entry(i).or_default();

@@ -20,6 +20,7 @@ pub(super) struct Panes {
     pub pending: Option<InstanceId>,
     pub jump: Option<(InstanceId, usize)>,
     pub reset: bool,
+    pub hide_effect_preview: bool,
     pub keep: Option<InstanceId>,
     pub add: bool,
     insert: Option<(InstanceId, egui::Pos2, bool)>,
