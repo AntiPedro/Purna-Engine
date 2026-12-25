@@ -346,3 +346,11 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Sınırlar: gök kutusu resimleri ve ses çıkışı yok; SurfaceAppearance çizimi doku işinde bağlanacak.
 - Kalan: Terrain; ardından glTF/OBJ işleri.
 - **Derlenmedi, test edilmedi.**
+
+## 3d. Terrain
+
+- Yapıldı: voxel Terrain (kayıt, undo, renderer, fizik, C++ Fill*/Clear/ReadVoxel, ribbon düğmeleri,
+  core ve C++ testleri). Class listesi tamamlandı.
+- Sınırlar: yumuşak yüzey, su, fırça aracı ve heightmap yok.
+- Kalan: glTF/GLB/OBJ doku, materyal, iskelet animasyonu, projeyle kayıt.
+- **Derlenmedi, test edilmedi.**

@@ -2,7 +2,7 @@
 # Properties panel layout. Categories come from the API dump; this file only orders and tweaks them.
 category_order = ["Appearance", "Data", "Transform", "Pivot", "Behavior", "Collision", "Part", "Assembly", "Surface Inputs", "Surface"]
 collapsed = ["Surface", "Surface Inputs", "Assembly"]
-hidden = ["Parent", "Source"]
+hidden = ["Parent", "Source", "Voxels"]
 priority = ["Name", "Archivable", "Anchored", "CanCollide", "CanQuery", "CanTouch"]
 name_column_fraction = 0.48
 

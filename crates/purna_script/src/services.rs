@@ -309,6 +309,21 @@ impl Api {
                 self.sound(x.id()?, "Play")?
             }
             ("Sound", "Play" | "Pause" | "Resume" | "Stop") => self.sound(t.id()?, k)?,
+            ("Terrain", "FillBlock" | "FillBall" | "FillCylinder" | "Clear") => {
+                self.edit_terrain(t.id()?, k, a)?
+            }
+            ("Terrain", "CountCells") => {
+                return Ok(ScriptValue::Number(
+                    purna_core::terrain::read(&self.d, t.id()?).len() as f64,
+                ))
+            }
+            ("Terrain", "ReadVoxel") => {
+                return Ok(purna_core::terrain::read(&self.d, t.id()?)
+                    .material_at(x.vec()?)
+                    .map_or(ScriptValue::String("Air".into()), |m| {
+                        ScriptValue::String(purna_core::MATERIALS[usize::from(m)].into())
+                    }))
+            }
             ("Teams", "GetTeams") => {
                 let teams = self.d.service(C::Teams);
                 return Ok(ScriptValue::List(
@@ -715,4 +730,62 @@ fn interpolate(x: &ScriptValue, y: &ScriptValue, t: f64) -> ApiResult<ScriptValu
         }
         _ => return Err("unsupported tween".into()),
     })
+}
+
+/// A material name or index; `"Air"` erases.
+fn terrain_material(v: &ScriptValue) -> ApiResult<Option<u8>> {
+    if let ScriptValue::String(name) = v {
+        if name == "Air" {
+            return Ok(None);
+        }
+        return purna_core::MATERIALS
+            .iter()
+            .position(|m| m == name)
+            .map(|i| Some(i as u8))
+            .ok_or_else(|| "unknown material".into());
+    }
+    let n = v.num()?;
+    if n >= 0. && n.fract() == 0. && (n as usize) < purna_core::MATERIALS.len() {
+        Ok(Some(n as u8))
+    } else {
+        Err("unknown material".into())
+    }
+}
+impl Api {
+    fn edit_terrain(&mut self, id: Id, k: &str, a: &[ScriptValue]) -> ApiResult<()> {
+        let mut voxels = purna_core::terrain::read(&self.d, id);
+        let frame = |v: &ScriptValue| match v {
+            ScriptValue::Frame(f) => {
+                let axes = [glam::Vec3::X, glam::Vec3::Y, glam::Vec3::Z]
+                    .map(|axis| (f.1 * axis).to_array());
+                Ok((f.0.to_array(), axes))
+            }
+            _ => Err("expected CFrame"),
+        };
+        match k {
+            "FillBlock" => {
+                let (center, axes) = frame(arg(a, 0))?;
+                voxels.fill_block(center, axes, arg(a, 1).vec()?, terrain_material(arg(a, 2))?)?
+            }
+            "FillBall" => voxels.fill_ball(
+                arg(a, 0).vec()?,
+                arg(a, 1).num()? as f32,
+                terrain_material(arg(a, 2))?,
+            )?,
+            "FillCylinder" => {
+                let (center, axes) = frame(arg(a, 0))?;
+                voxels.fill_cylinder(
+                    center,
+                    axes,
+                    arg(a, 1).num()? as f32,
+                    arg(a, 2).num()? as f32,
+                    terrain_material(arg(a, 3))?,
+                )?
+            }
+            _ => voxels = Default::default(),
+        }
+        self.d
+            .set_property(id, "Voxels", Value::Text(voxels.encode()))?;
+        Ok(())
+    }
 }

@@ -225,6 +225,14 @@ impl Editor {
                 },
             );
         }
+        if tab == "Model" {
+            for (label, clear) in [("Terrain Block", false), ("Clear Terrain", true)] {
+                if ribbon_button(ui, label, false) {
+                    let r = self.edit_terrain(clear);
+                    self.result(r)
+                }
+            }
+        }
         let classes: &[C] = match tab {
             "Model" => &[C::Model, C::Folder],
             "Home" => &[C::ScreenGui, C::Script],

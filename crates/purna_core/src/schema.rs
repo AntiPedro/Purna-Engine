@@ -49,6 +49,7 @@ const PARTIAL: &[&str] = &[
     "Team",
     "Teams",
     "SoundService",
+    "Terrain",
 ];
 /// Full means complete for the native Purna class contract, not API parity.
 pub fn support(name: &str) -> Support {

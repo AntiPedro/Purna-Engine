@@ -605,3 +605,27 @@ fn sky_appearance_team_and_sound_service_are_scriptable() {
         ]
     );
 }
+
+#[test]
+fn terrain_is_filled_and_read_from_cpp() {
+    use purna_core::ClassName as K;
+    assert_ne!(
+        purna_core::schema::support("Terrain"),
+        purna_core::schema::Support::Placeholder
+    );
+    assert!(K::INSERTABLE.contains(&K::Terrain));
+    let src = cpp!(
+        r#"
+    auto terrain = w("Terrain");
+    terrain.Call("FillBlock", {CFrame(4, 2, 2), V(8, 4, 4), "Grass"});
+    P(terrain.Call("CountCells").As<int>(), terrain.Call("ReadVoxel", {V(1, 1, 1)}).As<S>());
+    terrain.Call("FillBall", {V(2, 2, 2), 1, "Air"});
+    P(terrain.Call("CountCells").As<int>(), terrain.Call("ReadVoxel", {V(1, 1, 1)}).As<S>());
+    terrain.Call("FillCylinder", {CFrame(2, 2, 2), 4, 1, "Sand"});
+    P(terrain.Call("CountCells").As<int>());
+    terrain.Call("Clear");
+    P(terrain.Call("CountCells").As<int>());
+"#
+    );
+    assert_eq!(play(src, 0.1), ["2 Grass", "1 Air", "2", "0"]);
+}

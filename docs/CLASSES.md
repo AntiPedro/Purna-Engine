@@ -13,6 +13,7 @@
 | 5a | TextBox, ImageButton, ScrollingFrame, UIListLayout, UIGridLayout, UICorner, UIStroke, UIPadding, UIScale, UIAspectRatioConstraint | written (`partial`), not compiled or tested |
 | 5b | UIGradient, BillboardGui, SurfaceGui | written (`partial`), not compiled or tested |
 | 9 | Sky, Clouds, DepthOfFieldEffect, HumanoidDescription, SurfaceAppearance, Teams, Team, SoundService | written (`partial`), not compiled or tested |
+| 10 | Terrain | written (`partial`), not compiled or tested |
 | 6a | RemoteEvent, RemoteFunction (cross-VM during Play) | done (`partial`) |
 | 6b | Tool, Accessory, Seat, VehicleSeat | done (`partial`) |
 | 8 | SurfaceLight, BloomEffect, ColorCorrectionEffect, BlurEffect, SunRaysEffect, AnimationController | written (`partial`), not compiled or tested |
@@ -76,3 +77,9 @@ Rust services in `services.rs` are exercised by C++ programs in `class_tests.rs`
 - `Team`/`Teams`: `GetTeams`, `GetPlayers`, `Player.Team/TeamColor/Neutral`, `PlayerAdded/Removed`, auto-assign at spawn and team spawn locations.
 - `SoundService`: properties and `Set/GetListener` are stored; there is still no audio output.
 - `SurfaceAppearance`: data only until the texture pipeline lands.
+
+## Batch 10 notes (Terrain)
+
+- 4-stud voxels, at most 100,000, stored as run-length text in the hidden `Voxels` property.
+- C++: `FillBlock(cframe, size, material)`, `FillBall(center, radius, material)`, `FillCylinder(cframe, height, radius, material)`, `Clear()`, `CountCells()`, `ReadVoxel(position)` (Purna). Materials are names or indices; `"Air"` erases.
+- Rendered as blocky faces with the part materials; collided as one fixed trimesh. No smooth voxels, water, heightmap import or brush tools. The ribbon (Model tab) adds a slab or clears.

@@ -238,6 +238,7 @@ impl World {
             }
             out.insert(model, id);
         }
+        out.terrain(model);
         out.revision = model.revision();
         out.hierarchy = model.tree_revision();
         out.tree = spatial::Tree::build(
@@ -280,6 +281,26 @@ impl World {
         self.fog = [r, g, b, 0., start, end, density, 0.];
         self.sky = effects::sky(model, self.light[1]);
     }
+    /// One slot per terrain material. They share the Terrain id and are not in `slots`; any
+    /// terrain change rebuilds the world.
+    fn terrain(&mut self, model: &DataModel) {
+        let Some(id) = purna_core::terrain::find(model) else {
+            return;
+        };
+        for (material, geometry) in purna_core::terrain::meshes(model, id).iter() {
+            let [r, g, b] = purna_core::terrain::color(*material);
+            self.ids.push(id);
+            self.transforms.push(Mat4::IDENTITY);
+            self.colors.push([r, g, b, 1.]);
+            self.materials.push(f32::from(*material));
+            self.shapes.push(0);
+            self.half.push(half_extent(geometry));
+            self.geometry.push(Some(geometry.clone()));
+            self.enabled.push(true);
+            self.casts.push(true);
+            self.normals.push(Mat4::IDENTITY);
+        }
+    }
     fn insert(&mut self, model: &DataModel, id: InstanceId) {
         let slot = self.ids.len();
         self.ids.push(id);
@@ -321,7 +342,7 @@ impl World {
         if changes.iter().any(|&id| {
             matches!(
                 m.class(id),
-                Some(C::PointLight | C::SpotLight | C::SurfaceLight)
+                Some(C::PointLight | C::SpotLight | C::SurfaceLight | C::Terrain)
             )
                 || self.light_owners.contains(&id)
                 || (structural

@@ -209,6 +209,7 @@ impl ClassName {
         ClassName::SoundGroup,
         ClassName::Configuration,
         ClassName::Team,
+        ClassName::Terrain,
         ClassName::Attachment,
         ClassName::Constraint,
         ClassName::Vehicle,
@@ -491,6 +492,7 @@ impl ClassName {
         use ClassName::*;
         match child {
             Team => return self == Teams,
+            Terrain => return self == Workspace,
             WedgePart | CornerWedgePart | TrussPart | Seat | VehicleSeat | Tool | Accessory => {
                 return matches!(
                     self,
@@ -788,6 +790,7 @@ impl ClassName {
             ClassName::HumanoidDescription => DESCRIPTION_PROPS,
             ClassName::SurfaceAppearance => SURFACE_APPEARANCE_PROPS,
             ClassName::Team => TEAM_PROPS,
+            ClassName::Terrain => TERRAIN_PROPS,
             ClassName::Player => PLAYER_PROPS,
             ClassName::SoundService => SOUND_SERVICE_PROPS,
             ClassName::Script | ClassName::LocalScript => SCRIPT_PROPS,
@@ -1581,3 +1584,5 @@ const SOUND_SERVICE_PROPS: &[PropDef] = &[
     num("RolloffScale", "Data", 1.),
     flag("RespectFilteringEnabled", "Behavior", true),
 ];
+/// Run-length encoded cells; see [`crate::terrain`].
+const TERRAIN_PROPS: &[PropDef] = &[text("Voxels", "Data", "")];

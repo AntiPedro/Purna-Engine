@@ -12,6 +12,7 @@ mod project;
 pub mod schema;
 mod starter;
 pub mod templates;
+pub mod terrain;
 pub use project::ProjectError;
 
 /// Names of the top-level services shown in the Explorer, in display order.
@@ -271,6 +272,18 @@ impl DataModel {
         parent: InstanceId,
     ) -> Result<InstanceId, CoreError> {
         self.validate_parent(class, parent)?;
+        // One Terrain per Workspace, as in Roblox.
+        if class == ClassName::Terrain
+            && self
+                .children(parent)
+                .iter()
+                .any(|&c| self.class(c) == Some(class))
+        {
+            return Err(CoreError::InvalidParent {
+                parent: ClassName::Workspace,
+                child: class,
+            });
+        }
         let id = self.alloc(class, class.name(), Some(parent));
         // Shape indices follow `SHAPES` in classes.rs.
         let shape = match class {

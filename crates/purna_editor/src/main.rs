@@ -114,6 +114,33 @@ impl Editor {
         };
         self.add(parent, class)
     }
+    /// Adds a 64 x 8 x 64 grass slab where the camera looks, or clears all voxels.
+    fn edit_terrain(&mut self, clear: bool) -> Result<()> {
+        let id = match purna_core::terrain::find(&self.model) {
+            Some(id) => id,
+            None => self
+                .model
+                .create(C::Terrain, self.model.service(C::Workspace))?,
+        };
+        let mut voxels = purna_core::terrain::read(&self.model, id);
+        if clear {
+            voxels = Default::default();
+        } else {
+            let camera = self.viewport.camera;
+            let ahead = camera.eye + camera.forward() * 40.;
+            voxels.fill_block(
+                [ahead.x, 4., ahead.z],
+                [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
+                [64., 8., 64.],
+                Some(4),
+            )?;
+        }
+        self.model
+            .set_property(id, "Voxels", Value::Text(voxels.encode()))?;
+        self.selection = Some(id);
+        self.session.dirty = true;
+        Ok(())
+    }
     fn add(&mut self, parent: InstanceId, class: C) -> Result<()> {
         let names: std::collections::HashSet<_> = self
             .model

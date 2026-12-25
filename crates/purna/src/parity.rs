@@ -89,6 +89,10 @@ fn supported(class: &str, name: &str) -> bool {
         "Sound" => matches!(name, "Play" | "Stop" | "Pause" | "Resume"),
         "SoundService" => matches!(name, "PlayLocalSound" | "SetListener" | "GetListener"),
         "Teams" => name == "GetTeams",
+        "Terrain" => matches!(
+            name,
+            "FillBlock" | "FillBall" | "FillCylinder" | "Clear" | "CountCells"
+        ),
         "Team" => name == "GetPlayers",
         "ParticleEmitter" => matches!(name, "Emit" | "Clear" | "GetParticleCount"),
         "HttpService" => matches!(
