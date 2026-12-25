@@ -209,7 +209,10 @@ impl Editor {
                 self.panes.reset = true;
                 self.query.clear();
                 self.selection = None;
-                self.session.dirty = !matches!(op, Pending::Open);
+                self.session.dirty = false;
+                if !matches!(op, Pending::Open) {
+                    self.new_unsaved_project();
+                }
             }
             Pending::Close => self.session.exit = true,
         }

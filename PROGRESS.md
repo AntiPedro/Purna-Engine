@@ -430,3 +430,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
   hâlâ sessiz; `SoundGroup` ses düzeyi ve 3B konumlama yok. Gerçek ses aygıtında dinlenmedi.
 
 - Studio UX 1 — File > Export Game kayıtlı projeyi yanındaki purna ile paketler. Eski çıktının üzerine yazmaz. Yerel derleme ve test yapılmadı, CI bekleniyor.
+
+- Studio UX 2 — Yeni şablonda geri alma artık kaydedilmemiş durumu koruyor. Silinen çocukların sinyal ve odak kayıtları temizleniyor. İki regresyon testi eklendi, yerelde çalıştırılmadı.

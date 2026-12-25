@@ -29,6 +29,10 @@ impl Editor {
         h.current = h.sequence;
         self.session.dirty = h.saved != h.current;
     }
+    pub(super) fn new_unsaved_project(&mut self) {
+        self.history.saved = u64::MAX;
+        self.session.dirty = true;
+    }
     pub(super) fn mark_saved(&mut self) {
         self.checkpoint();
         self.history.saved = self.history.current;
@@ -388,5 +392,19 @@ fn history_restores_saved_revision() -> Result<()> {
     e.undo(true);
     assert!(e.session.dirty);
     assert_eq!(e.model.class(id), Some(C::Part));
+    Ok(())
+}
+
+#[test]
+fn undo_to_new_project_still_needs_save() -> Result<()> {
+    let mut e = Editor::default();
+    e.request(Pending::Template(0))?;
+    e.model.begin_edit();
+    e.insert(C::Part)?;
+    e.checkpoint();
+    e.undo(false);
+    assert!(e.session.dirty);
+    e.request(Pending::Close)?;
+    assert!(matches!(e.session.pending, Some(Pending::Close)));
     Ok(())
 }
