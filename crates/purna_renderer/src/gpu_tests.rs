@@ -12,8 +12,7 @@ pub(crate) fn gpu() -> Option<Gpu> {
     let instance = Instance::default();
     let found = pollster::block_on(instance.request_adapter(&RequestAdapterOptions::default()))
         .and_then(|a| {
-            let features =
-                a.features() & (Features::TIMESTAMP_QUERY | Features::INDIRECT_FIRST_INSTANCE);
+            let features = purna_gfx::device_features(&a);
             pollster::block_on(a.request_device(
                 &DeviceDescriptor {
                     required_features: features,
