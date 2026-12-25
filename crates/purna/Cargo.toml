@@ -11,3 +11,4 @@ purna_gfx={path="../purna_gfx"}
 purna_script = { version = "0.1.0", path = "../purna_script" }
 purna_hud = { path = "../purna_hud" }
 egui-wgpu = "0.31"
+rodio = { version = "0.20", default-features = false, features = ["wav", "vorbis"] }

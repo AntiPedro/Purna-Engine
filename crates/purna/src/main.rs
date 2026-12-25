@@ -1,4 +1,5 @@
 //! Native standalone host and single-file packager. No Studio dependency.
+mod audio;
 mod hud;
 mod parity;
 use purna_core::{ClassName as C, DataModel, Value};
@@ -258,6 +259,7 @@ struct Game {
     held: bool,
     frames_left: Option<u8>,
     hud: hud::Hud,
+    audio: audio::Audio,
     pointer: hud::Mouse,
     typed: Vec<String>,
 }
@@ -278,6 +280,7 @@ impl Client for Game {
             keys: HashSet::new(),
             mouse: [0.; 2],
             hud: hud::Hud::new(g),
+            audio: audio::Audio::new(),
             pointer: Default::default(),
             typed: Vec::new(),
             cursor: None,
@@ -419,6 +422,7 @@ impl Client for Game {
         {
             g.window.set_title(text);
         }
+        self.audio.sync(&self.model);
         self.camera.follow(&self.model);
         let size = g.window.inner_size();
         self.scene.resize(&g.device, [size.width, size.height]);
