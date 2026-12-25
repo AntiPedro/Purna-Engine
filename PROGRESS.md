@@ -387,3 +387,13 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Sınırlar: aynı modelin kopyaları veriyi tekrar saklar; `SurfaceAppearance.ColorMap` dosya yolu olarak
   kalır (gömülmez).
 - **Derlenmedi, test edilmedi.**
+
+## Oturum sonu devir notu
+
+- İstenen dört adım yazıldı ve `feat/gui-batch` dalına push edildi. **Hiçbiri derlenmedi, test edilmedi.**
+  AGENTS.md'deki fmt/clippy/test kontrolleri istek üzerine atlandı; ilk iş bunları çalıştırmak:
+  `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`.
+  İlk derlemede `Cargo.lock` güncellenebilir (elle düzenlendi), bu yüzden `--locked` kullanmayın.
+- Yalnızca statik inceleme yapıldı; derleme ve WGSL hataları çıkabilir.
+- Açık kalanlar: dışa aktarılan oyuncu GUI çizmiyor; C++ ve WGSL değişiklikleri hiç çalıştırılmadı;
+  üstteki bölümlerde yazılı sınırlar.
