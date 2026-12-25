@@ -329,3 +329,10 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - `schema.rs` testindeki "placeholder örneği" TextBox yerine VideoFrame yapıldı (TextBox artık gerçek).
 - Kalan: UIGradient, BillboardGui, SurfaceGui (sonraki commit).
 - **Derlenmedi, test edilmedi.**
+
+## 3b. GUI class partisi (3 class)
+
+- Yapıldı: UIGradient, BillboardGui, SurfaceGui `partial` oldu. GUI class listesi tamam.
+- Kalan: Sky, Clouds, DepthOfFieldEffect, HumanoidDescription, SurfaceAppearance, Teams,
+  SoundService, Terrain; ardından glTF/OBJ işleri.
+- **Derlenmedi, test edilmedi.**

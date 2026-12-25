@@ -510,3 +510,34 @@ fn host_gui_signals_reach_cpp_listeners() {
     out.extend(vm.gui(&mut d, button, "MouseButton1Click", None));
     assert!(out.contains(&Message::Print("clicked".into())), "{out:?}");
 }
+
+#[test]
+fn gradient_and_world_guis_are_scriptable() {
+    use purna_core::ClassName as K;
+    for name in ["UIGradient", "BillboardGui", "SurfaceGui"] {
+        assert_ne!(
+            purna_core::schema::support(name),
+            purna_core::schema::Support::Placeholder,
+            "{name}"
+        );
+        assert!(K::INSERTABLE.iter().any(|c| c.name() == name), "{name}");
+    }
+    let src = cpp!(
+        r#"
+    auto part = make("Part");
+    auto board = make("BillboardGui", part), surface = make("SurfaceGui", part);
+    auto label = make("TextLabel", board);
+    auto gradient = make("UIGradient", label);
+    gradient["Color0"] = Color3(1, 0, 0);
+    gradient["Rotation"] = 90;
+    board["StudsOffset"] = V(0, 3, 0);
+    board["AlwaysOnTop"] = true;
+    surface["Face"] = 1;
+    surface["PixelsPerStud"] = 25;
+    board["Adornee"] = part;
+    P(num(gradient, "Rotation"), vec(board, "StudsOffset").y, flag(board, "AlwaysOnTop"));
+    P(num(surface, "Face"), num(surface, "PixelsPerStud"), ref(board, "Adornee") == part);
+"#
+    );
+    assert_eq!(play(src, 0.1), ["90 3 true", "1 25 true"]);
+}

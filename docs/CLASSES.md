@@ -11,6 +11,7 @@
 | 4 | Animator, Animation, AnimationTrack; ParticleEmitter, Beam, Trail, Fire, Smoke, Sparkles | done (`partial`: no bone poses, no particle drawing) |
 | 7 | Configuration, HttpService | done (`partial`: HttpService is JSON/GUID/URL only, no network) |
 | 5a | TextBox, ImageButton, ScrollingFrame, UIListLayout, UIGridLayout, UICorner, UIStroke, UIPadding, UIScale, UIAspectRatioConstraint | written (`partial`), not compiled or tested |
+| 5b | UIGradient, BillboardGui, SurfaceGui | written (`partial`), not compiled or tested |
 | 6a | RemoteEvent, RemoteFunction (cross-VM during Play) | done (`partial`) |
 | 6b | Tool, Accessory, Seat, VehicleSeat | done (`partial`) |
 | 8 | SurfaceLight, BloomEffect, ColorCorrectionEffect, BlurEffect, SunRaysEffect, AnimationController | written (`partial`), not compiled or tested |
@@ -62,3 +63,5 @@ Rust services in `services.rs` are exercised by C++ programs in `class_tests.rs`
 - `AbsoluteSize`/`AbsolutePosition` return a `Vector3` (z = 0) and only cover ScreenGui objects.
 - `TextBox` raises `Focused` and `FocusLost(enterPressed)`; `ScrollingFrame` scrolls with the wheel (no draggable bar).
 - `Image` loads a PNG by project-relative path; asset ids draw a placeholder.
+- `UIGradient` uses two colors (`Color0`, `Color1`) instead of a `ColorSequence`.
+- `BillboardGui`/`SurfaceGui` are projected over the 3D image: occlusion is one ray to the anchor, not per pixel. `SurfaceGui` text is rotated with the face but not perspective-warped.

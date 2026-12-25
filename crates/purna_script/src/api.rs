@@ -53,6 +53,7 @@ fn ref_targets(class: C, key: &str) -> Option<&'static str> {
             "Attachment0" | "Attachment1",
         ) => Some("Attachment"),
         (C::Sound, "SoundGroup") => Some("SoundGroup"),
+        (C::BillboardGui | C::SurfaceGui, "Adornee") => Some(""),
         _ => None,
     }
 }

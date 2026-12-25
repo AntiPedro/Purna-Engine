@@ -521,6 +521,17 @@ mod tests {
     }
 
     #[test]
+    fn world_guis_follow_their_part_or_adornee() {
+        let mut m = DataModel::new();
+        let ws = m.service(C::Workspace);
+        let part = m.create(C::Part, ws).unwrap();
+        let board = m.create(C::BillboardGui, part).unwrap();
+        assert_eq!(world_guis(&m), [(board, part)]);
+        set(&mut m, board, "Enabled", Value::Bool(false));
+        assert!(world_guis(&m).is_empty());
+    }
+
+    #[test]
     fn gui_properties_survive_save_and_load() {
         let mut m = DataModel::new();
         let gui = screen_gui(&mut m);
