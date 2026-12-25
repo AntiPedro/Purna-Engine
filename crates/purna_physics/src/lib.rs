@@ -215,12 +215,21 @@ fn vector(d: &DataModel, id: InstanceId, key: &str) -> [f32; 3] {
         _ => [0.; 3],
     }
 }
+/// Every terrain face as one triangle list, for a fixed trimesh.
+fn terrain_mesh(d: &DataModel, id: InstanceId) -> Vec<[f32; 3]> {
+    purna_core::terrain::meshes(d, id)
+        .iter()
+        .flat_map(|(_, g)| g.iter().copied())
+        .collect()
+}
 fn parts(d: &DataModel) -> Vec<InstanceId> {
     let mut ids = vec![];
     let mut stack = vec![d.service(C::Workspace)];
     while let Some(i) = stack.pop() {
         stack.extend(d.children(i));
-        if d.class(i).is_some_and(|c| c.is_base_part()) {
+        if d.class(i).is_some_and(|c| c.is_base_part())
+            || (d.class(i) == Some(C::Terrain) && !terrain_mesh(d, i).is_empty())
+        {
             ids.push(i)
         }
     }
@@ -452,7 +461,9 @@ impl World {
     fn sync(&mut self, d: &DataModel) {
         let delta = (self.hierarchy == d.tree_revision())
             .then(|| d.changed_since(self.cursor))
-            .flatten();
+            .flatten()
+            // Voxel edits can add or remove the terrain collider: resync everything.
+            .filter(|c| !c.iter().any(|&id| d.class(id) == Some(C::Terrain)));
         let mut bindings = delta.is_none();
         let live = if let Some(mut changes) = delta {
             bindings = changes.iter().any(|&id| {
@@ -492,7 +503,7 @@ impl World {
                 .into_iter()
                 .filter(|&id| {
                     if d.property(id, "Anchored") == Some(&Value::Bool(true))
-                        || d.class(id) == Some(C::SpawnLocation)
+                        || matches!(d.class(id), Some(C::SpawnLocation | C::Terrain))
                     {
                         return true;
                     }
@@ -526,19 +537,30 @@ impl World {
                 Some(Value::Number(n)) if n.is_finite() => *n as f32,
                 _ => default,
             };
-            let fixed = d.class(id) == Some(C::SpawnLocation) || flag("Anchored", false);
+            let terrain = d.class(id) == Some(C::Terrain);
+            let fixed =
+                terrain || d.class(id) == Some(C::SpawnLocation) || flag("Anchored", false);
             if fixed {
                 self.mobile.remove(&id);
             } else {
                 self.mobile.insert(id);
             }
             let key = ShapeKey {
-                half: Vector::from_array(vector(d, id, "Size").map(|x| x.clamp(0.01, 1e5) * 0.5)),
+                half: if terrain {
+                    // Terrain triangles are already in world space.
+                    Vector::from_array([0.5; 3])
+                } else {
+                    Vector::from_array(vector(d, id, "Size").map(|x| x.clamp(0.01, 1e5) * 0.5))
+                },
                 kind: match d.property(id, "Shape") {
                     Some(Value::Enum(i)) => *i,
                     _ => 0,
                 },
-                mesh: d.geometry(id).cloned(),
+                mesh: if terrain {
+                    Some(std::sync::Arc::new(terrain_mesh(d, id)))
+                } else {
+                    d.geometry(id).cloned()
+                },
                 fixed,
             };
             let me = Some(id) == self.player;

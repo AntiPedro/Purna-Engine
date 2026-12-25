@@ -79,6 +79,28 @@ struct Color3 {
     static Color3 FromRGB(int r, int g, int b) { return {r / 255.f, g / 255.f, b / 255.f}; }
 };
 
+struct Vector2 {
+    float x = 0, y = 0;
+    Vector2() = default;
+    Vector2(float x, float y) : x(x), y(y) {}
+};
+
+// A size or position along one axis: a fraction of the parent plus pixels.
+struct UDim {
+    float Scale = 0, Offset = 0;
+    UDim() = default;
+    UDim(float scale, float offset) : Scale(scale), Offset(offset) {}
+};
+
+struct UDim2 {
+    UDim X, Y;
+    UDim2() = default;
+    UDim2(float xs, float xo, float ys, float yo) : X(xs, xo), Y(ys, yo) {}
+    UDim2(UDim x, UDim y) : X(x), Y(y) {}
+    static UDim2 fromScale(float x, float y) { return {x, 0, y, 0}; }
+    static UDim2 fromOffset(float x, float y) { return {0, x, 0, y}; }
+};
+
 // Rotation is column-major (right, up, back); position is separate.
 struct CFrame {
     Vector3 p;
@@ -147,6 +169,11 @@ public:
     Value(std::string v) : tag(purna_abi::STRING), str(std::move(v)) {}
     Value(Vector3 v) : tag(purna_abi::VEC3) { f[0] = v.x, f[1] = v.y, f[2] = v.z; }
     Value(Color3 v) : tag(purna_abi::VEC3) { f[0] = v.r, f[1] = v.g, f[2] = v.b; }
+    Value(Vector2 v) : tag(purna_abi::VEC3) { f[0] = v.x, f[1] = v.y, f[2] = 0; }
+    Value(UDim v) : tag(purna_abi::ARRAY), items{Value(v.Scale), Value(v.Offset)} {}
+    Value(const UDim2& v)
+        : tag(purna_abi::ARRAY),
+          items{Value(v.X.Scale), Value(v.X.Offset), Value(v.Y.Scale), Value(v.Y.Offset)} {}
     Value(const CFrame& c) : tag(purna_abi::CFRAME) {
         f[0] = c.p.x, f[1] = c.p.y, f[2] = c.p.z;
         for (int i = 0; i < 9; ++i) f[3 + i] = c.m[i];
@@ -409,6 +436,13 @@ template <class T> T Value::As() const {
     else if constexpr (std::is_same_v<T, std::string>) return str;
     else if constexpr (std::is_same_v<T, Vector3>) return Vector3{f[0], f[1], f[2]};
     else if constexpr (std::is_same_v<T, Color3>) return Color3{f[0], f[1], f[2]};
+    else if constexpr (std::is_same_v<T, Vector2>) return Vector2{f[0], f[1]};
+    else if constexpr (std::is_same_v<T, UDim>)
+        return items.size() < 2 ? UDim{} : UDim{(float)items[0].num, (float)items[1].num};
+    else if constexpr (std::is_same_v<T, UDim2>)
+        return items.size() < 4 ? UDim2{}
+                                : UDim2{(float)items[0].num, (float)items[1].num,
+                                        (float)items[2].num, (float)items[3].num};
     else if constexpr (std::is_same_v<T, CFrame>) {
         CFrame c;
         c.p = {f[0], f[1], f[2]};

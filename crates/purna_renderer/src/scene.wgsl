@@ -3,19 +3,21 @@
 @group(0) @binding(5) var repeat_uv:sampler;
 struct Light { pos:vec4f, tint:vec4f, cone:vec4f }
 @group(0) @binding(3) var<uniform> cascade:mat4x4f;
-struct Scene { vp:mat4x4f, inv:mat4x4f, eye:vec4f, light:vec4f, light_vp:array<mat4x4f,4>, lights:array<Light,8>, ambient:vec4f, fog_color:vec4f, fog:vec4f }
+struct Scene { vp:mat4x4f, inv:mat4x4f, eye:vec4f, light:vec4f, light_vp:array<mat4x4f,4>, lights:array<Light,8>, ambient:vec4f, fog_color:vec4f, fog:vec4f, horizon:vec4f, zenith:vec4f, cloud_color:vec4f, cloud:vec4f }
 @group(0) @binding(0) var<uniform> s:Scene;
 @group(0) @binding(1) var shadow_map:texture_depth_2d_array;
 @group(0) @binding(2) var shadow_sampler:sampler_comparison;
 struct ObjectData { model:mat4x4f, normal:mat4x4f, tint:vec4f, material:vec4f }
 @group(1) @binding(0) var<storage,read> objects:array<ObjectData>;
-struct Input { @location(0) p:vec3f,@location(1) n:vec3f,@builtin(instance_index) slot:u32 }
+struct Input { @location(0) p:vec3f,@location(1) n:vec3f,@location(2) uv:vec2f,@location(3) color:vec4f,@location(4) extra:vec4u,@builtin(instance_index) slot:u32 }
+@group(2) @binding(0) var user_maps:texture_2d_array<f32>;
+@group(2) @binding(1) var user_sampler:sampler;
 @vertex fn shadow_vertex(i:Input)->@builtin(position) vec4f {return cascade*(objects[i.slot].model*vec4f(i.p,1.));}
-struct Out { @builtin(position) pos:vec4f, @location(0) world:vec3f, @location(1) normal:vec3f, @location(2) tint:vec4f, @location(3) @interpolate(flat) material:f32 }
+struct Out { @builtin(position) pos:vec4f, @location(0) world:vec3f, @location(1) normal:vec3f, @location(2) tint:vec4f, @location(3) @interpolate(flat) material:f32, @location(4) uv:vec2f, @location(5) color:vec4f, @location(6) @interpolate(flat) extra:vec4u }
 @vertex fn vertex(i:Input)->Out {
  let obj=objects[i.slot];let p=obj.model*vec4f(i.p,1.);
- if obj.tint.a<0. {return Out(p,(s.inv*p).xyz,i.n,obj.tint,obj.material.x);}
- return Out(s.vp*p,p.xyz,normalize((obj.normal*vec4f(i.n,0.)).xyz),obj.tint,obj.material.x);
+ if obj.tint.a<0. {return Out(p,(s.inv*p).xyz,i.n,obj.tint,obj.material.x,i.uv,i.color,i.extra);}
+ return Out(s.vp*p,p.xyz,normalize((obj.normal*vec4f(i.n,0.)).xyz),obj.tint,obj.material.x,i.uv,i.color,i.extra);
 }
 fn occlusion(world:vec3f,n:vec3f,level:i32)->f32 {
  let light_pos=(s.light_vp[level]*vec4f(world+n*(0.018*exp2(f32(level))),1.)).xyz;
@@ -50,12 +52,18 @@ fn noise(p:vec2f)->f32 {let i=floor(p);let t=smoothstep(vec2f(0.),vec2f(1.),frac
     let mask=(1.-smoothstep(0.,0.8,min(line.x,line.y)))*(1.-smoothstep(24.,85.,distance(grid_pos,s.eye.xyz)))*s.eye.w;
     let footprint=max(length(dpdx(v.world)),length(dpdy(v.world)));
     let lod=log2(max(1.,footprint*16.));
+    // Derivatives must be taken in uniform control flow.
+    let du=dpdx(v.uv);
+    let dv=dpdy(v.uv);
     if v.tint.a<0. {
-        let sky=mix(vec3f(0.89,0.93,0.96),vec3f(0.39,0.66,0.95),pow(saturate(ray.y),0.78));
+        let sky=mix(s.horizon.rgb,s.zenith.rgb,pow(saturate(ray.y),0.78));
         let p=ray.xz*2.4/max(0.05,ray.y);
-        let clouds=smoothstep(0.41,0.8,noise(p)*0.55+noise(2.4*p)*0.3+noise(6.*p)*0.15)*smoothstep(0.,0.15,ray.y);
+        let clouds=smoothstep(s.cloud.x,s.cloud.x+0.39,noise(p)*0.55+noise(2.4*p)*0.3+noise(6.*p)*0.15)*smoothstep(0.,0.15,ray.y);
+        let star_cell=floor(ray.xz/(max(ray.y,0.)+0.35)*240.);
+        let stars=select(0.,1.,hash(star_cell)>1.-s.horizon.w*0.004)*smoothstep(0.02,0.25,ray.y)*(1.-clouds);
+        let disc=select(0.,smoothstep(s.zenith.w,s.zenith.w+(1.-s.zenith.w)*0.4,dot(ray,sun)),s.zenith.w<1.);
         let grid=select(0.,mask,ray.y<0. && plane_t>0.);
-        let clear=(1.-0.05*grid)*linear(mix(sky,vec3f(1.),max(clouds*0.15,smoothstep(0.99988,0.99993,dot(ray,sun)))));
+        let clear=(1.-0.05*grid)*linear(mix(mix(mix(sky,s.cloud_color.rgb,clouds*s.cloud.y),vec3f(1.),disc),vec3f(1.),stars));
         // The sky fogs like a surface 600 studs away at the horizon and ever nearer overhead,
         // so distant objects and the horizon end in the same colour.
         return vec4f(mix(clear,linear(s.fog_color.rgb),fog_amount(600./(1.+10.*max(ray.y,0.)))),1.);
@@ -76,6 +84,24 @@ fn noise(p:vec2f)->f32 {let i=floor(p);let t=smoothstep(vec2f(0.),vec2f(1.),frac
         base=textureSampleLevel(atlas,repeat_uv,material_uv,layer,lod);
         surface=textureSampleLevel(atlas,repeat_uv,material_uv,layer+1,lod);
     }
+    let own=(v.extra.w&1u)!=0u;
+    var alpha=v.tint.a;
+    var texel=vec3f(1.);
+    if own {
+        base=vec4f(1.,1.,1.,f32(v.extra.z)/255.);
+        surface=vec4f(0.5,0.5,1.,f32(v.extra.y)/255.);
+        if v.extra.x>0u {
+            let sampled=textureSampleGrad(user_maps,user_sampler,v.uv,i32(v.extra.x)-1,du,dv);
+            if (v.extra.w&2u)!=0u {
+                texel=mix(vec3f(1.),sampled.rgb,sampled.a);
+            } else {
+                texel=sampled.rgb;
+                alpha*=sampled.a;
+            }
+        }
+        alpha*=v.color.a;
+        if alpha<0.05 { discard; }
+    }
     let bump=surface.xy*2.-1.;
     let n=normalize(face+0.55*(bump.x*tangent+bump.y*bitangent));
     let dist=distance(v.world,s.eye.xyz);
@@ -87,7 +113,8 @@ fn noise(p:vec2f)->f32 {let i=floor(p);let t=smoothstep(vec2f(0.),vec2f(1.),frac
         if blend>0. { visibility=mix(visibility,occlusion(v.world,n,level+1),blend); }
     }
     let diffuse=max(dot(n,sun),0.)*s.light.w*visibility;
-    let albedo=linear(clamp(v.tint.rgb*base.rgb,vec3f(0.),vec3f(1.)));
+    var albedo=linear(clamp(v.tint.rgb*base.rgb,vec3f(0.),vec3f(1.)));
+    if own { albedo=linear(clamp(v.tint.rgb*v.color.rgb,vec3f(0.),vec3f(1.)))*texel; }
     let view_dir=normalize(s.eye.xyz-v.world);
     let gloss=max(dot(n,normalize(view_dir+sun)),0.);
     let metallic=surface.a;
@@ -101,7 +128,7 @@ fn noise(p:vec2f)->f32 {let i=floor(p);let t=smoothstep(vec2f(0.),vec2f(1.),frac
     let f0=mix(vec3f(0.04),albedo,metallic);
     let f=f0+(1.-f0)*pow(1.-saturate(dot(view_dir,normalize(view_dir+sun))),5.);
     var c=albedo*surface.b*(s.ambient.xyz+0.12+0.07*n.y)+((1.-f)*(1.-metallic)*albedo*0.64+d*g*f)*diffuse;
-    switch u32(v.material) {
+    switch select(u32(v.material),0u,own) {
         case 1u: { c*=0.94+0.06*sin(25.*v.world.z+noise(v.world.xz)*8.); }
         case 2u: { c+=albedo*0.08; }
         case 3u,4u,7u: { c*=0.9+0.1*noise(v.world.xz*24.); }
@@ -117,5 +144,5 @@ fn noise(p:vec2f)->f32 {let i=floor(p);let t=smoothstep(vec2f(0.),vec2f(1.),frac
         c+=albedo*lamp.tint.rgb*lamp.tint.a*fall*fall*cone*max(dot(n,l),0.);
     }
     let grid=mask*select(0.,1.,n.y>0.99 && abs(v.world.y)<0.002);
-    return vec4f(mix(aces(c*0.79)*(1.-0.018*grid),linear(s.fog_color.rgb),fog_amount(dist)),v.tint.a);
+    return vec4f(mix(aces(c*0.79)*(1.-0.018*grid),linear(s.fog_color.rgb),fog_amount(dist)),alpha);
 }

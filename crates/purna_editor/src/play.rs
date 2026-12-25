@@ -9,7 +9,12 @@ pub(super) struct Running {
     selection: Option<InstanceId>,
     extra: Vec<InstanceId>,
     /// Left button held over the viewport (Tool activation).
-    pointer_down: bool,
+    pub(super) pointer_down: bool,
+    /// GUI object under the cursor and the button being held.
+    pub(super) hovered: Option<InstanceId>,
+    pub(super) pressed: Option<InstanceId>,
+    /// TextBox whose native field already has egui focus.
+    pub(super) editing: Option<InstanceId>,
 }
 impl Editor {
     pub(super) fn control(&mut self, label: &str) -> Result<()> {
@@ -59,6 +64,9 @@ impl Editor {
                     selection: self.selection,
                     extra: std::mem::take(&mut self.history.extra),
                     pointer_down: false,
+                    hovered: None,
+                    pressed: None,
+                    editing: None,
                 });
                 self.selection = None;
             }

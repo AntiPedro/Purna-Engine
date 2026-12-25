@@ -310,23 +310,8 @@ impl Editor {
             Err(e) => self.panes.error(e.to_string()),
         }
     }
-    pub(super) fn import_skin(&mut self, path: &std::path::Path) -> Result<InstanceId> {
-        let clip = purna_render::animation::Animation::load(path)?;
-        let geometry: purna_core::Geometry = clip.vertices.clone().into();
-        let mut next = self.model.clone();
-        let id = next.create(C::MeshPart, next.service(C::Workspace))?;
-        next.set_geometry(id, geometry.clone())?;
-        next.set_property(id, "Size", Value::Vector3(clip.size))?;
-        self.viewport.camera.place(&mut next, id, None)?;
-        self.checkpoint();
-        self.model = next;
-        self.viewport.animation = Some((geometry, clip));
-        self.selection = Some(id);
-        self.session.dirty = true;
-        Ok(id)
-    }
-    fn import_mesh(&mut self) -> Result<()> {
-        let path = std::path::Path::new(self.panes.mesh_path.trim().trim_matches('"'));
+    /// Imports a model with its materials, textures and, when present, its rig and clips.
+    pub(super) fn import_model(&mut self, path: &std::path::Path) -> Result<InstanceId> {
         let mesh = purna_render::import::load(path)?;
         let mut next = self.model.clone();
         let id = next.create(C::MeshPart, next.service(C::Workspace))?;
@@ -337,13 +322,31 @@ impl Editor {
                 .unwrap_or("MeshPart"),
         )?;
         next.set_geometry(id, mesh.vertices.into())?;
+        let clip = mesh
+            .asset
+            .rig
+            .as_ref()
+            .and_then(|r| r.clips.first())
+            .map(|c| c.name.clone());
+        if mesh.asset != Default::default() {
+            // The model brings its own colours; do not tint it with the default grey.
+            if !mesh.asset.sections.is_empty() {
+                next.set_property(id, "Color", Value::Color3([1.; 3]))?;
+            }
+            next.set_asset(id, mesh.asset)?;
+        }
+        if let Some(clip) = clip {
+            next.set_property(id, "AnimationClip", Value::Text(clip))?;
+            next.set_property(id, "AnimationPlaying", Value::Bool(true))?;
+        }
         next.set_property(id, "Size", Value::Vector3(mesh.size))?;
         self.viewport.camera.place(&mut next, id, None)?;
+        self.checkpoint();
         self.show_new(id, next.service(C::Workspace));
         self.model = next;
         self.selection = Some(id);
         self.session.dirty = true;
-        Ok(())
+        Ok(id)
     }
     pub(super) fn assets(&mut self, ui: &mut Ui) {
         ui.add(
@@ -353,19 +356,8 @@ impl Editor {
         );
         ui.horizontal_wrapped(|ui| {
             if kit::button(ui, "Import MeshPart", Some("plus"), kit::Kind::Primary).clicked() {
-                let result = self.import_mesh();
-                self.result(result);
-            }
-            if ui
-                .add_enabled_ui(self.play.is_none(), |ui| {
-                    kit::button(ui, "Import skin (Play preview)", None, kit::Kind::Outline)
-                })
-                .inner
-                .on_hover_text("First clip only. Saving keeps the static mesh, not playback.")
-                .clicked()
-            {
                 let path = std::path::PathBuf::from(self.panes.mesh_path.trim().trim_matches('"'));
-                let result = self.import_skin(&path).map(|_| ());
+                let result = self.import_model(&path).map(|_| ());
                 self.result(result);
             }
         });
@@ -419,9 +411,26 @@ fn edit_value(ui: &mut Ui, name: &str, kind: &PropKind, value: &mut Value) -> bo
             changed
         }
         (PropKind::Color3(_), Value::Color3(c)) => ui.color_edit_button_rgb(c).changed(),
+        (PropKind::UDim2(_) | PropKind::UDim(_), Value::UDim2(v)) => {
+            let shown = if matches!(kind, PropKind::UDim(_)) {
+                2
+            } else {
+                4
+            };
+            let mut changed = false;
+            ui.horizontal_wrapped(|ui| {
+                for (i, part) in v.iter_mut().take(shown).enumerate() {
+                    let drag = egui::DragValue::new(part)
+                        .speed(if i % 2 == 0 { 0.01 } else { 1. })
+                        .prefix(["XS ", "XO ", "YS ", "YO "][i]);
+                    changed |= ui.add(drag).changed();
+                }
+            });
+            changed
+        }
         (PropKind::Enum(options, _), Value::Enum(i)) => {
             let mut changed = false;
-            egui::ComboBox::from_id_salt(options.as_ptr())
+            egui::ComboBox::from_id_salt(name)
                 .selected_text(options.get(*i).copied().unwrap_or("?"))
                 .show_ui(ui, |ui| {
                     for (idx, opt) in options.iter().enumerate() {

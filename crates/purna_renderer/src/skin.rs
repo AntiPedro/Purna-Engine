@@ -47,7 +47,7 @@ impl Skin {
             })
         };
         let palette = alloc(256 * 64, BufferUsages::COPY_DST);
-        let output = alloc(geometry.len() as u64 * 24, BufferUsages::COPY_SRC);
+        let output = alloc(geometry.len() as u64 * 40, BufferUsages::COPY_SRC | BufferUsages::COPY_DST);
         let entries = [&corners, &palette, &output]
             .into_iter()
             .enumerate()
@@ -69,6 +69,12 @@ impl Skin {
             palette,
             output,
         })
+    }
+    /// Fills the output with the full vertices; the shader overwrites positions and normals.
+    pub fn prime(&self, q: &Queue, vertices: &[u8]) {
+        if vertices.len() as u64 == self.output.size() {
+            q.write_buffer(&self.output, 0, vertices);
+        }
     }
     pub fn sample(&self, q: &Queue, clip: &Animation, t: f32) -> purna_gfx::Result<()> {
         let matrices = clip

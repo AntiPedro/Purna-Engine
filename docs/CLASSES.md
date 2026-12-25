@@ -10,7 +10,10 @@
 | 3 | Sound, SoundGroup, Decal, Texture | done (`partial`: no audio device, no decal rendering); SurfaceAppearance planned |
 | 4 | Animator, Animation, AnimationTrack; ParticleEmitter, Beam, Trail, Fire, Smoke, Sparkles | done (`partial`: no bone poses, no particle drawing) |
 | 7 | Configuration, HttpService | done (`partial`: HttpService is JSON/GUID/URL only, no network) |
-| 5 | TextBox, ImageButton, ScrollingFrame, UI layout/modifier objects, BillboardGui, SurfaceGui | planned |
+| 5a | TextBox, ImageButton, ScrollingFrame, UIListLayout, UIGridLayout, UICorner, UIStroke, UIPadding, UIScale, UIAspectRatioConstraint | written (`partial`), not compiled or tested |
+| 5b | UIGradient, BillboardGui, SurfaceGui | written (`partial`), not compiled or tested |
+| 9 | Sky, Clouds, DepthOfFieldEffect, HumanoidDescription, SurfaceAppearance, Teams, Team, SoundService | written (`partial`), not compiled or tested |
+| 10 | Terrain | written (`partial`), not compiled or tested |
 | 6a | RemoteEvent, RemoteFunction (cross-VM during Play) | done (`partial`) |
 | 6b | Tool, Accessory, Seat, VehicleSeat | done (`partial`) |
 | 8 | SurfaceLight, BloomEffect, ColorCorrectionEffect, BlurEffect, SunRaysEffect, AnimationController | written (`partial`), not compiled or tested |
@@ -54,3 +57,34 @@ Rust services in `services.rs` are exercised by C++ programs in `class_tests.rs`
 - `SurfaceLight` is a cone leaving the chosen `Face` of its part. It shares the limit of 8 local lights and casts no shadow.
 - The four post effects run only when they are children of `Lighting`; the first enabled one of each class wins. They work on the tone-mapped image, so `Threshold`, `Size` and `Intensity` are approximations of Roblox. Large blur sizes may show banding.
 - `AnimationController:LoadAnimation` creates an `Animator` like `Humanoid` does. No bones are posed yet.
+
+## Batch 5a notes
+
+- Layout is computed by `purna_core::gui`; the editor draws it with egui in Edit and Play. The exported player does not draw GUI yet.
+- `UDim2`, `UDim` and `Vector2` exist in C++. `UDim` properties (`CornerRadius`, `Padding`, `PaddingLeft`...) take `UDim(scale, offset)`.
+- `AbsoluteSize`/`AbsolutePosition` return a `Vector3` (z = 0) and only cover ScreenGui objects.
+- `TextBox` raises `Focused` and `FocusLost(enterPressed)`; `ScrollingFrame` scrolls with the wheel (no draggable bar).
+- `Image` loads a PNG by project-relative path; asset ids draw a placeholder.
+- `UIGradient` uses two colors (`Color0`, `Color1`) instead of a `ColorSequence`.
+- `BillboardGui`/`SurfaceGui` are projected over the 3D image: occlusion is one ray to the anchor, not per pixel. `SurfaceGui` text is rotated with the face but not perspective-warped.
+
+## Batch 9 notes
+
+- `Sky`: `HorizonColor`/`ZenithColor` (Purna), `SunAngularSize`, `StarCount` (night only) and `CelestialBodiesShown` render. The six skybox images are stored but not drawn; there is no moon.
+- `Clouds` (under Terrain or Lighting) drive the procedural cloud layer with `Cover`, `Density`, `Color`.
+- `DepthOfFieldEffect` blurs by scene depth in the post pass.
+- `HumanoidDescription`: `Humanoid:ApplyDescription` applies six body colors and Height/Width/Depth/Head scales to part sizes; joints are not re-spaced. No accessories or clothing.
+- `Team`/`Teams`: `GetTeams`, `GetPlayers`, `Player.Team/TeamColor/Neutral`, `PlayerAdded/Removed`, auto-assign at spawn and team spawn locations.
+- `SoundService`: properties and `Set/GetListener` are stored; there is still no audio output.
+- `SurfaceAppearance`: `ColorMap` (project-relative PNG/JPEG), `Color` and `AlphaMode` render; normal, metalness and roughness maps are stored only.
+
+## Batch 10 notes (Terrain)
+
+- 4-stud voxels, at most 100,000, stored as run-length text in the hidden `Voxels` property.
+- C++: `FillBlock(cframe, size, material)`, `FillBall(center, radius, material)`, `FillCylinder(cframe, height, radius, material)`, `Clear()`, `CountCells()`, `ReadVoxel(position)` (Purna). Materials are names or indices; `"Air"` erases.
+- Rendered as blocky faces with the part materials; collided as one fixed trimesh. No smooth voxels, water, heightmap import or brush tools. The ribbon (Model tab) adds a slab or clears.
+
+## Imported models
+
+- OBJ (`vt`, `mtllib`: `map_Kd`, `Kd`, `d`, `Pm`, `Pr`) and glTF/GLB (base colour factor and texture, metallic/roughness factors) become one `MeshPart`.
+- Skinned and node-animated glTF files keep their rig and every clip. `AnimationClip`, `AnimationTime` and `AnimationPlaying` (Purna) pose them; an `AnimationTrack` whose `AnimationId` equals a clip name drives them. Skinning runs on the CPU; collision keeps the rest pose; no track blending or morph targets.

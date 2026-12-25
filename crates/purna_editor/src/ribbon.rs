@@ -225,6 +225,14 @@ impl Editor {
                 },
             );
         }
+        if tab == "Model" {
+            for (label, clear) in [("Terrain Block", false), ("Clear Terrain", true)] {
+                if ribbon_button(ui, label, false) {
+                    let r = self.edit_terrain(clear);
+                    self.result(r)
+                }
+            }
+        }
         let classes: &[C] = match tab {
             "Model" => &[C::Model, C::Folder],
             "Home" => &[C::ScreenGui, C::Script],
@@ -233,7 +241,18 @@ impl Editor {
                 C::Frame,
                 C::TextLabel,
                 C::TextButton,
+                C::TextBox,
                 C::ImageLabel,
+                C::ImageButton,
+                C::ScrollingFrame,
+                C::UIListLayout,
+                C::UIGridLayout,
+                C::UICorner,
+                C::UIStroke,
+                C::UIPadding,
+                C::UIGradient,
+                C::BillboardGui,
+                C::SurfaceGui,
             ],
             "Script" => &[C::Script, C::LocalScript, C::ModuleScript],
             _ => &[],

@@ -47,6 +47,19 @@ impl Api {
     pub fn game_member(&self, i: Id, k: &str) -> Option<ScriptValue> {
         let seat = self.gameplay.seat;
         match (self.d.class(i)?, k) {
+            (class, "AbsoluteSize" | "AbsolutePosition") if class.is_gui_object() => {
+                let size = if self.screen[0] > 0. {
+                    self.screen
+                } else {
+                    [1280., 720.]
+                };
+                let rect = purna_core::gui::screen(&self.d, size)
+                    .into_iter()
+                    .find(|item| item.id == i)
+                    .map_or([0.; 4], |item| item.rect);
+                let at = if k == "AbsoluteSize" { 2 } else { 0 };
+                Some(ScriptValue::Vector([rect[at], rect[at + 1], 0.]))
+            }
             (C::Seat | C::VehicleSeat, "Occupant") => {
                 Some(obj(seat.filter(|s| s.0 == i).map(|s| s.1)))
             }
@@ -405,5 +418,118 @@ impl Api {
         }
         self.gameplay.prev.clone_from(&self.keys);
         Ok(())
+    }
+}
+
+impl Api {
+    /// The `Player` instance under Players.
+    pub fn player_instance(&self) -> Option<Id> {
+        self.d.child(self.d.service(C::Players), "Player")
+    }
+    /// Keeps `TeamColor`/`Neutral` in step and raises `PlayerRemoved`/`PlayerAdded` on teams.
+    pub fn joined_team(&mut self, player: Id, previous: Option<Id>) -> ApiResult<()> {
+        let team = match self.d.property(player, "Team") {
+            Some(Value::Text(path)) => self.d.resolve_path(path),
+            _ => None,
+        };
+        if let Some(Value::Color3(color)) = team.and_then(|t| self.d.property(t, "TeamColor")) {
+            let color = Value::Color3(*color);
+            self.d.set_property(player, "TeamColor", color)?;
+        }
+        self.d
+            .set_property(player, "Neutral", Value::Bool(team.is_none()))?;
+        let who = [self.local()];
+        if let Some(old) = previous {
+            self.mirror(old, "PlayerRemoved", &who)
+        }
+        if let Some(new) = team {
+            self.mirror(new, "PlayerAdded", &who)
+        }
+        Ok(())
+    }
+    pub fn team_players(&self, team: Id) -> ScriptValue {
+        let member = self
+            .player_instance()
+            .and_then(|p| match self.d.property(p, "Team") {
+                Some(Value::Text(path)) => self.d.resolve_path(path),
+                _ => None,
+            })
+            == Some(team);
+        ScriptValue::List(
+            (member && self.character.is_some())
+                .then(|| self.local())
+                .into_iter()
+                .collect(),
+        )
+    }
+    /// `Humanoid:ApplyDescription`: body colors and part scales of the rig.
+    pub fn apply_description(&mut self, humanoid: Id, description: Id) -> ApiResult<()> {
+        if self.d.class(description) != Some(C::HumanoidDescription) {
+            return Err("expected HumanoidDescription".into());
+        }
+        let body = self.d.parent(humanoid).ok_or("Humanoid has no character")?;
+        let scale = |key| (self.num(description, key) as f32).clamp(0.1, 10.);
+        let [height, width, depth, head] =
+            ["HeightScale", "WidthScale", "DepthScale", "HeadScale"].map(scale);
+        for part in self.d.children(body).to_vec() {
+            if !self.d.class(part).is_some_and(C::is_base_part) {
+                continue;
+            }
+            let name = self.d.name(part).unwrap_or_default().to_owned();
+            let side = if name.starts_with("Left") {
+                "Left"
+            } else {
+                "Right"
+            };
+            let key = if name == "Head" {
+                "HeadColor".to_owned()
+            } else if name.ends_with("Torso") {
+                "TorsoColor".to_owned()
+            } else if name.ends_with("Arm") || name.ends_with("Hand") {
+                format!("{side}ArmColor")
+            } else if name.ends_with("Leg") || name.ends_with("Foot") {
+                format!("{side}LegColor")
+            } else {
+                continue;
+            };
+            if let Some(color) = self.d.property(description, &key).cloned() {
+                self.d.set_property(part, "Color", color)?;
+            }
+            // Scale from the size the rig had before the first description.
+            let base = match self.d.attributes(part)?.get("PurnaBaseSize") {
+                Some(Value::Vector3(v)) => Vec3::from_array(*v),
+                _ => self.vector(part, "Size"),
+            };
+            self.d.set_attribute(
+                part,
+                "PurnaBaseSize",
+                Some(Value::Vector3(base.to_array())),
+            )?;
+            let factor = if name == "Head" {
+                Vec3::splat(head)
+            } else {
+                Vec3::new(width, height, depth)
+            };
+            self.d
+                .set_property(part, "Size", Value::Vector3((base * factor).to_array()))?;
+        }
+        if let Some(old) = self.d.child(humanoid, "AppliedDescription") {
+            if old == description {
+                return Ok(());
+            }
+            self.d.destroy(old)?;
+        }
+        let copy = self.d.clone_tree(description)?;
+        self.d.set_name(copy, "AppliedDescription")?;
+        self.d.reparent(copy, humanoid)?;
+        Ok(())
+    }
+    pub fn applied_description(&mut self, humanoid: Id) -> ApiResult<Id> {
+        if let Some(found) = self.d.child(humanoid, "AppliedDescription") {
+            return Ok(found);
+        }
+        let made = self.d.create(C::HumanoidDescription, humanoid)?;
+        self.d.set_name(made, "AppliedDescription")?;
+        Ok(made)
     }
 }

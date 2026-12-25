@@ -420,3 +420,290 @@ fn effects_surface_light_and_animation_controller_are_scriptable() {
         ["1.5 -1 8 0.5", "1 24 true", "true true"]
     );
 }
+
+#[test]
+fn gui_classes_are_scriptable_and_report_absolute_geometry() {
+    use purna_core::ClassName as K;
+    for name in [
+        "TextBox",
+        "ImageButton",
+        "ScrollingFrame",
+        "UIListLayout",
+        "UIGridLayout",
+        "UICorner",
+        "UIStroke",
+        "UIPadding",
+        "UIScale",
+        "UIAspectRatioConstraint",
+    ] {
+        assert_ne!(
+            purna_core::schema::support(name),
+            purna_core::schema::Support::Placeholder,
+            "{name}"
+        );
+        assert!(K::INSERTABLE.iter().any(|c| c.name() == name), "{name}");
+    }
+    let src = cpp!(
+        r#"
+    auto screen = make("ScreenGui", service("StarterGui"));
+    auto box = make("TextBox", screen), image = make("ImageButton", screen);
+    auto scroll = make("ScrollingFrame", screen);
+    box["Size"] = UDim2::fromOffset(100, 40);
+    box["Position"] = UDim2(.5f, 0, 0, 10);
+    box["AnchorPoint"] = Vector2(.5f, 0);
+    UDim2 size = box["Size"];
+    Vector3 at = box["AbsolutePosition"], extent = box["AbsoluteSize"];
+    P(size.X.Offset, size.Y.Offset, at.x, at.y, extent.x, extent.y);
+    scroll["CanvasSize"] = UDim2::fromScale(0, 4);
+    image["Image"] = "icons/play.png";
+    P(num(scroll, "ScrollBarThickness"), str(image, "Image"));
+    auto corner = make("UICorner", box);
+    corner["CornerRadius"] = UDim(.5f, 2);
+    UDim radius = corner["CornerRadius"];
+    auto stroke = make("UIStroke", box), scale = make("UIScale", box);
+    auto aspect = make("UIAspectRatioConstraint", box), pad = make("UIPadding", scroll);
+    auto list = make("UIListLayout", scroll), grid = make("UIGridLayout", screen);
+    stroke["Thickness"] = 3;
+    scale["Scale"] = 2;
+    aspect["AspectRatio"] = 4;
+    pad["PaddingLeft"] = UDim(0, 7);
+    list["Padding"] = UDim(0, 5);
+    grid["CellSize"] = UDim2::fromOffset(20, 20);
+    P(radius.Scale, radius.Offset, num(stroke, "Thickness"), num(scale, "Scale"), num(aspect, "AspectRatio"));
+    box.Connect("Focused", [] { std::cout << "focused" << std::endl; });
+    box.Connect("FocusLost", [] { std::cout << "lost" << std::endl; });
+    box.Call("CaptureFocus");
+    P(box.Call("IsFocused").As<bool>());
+    box.Call("ReleaseFocus");
+    P(box.Call("IsFocused").As<bool>());
+"#
+    );
+    let output = play(src, 0.2);
+    assert_eq!(
+        output[..4],
+        [
+            "100 40 590 10 100 40",
+            "12 icons/play.png",
+            "0.5 2 3 2 4",
+            "true"
+        ]
+    );
+    for line in ["focused", "lost", "false"] {
+        assert!(output.iter().any(|l| l == line), "{line}: {output:?}");
+    }
+}
+
+#[test]
+fn host_gui_signals_reach_cpp_listeners() {
+    use purna_core::ClassName as K;
+    let mut vm = Runtime::new().unwrap();
+    let mut d = DataModel::new();
+    let screen = d.create(K::ScreenGui, d.service(K::StarterGui)).unwrap();
+    let button = d.create(K::TextButton, screen).unwrap();
+    let src = cpp!(
+        r#"
+    auto button = service("StarterGui").FindFirstChild("ScreenGui").FindFirstChild("TextButton");
+    button.Connect("MouseButton1Click", [] { std::cout << "clicked" << std::endl; });
+"#
+    );
+    let mut out = vm.run(&mut d, None, src);
+    out.extend(vm.gui(&mut d, button, "MouseButton1Click", None));
+    assert!(out.contains(&Message::Print("clicked".into())), "{out:?}");
+}
+
+#[test]
+fn gradient_and_world_guis_are_scriptable() {
+    use purna_core::ClassName as K;
+    for name in ["UIGradient", "BillboardGui", "SurfaceGui"] {
+        assert_ne!(
+            purna_core::schema::support(name),
+            purna_core::schema::Support::Placeholder,
+            "{name}"
+        );
+        assert!(K::INSERTABLE.iter().any(|c| c.name() == name), "{name}");
+    }
+    let src = cpp!(
+        r#"
+    auto part = make("Part");
+    auto board = make("BillboardGui", part), surface = make("SurfaceGui", part);
+    auto label = make("TextLabel", board);
+    auto gradient = make("UIGradient", label);
+    gradient["Color0"] = Color3(1, 0, 0);
+    gradient["Rotation"] = 90;
+    board["StudsOffset"] = V(0, 3, 0);
+    board["AlwaysOnTop"] = true;
+    surface["Face"] = 1;
+    surface["PixelsPerStud"] = 25;
+    board["Adornee"] = part;
+    P(num(gradient, "Rotation"), vec(board, "StudsOffset").y, flag(board, "AlwaysOnTop"));
+    P(num(surface, "Face"), num(surface, "PixelsPerStud"), ref(board, "Adornee") == part);
+"#
+    );
+    assert_eq!(play(src, 0.1), ["90 3 true", "1 25 true"]);
+}
+
+#[test]
+fn sky_appearance_team_and_sound_service_are_scriptable() {
+    use purna_core::ClassName as K;
+    for name in [
+        "Sky",
+        "Clouds",
+        "DepthOfFieldEffect",
+        "HumanoidDescription",
+        "SurfaceAppearance",
+        "Team",
+    ] {
+        assert_ne!(
+            purna_core::schema::support(name),
+            purna_core::schema::Support::Placeholder,
+            "{name}"
+        );
+        assert!(K::INSERTABLE.iter().any(|c| c.name() == name), "{name}");
+    }
+    let src = cpp!(
+        r#"
+    auto lighting = service("Lighting");
+    auto sky = make("Sky", lighting), clouds = make("Clouds", lighting);
+    auto dof = make("DepthOfFieldEffect", lighting);
+    sky["StarCount"] = 100;
+    clouds["Cover"] = .25;
+    dof["FocusDistance"] = 40;
+    P(num(sky, "StarCount"), num(clouds, "Cover"), num(dof, "FocusDistance"));
+    auto surface = make("SurfaceAppearance", make("Part"));
+    surface["ColorMap"] = "textures/brick.png";
+    P(str(surface, "ColorMap"));
+    auto teams = service("Teams");
+    auto red = make("Team", teams);
+    red["TeamColor"] = Color3(1, 0, 0);
+    P(teams.Call("GetTeams").items.size(), red.Call("GetPlayers").items.size());
+    auto sound = service("SoundService");
+    sound["RolloffScale"] = 2;
+    sound.Call("SetListener", {1, V(1, 2, 3)});
+    P(num(sound, "RolloffScale"), sound.Call("GetListener").items.size());
+    auto rig = make("Model");
+    auto head = make("Part", rig);
+    head["Name"] = "Head";
+    head["Size"] = V(1, 1, 1);
+    auto human = make("Humanoid", rig), look = make("HumanoidDescription", rig);
+    look["HeadScale"] = 2;
+    look["HeadColor"] = Color3(0, 1, 0);
+    human.Call("ApplyDescription", {look});
+    human.Call("ApplyDescription", {look});
+    P(vec(head, "Size").x, head.Get<Color3>("Color").g);
+    P(bool(human.Call("GetAppliedDescription").As<I>()));
+"#
+    );
+    assert_eq!(
+        play(src, 0.1),
+        [
+            "100 0.25 40",
+            "textures/brick.png",
+            "1 0",
+            "2 2",
+            "2 1",
+            "true"
+        ]
+    );
+}
+
+#[test]
+fn terrain_is_filled_and_read_from_cpp() {
+    use purna_core::ClassName as K;
+    assert_ne!(
+        purna_core::schema::support("Terrain"),
+        purna_core::schema::Support::Placeholder
+    );
+    assert!(K::INSERTABLE.contains(&K::Terrain));
+    let src = cpp!(
+        r#"
+    auto terrain = w("Terrain");
+    terrain.Call("FillBlock", {CFrame(4, 2, 2), V(8, 4, 4), "Grass"});
+    P(terrain.Call("CountCells").As<int>(), terrain.Call("ReadVoxel", {V(1, 1, 1)}).As<S>());
+    terrain.Call("FillBall", {V(2, 2, 2), 1, "Air"});
+    P(terrain.Call("CountCells").As<int>(), terrain.Call("ReadVoxel", {V(1, 1, 1)}).As<S>());
+    terrain.Call("FillCylinder", {CFrame(2, 2, 2), 4, 1, "Sand"});
+    P(terrain.Call("CountCells").As<int>());
+    terrain.Call("Clear");
+    P(terrain.Call("CountCells").As<int>());
+"#
+    );
+    assert_eq!(play(src, 0.1), ["2 Grass", "1 Air", "2", "0"]);
+}
+
+#[test]
+fn animation_tracks_pose_an_imported_rig() {
+    use purna_core::asset::{Channel, Clip, Influence, Interpolation, Joint, MeshAsset, Path, Rig, RigNode};
+    use purna_core::ClassName as K;
+    let identity = [
+        [1., 0., 0., 0.],
+        [0., 1., 0., 0.],
+        [0., 0., 1., 0.],
+        [0., 0., 0., 1.],
+    ];
+    let mut d = DataModel::new();
+    let part = d.create(K::MeshPart, d.service(K::Workspace)).unwrap();
+    d.set_geometry(part, vec![[0.; 3], [0.5, 0., 0.], [0., 0.5, 0.]].into())
+        .unwrap();
+    let corner = |p: [f32; 3]| Influence {
+        position: p,
+        joints: [0; 4],
+        weights: [1., 0., 0., 0.],
+    };
+    let rig = Rig {
+        nodes: vec![RigNode {
+            parent: None,
+            translation: [0.; 3],
+            rotation: [0., 0., 0., 1.],
+            scale: [1.; 3],
+        }],
+        joints: vec![Joint {
+            node: 0,
+            inverse_bind: identity,
+        }],
+        clips: vec![Clip {
+            name: "Wave".into(),
+            duration: 2.,
+            channels: vec![Channel {
+                node: 0,
+                path: Path::Translation,
+                interpolation: Interpolation::Linear,
+                times: vec![0., 2.],
+                values: vec![[0.; 4], [1., 0., 0., 0.]],
+            }],
+        }],
+        corners: vec![corner([0.; 3]), corner([0.5, 0., 0.]), corner([0., 0.5, 0.])],
+        normalize: identity,
+    };
+    d.set_asset(
+        part,
+        MeshAsset {
+            rig: Some(rig),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let src = cpp!(
+        r#"
+    auto mesh = w("MeshPart");
+    auto control = make("AnimationController", mesh), anim = make("Animation", mesh);
+    anim["AnimationId"] = "Wave";
+    auto track = control.Call("LoadAnimation", {anim}).As<I>();
+    P(num(track, "Length"));
+    track.Call("Play");
+"#
+    );
+    let mut vm = Runtime::new().unwrap();
+    let mut out = vm.run(&mut d, None, src);
+    for _ in 0..10 {
+        out.extend(vm.tick(&mut d, 0.05));
+    }
+    assert_eq!(out, [Message::Print("2".into())]);
+    assert_eq!(
+        d.property(part, "AnimationClip"),
+        Some(&Value::Text("Wave".into()))
+    );
+    assert!(matches!(
+        d.property(part, "AnimationTime"),
+        Some(Value::Number(t)) if *t > 0.3
+    ));
+}

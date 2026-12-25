@@ -12,6 +12,8 @@ impl Post {
         cache: &mut Cache,
         [width, height]: [u32; 2],
         format: TextureFormat,
+        depth: &TextureView,
+        multisampled: bool,
     ) -> Self {
         let input = cache
             .target(
@@ -25,8 +27,17 @@ impl Post {
                 format,
             )
             .create_view(&Default::default());
-        let module = cache.shader(d, include_str!("post.wgsl"));
-        let pipeline = cache.pipeline("post", || {
+        // Same source for both sample counts: `textureLoad(.., 0)` means mip 0 or sample 0.
+        let module = if multisampled {
+            static MULTI: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+                include_str!("post.wgsl")
+                    .replace("texture_depth_2d", "texture_depth_multisampled_2d")
+            });
+            cache.shader(d, &MULTI)
+        } else {
+            cache.shader(d, include_str!("post.wgsl"))
+        };
+        let pipeline = cache.pipeline(if multisampled { "post x4" } else { "post" }, || {
             d.create_render_pipeline(&RenderPipelineDescriptor {
                 label: Some("Bloom and grade"),
                 layout: None,
@@ -51,7 +62,7 @@ impl Post {
         });
         let uniform = d.create_buffer(&BufferDescriptor {
             label: Some("post effects"),
-            size: std::mem::size_of::<[f32; 16]>() as u64,
+            size: std::mem::size_of::<[f32; 20]>() as u64,
             usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -67,6 +78,10 @@ impl Post {
                     binding: 1,
                     resource: uniform.as_entire_binding(),
                 },
+                BindGroupEntry {
+                    binding: 2,
+                    resource: BindingResource::TextureView(depth),
+                },
             ],
         });
         Self {
@@ -76,7 +91,7 @@ impl Post {
             uniform,
         }
     }
-    pub fn set(&self, q: &Queue, effects: &[f32; 16]) {
+    pub fn set(&self, q: &Queue, effects: &[f32; 20]) {
         q.write_buffer(&self.uniform, 0, bytemuck::cast_slice(effects));
     }
     pub fn encode(&self, enc: &mut CommandEncoder, out: &TextureView, mode: u32) {

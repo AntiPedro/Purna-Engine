@@ -304,3 +304,96 @@ Linux: `cargo test -p purna_core -p purna_physics -p purna_script` — 11 çekir
 - Kalan boş class'lar: Sky, Clouds, DepthOfFieldEffect, HumanoidDescription, SurfaceAppearance, Teams, SoundService, Terrain.
 - GUI class'larına (TextBox, ImageButton, ScrollingFrame, UI*, BillboardGui, SurfaceGui) dokunulmadı: yerel `feat/gui-batch` işi GitHub'da yok.
 - Aşama 4 başlamadı.
+
+---
+
+# feat/gui-batch oturumu (derlenmedi, test edilmedi)
+
+Not: `feat/gui-batch` remote'ta yoktu; dal `main`'den açıldı. Başka bir makinede commit edilmemiş
+GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla karşılaştırın.
+
+## 1. GUI entegrasyonu
+
+- Yapıldı: `Value::UDim2`, GUI property tabloları, `purna_core::gui` layout'u (liste, ızgara, dolgu,
+  ölçek, en-boy, kırpma, kaydırma), editörde ScreenGui/BillboardGui/SurfaceGui çizimi, Play'de
+  tıklama/hover/TextBox/kaydırma sinyalleri, C++ `UDim2`/`UDim`/`Vector2`, `AbsoluteSize`,
+  `TextBox:CaptureFocus/ReleaseFocus/IsFocused`.
+- Kalan: dışa aktarılan oyuncu (`purna` CLI) GUI çizmiyor. ScreenGui `IgnoreGuiInset`/`ResetOnSpawn`
+  etkisiz. `Image` yalnızca proje içi göreli PNG yolu okur. `Font`, `ScaleType` Slice/Tile/Fit/Crop yok.
+- **Derlenmedi, test edilmedi.**
+
+## 3a. GUI class partisi (10 class)
+
+- Yapıldı: TextBox, ImageButton, ScrollingFrame, UIListLayout, UIGridLayout, UICorner, UIStroke,
+  UIPadding, UIScale, UIAspectRatioConstraint `partial` oldu (Insert, Properties, kayıt, Play, C++, test).
+- `schema.rs` testindeki "placeholder örneği" TextBox yerine VideoFrame yapıldı (TextBox artık gerçek).
+- Kalan: UIGradient, BillboardGui, SurfaceGui (sonraki commit).
+- **Derlenmedi, test edilmedi.**
+
+## 3b. GUI class partisi (3 class)
+
+- Yapıldı: UIGradient, BillboardGui, SurfaceGui `partial` oldu. GUI class listesi tamam.
+- Kalan: Sky, Clouds, DepthOfFieldEffect, HumanoidDescription, SurfaceAppearance, Teams,
+  SoundService, Terrain; ardından glTF/OBJ işleri.
+- **Derlenmedi, test edilmedi.**
+
+## 3c. Class partisi (8 class + Team)
+
+- Yapıldı: Sky, Clouds, DepthOfFieldEffect (derinlik okuyan post geçişi), HumanoidDescription,
+  SurfaceAppearance, Teams, Team, SoundService. C++ ve renderer testleri eklendi.
+- `parity` sahiplik testindeki `Team.GetPlayers` olumsuz örneği `VideoFrame.Play` yapıldı
+  (`Team.GetPlayers` artık gerçekten bağlı).
+- Sınırlar: gök kutusu resimleri ve ses çıkışı yok; SurfaceAppearance çizimi doku işinde bağlanacak.
+- Kalan: Terrain; ardından glTF/OBJ işleri.
+- **Derlenmedi, test edilmedi.**
+
+## 3d. Terrain
+
+- Yapıldı: voxel Terrain (kayıt, undo, renderer, fizik, C++ Fill*/Clear/ReadVoxel, ribbon düğmeleri,
+  core ve C++ testleri). Class listesi tamamlandı.
+- Sınırlar: yumuşak yüzey, su, fırça aracı ve heightmap yok.
+- Kalan: glTF/GLB/OBJ doku, materyal, iskelet animasyonu, projeyle kayıt.
+- **Derlenmedi, test edilmedi.**
+
+## 4a. Model dokuları
+
+- Yapıldı: glTF/GLB base color dokusu (bufferView, data URL, yerel PNG/JPEG), OBJ `vt` + `map_Kd`,
+  `MeshAsset` (MeshPart üzerinde), renderer'da UV ve doku dizisi (512x512, en çok 64), JPEG desteği,
+  `SurfaceAppearance.ColorMap`. `Cargo.lock` elle güncellendi (purna_render -> purna_core, zune).
+- Sınırlar: normal/metalik/pürüz haritaları yok; doku projeye henüz kaydedilmiyor (4d).
+- **Derlenmedi, test edilmedi.**
+
+## 4b. Model materyalleri
+
+- Yapıldı: glTF base color / metalik / pürüz çarpanları ve alpha modu, OBJ `Kd`, `d`/`Tr`, `Pm`, `Pr`;
+  primitive başına bölüm, renderer'da vertex üzerinden çizim.
+- Sınırlar: emissive, vertex color, normal haritası yok; yarı saydam bölümler derinliğe göre sıralanmaz.
+- **Derlenmedi, test edilmedi.**
+
+## 4c. İskelet animasyonu
+
+- Yapıldı: çoklu primitive skin ve node animasyonu içe aktarımı, tüm klipler, CPU skinning,
+  `AnimationClip/Time/Playing`, AnimationTrack bağlantısı, editörde tek "Import MeshPart" düğmesi.
+  Eski GPU preview düğmesi kaldırıldı (renderer GPU skin API'si ve testi duruyor).
+- Sınırlar: track'ler harmanlanmaz (en yüksek öncelik kazanır), morph target yok, çarpışma rest pose.
+  Rig'li modelin projeye kaydı 4d'de.
+- **Derlenmedi, test edilmedi.**
+
+## 4d. Modelin projeyle kaydedilmesi
+
+- Yapıldı: `MeshAsset` (UV, materyal, gömülü doku, rig ve klipler) `.purna` içine nesne başına
+  kompakt RON metni olarak yazılıyor; dokular base64. 4a'daki `Arc` serde derleme hatası giderildi.
+  Roundtrip ve base64 testleri eklendi.
+- Sınırlar: aynı modelin kopyaları veriyi tekrar saklar; `SurfaceAppearance.ColorMap` dosya yolu olarak
+  kalır (gömülmez).
+- **Derlenmedi, test edilmedi.**
+
+## Oturum sonu devir notu
+
+- İstenen dört adım yazıldı ve `feat/gui-batch` dalına push edildi. **Hiçbiri derlenmedi, test edilmedi.**
+  AGENTS.md'deki fmt/clippy/test kontrolleri istek üzerine atlandı; ilk iş bunları çalıştırmak:
+  `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`.
+  İlk derlemede `Cargo.lock` güncellenebilir (elle düzenlendi), bu yüzden `--locked` kullanmayın.
+- Yalnızca statik inceleme yapıldı; derleme ve WGSL hataları çıkabilir.
+- Açık kalanlar: dışa aktarılan oyuncu GUI çizmiyor; C++ ve WGSL değişiklikleri hiç çalıştırılmadı;
+  üstteki bölümlerde yazılı sınırlar.

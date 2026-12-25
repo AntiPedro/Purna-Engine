@@ -19,7 +19,7 @@ egui_dock={version="0.16",features=["serde"]}
 serde={version="1",features=["derive"]}
 ron="0.12"
 tempfile="3"
-image={version="0.25",default-features=false,features=["png"]}
+image={version="0.25",default-features=false,features=["png","jpeg"]}
 egui_extras={version="0.31",features=["svg","image"]}
 pollster="0.4"
 

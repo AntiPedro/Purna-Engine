@@ -53,6 +53,8 @@ fn ref_targets(class: C, key: &str) -> Option<&'static str> {
             "Attachment0" | "Attachment1",
         ) => Some("Attachment"),
         (C::Sound, "SoundGroup") => Some("SoundGroup"),
+        (C::Player, "Team") => Some("Team"),
+        (C::BillboardGui | C::SurfaceGui, "Adornee") => Some(""),
         _ => None,
     }
 }
@@ -147,6 +149,17 @@ impl ScriptValue {
             }
             Self::Number(_) => Value::Number(self.num()?),
             Self::String(s) if s.len() <= 4096 => Value::Text(s.clone()),
+            // `UDim2` and `UDim` cross the ABI as arrays of four or two numbers.
+            Self::List(items) if matches!(old, Some(Value::UDim2(_))) => {
+                if !matches!(items.len(), 2 | 4) {
+                    return Err("expected UDim2 or UDim".into());
+                }
+                let mut v = [0.; 4];
+                for (slot, item) in v.iter_mut().zip(items) {
+                    *slot = item.num()? as f32;
+                }
+                Value::UDim2(v)
+            }
             Self::Vector(_) if matches!(old, Some(Value::Color3(_))) => Value::Color3(self.vec()?),
             Self::Vector(_) => Value::Vector3(self.vec()?),
             _ => return Err("invalid property value".into()),
@@ -168,6 +181,7 @@ impl From<&Value> for ScriptValue {
             Value::Number(n) => Self::Number(*n),
             Value::Enum(i) => Self::Number(*i as f64),
             Value::Vector3(a) | Value::Color3(a) => Self::Vector(*a),
+            Value::UDim2(a) => Self::List(a.iter().map(|&n| Self::Number(n.into())).collect()),
         }
     }
 }
@@ -330,6 +344,12 @@ impl Api {
         if let ScriptValue::Ref(Key::Virtual(i)) = t {
             return self.virtual_set(*i, k, v);
         }
+        if matches!(t, ScriptValue::Ref(Key::Service(s)) if s == "LocalPlayer")
+            && matches!(k, "Team" | "TeamColor" | "Neutral")
+        {
+            let player = self.player_instance().ok_or("no player")?;
+            return self.set(&ScriptValue::obj(player), k, v);
+        }
         let id = t.id()?;
         let d = &mut self.d;
         let c = d.class(id).ok_or("removed instance")?;
@@ -359,7 +379,14 @@ impl Api {
             if d.property(id, k) == Some(&Value::Text(path.clone())) {
                 return Ok(());
             }
+            let previous = match d.property(id, k) {
+                Some(Value::Text(p)) => d.resolve_path(p),
+                _ => None,
+            };
             d.set_property(id, k, Value::Text(path))?;
+            if c == C::Player && k == "Team" {
+                self.joined_team(id, previous)?;
+            }
         } else if matches!(
             (c, k),
             (C::Camera, "CameraSubject") | (C::ObjectValue | C::CFrameValue, "Value")

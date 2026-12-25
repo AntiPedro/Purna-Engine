@@ -158,12 +158,14 @@ fn render(
     let mut renderer = egui_wgpu::Renderer::new(&device, format, None, 1, false);
     editor.viewport = viewport::Viewport::new(&device, &mut renderer);
     if let Some(t) = skin {
-        let id = editor.import_skin(std::path::Path::new("assets/hinge.gltf"))?;
+        let id = editor.import_model(std::path::Path::new("assets/hinge.gltf"))?;
         editor
             .model
             .set_property(id, "Position", Value::Vector3([0., 4., 0.]))?;
         editor.viewport.camera.frame(&editor.model, id);
-        editor.viewport.preview_time = Some(t);
+        editor
+            .model
+            .set_property(id, "AnimationTime", Value::Number(f64::from(t)))?;
         editor.selection = None;
     }
     editor.viewport.stats = stats;

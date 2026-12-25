@@ -24,6 +24,9 @@ struct Project {
 struct Object {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     mesh: Option<Vec<[f32; 3]>>,
+    /// Compact RON of the MeshPart's imported materials, images and rig.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    asset: Option<String>,
     parent: usize,
     class: ClassName,
     name: String,
@@ -45,6 +48,7 @@ impl DataModel {
                 let node = self.node(child)?;
                 objects.push(Object {
                     mesh: node.mesh.as_deref().cloned(),
+                    asset: node.asset.as_deref().map(ron::to_string).transpose()?,
                     parent,
                     class: node.class,
                     name: node.name.clone(),
@@ -105,6 +109,9 @@ impl DataModel {
             model.set_name(id, &object.name)?;
             if let Some(vertices) = object.mesh {
                 model.set_geometry(id, vertices.into())?;
+            }
+            if let Some(text) = object.asset {
+                model.set_asset(id, ron::de::from_str(&text)?)?;
             }
             for (key, value) in object.properties {
                 model.set_property(id, &key, value)?;

@@ -10,6 +10,10 @@ pub(super) struct Systems {
     paused: HashSet<Id>,
     particles: HashMap<Id, Emitter>,
     sounds: HashSet<Id>,
+    /// MeshParts each track last posed, to reset them when it ends.
+    driven: HashMap<u64, Vec<Id>>,
+    /// MeshParts with a rig, as of a tree revision.
+    rigged: Option<(u64, Vec<Id>)>,
 }
 #[derive(Default)]
 struct Emitter {
@@ -122,6 +126,14 @@ impl Api {
                     Some(obj(self.d.child(self.d.service(C::Players), "Player")))
                 }
                 ("LocalPlayer", "Backpack") => Some(obj(self.backpack())),
+                ("LocalPlayer", "Team" | "TeamColor" | "Neutral") => {
+                    let player = self.player_instance()?;
+                    let value = self.d.property(player, k)?;
+                    Some(match value {
+                        Value::Text(path) if k == "Team" => obj(self.d.resolve_path(path)),
+                        other => other.into(),
+                    })
+                }
                 ("Mouse", "Name") => Some(ScriptValue::String("Mouse".into())),
                 ("HttpService", "HttpEnabled") => Some(ScriptValue::Boolean(false)),
                 _ => None,
@@ -301,6 +313,59 @@ impl Api {
                 self.sound(x.id()?, "Play")?
             }
             ("Sound", "Play" | "Pause" | "Resume" | "Stop") => self.sound(t.id()?, k)?,
+            ("Terrain", "FillBlock" | "FillBall" | "FillCylinder" | "Clear") => {
+                self.edit_terrain(t.id()?, k, a)?
+            }
+            ("Terrain", "CountCells") => {
+                return Ok(ScriptValue::Number(
+                    purna_core::terrain::read(&self.d, t.id()?).len() as f64,
+                ))
+            }
+            ("Terrain", "ReadVoxel") => {
+                return Ok(purna_core::terrain::read(&self.d, t.id()?)
+                    .material_at(x.vec()?)
+                    .map_or(ScriptValue::String("Air".into()), |m| {
+                        ScriptValue::String(purna_core::MATERIALS[usize::from(m)].into())
+                    }))
+            }
+            ("Teams", "GetTeams") => {
+                let teams = self.d.service(C::Teams);
+                return Ok(ScriptValue::List(
+                    self.d
+                        .children(teams)
+                        .iter()
+                        .copied()
+                        .filter(|&i| self.d.class(i) == Some(C::Team))
+                        .map(ScriptValue::obj)
+                        .collect(),
+                ));
+            }
+            ("Team", "GetPlayers") => return Ok(self.team_players(t.id()?)),
+            ("Humanoid", "ApplyDescription") => self.apply_description(t.id()?, x.id()?)?,
+            ("Humanoid", "GetAppliedDescription") => {
+                return Ok(ScriptValue::obj(self.applied_description(t.id()?)?))
+            }
+            ("SoundService", "SetListener") => {
+                x.num()?;
+                self.listener = vec![x.clone(), y.clone()];
+            }
+            ("SoundService", "GetListener") => {
+                return Ok(ScriptValue::List(if self.listener.is_empty() {
+                    // Enum.ListenerType.Camera
+                    vec![ScriptValue::Number(0.)]
+                } else {
+                    self.listener.clone()
+                }))
+            }
+            ("TextBox", "CaptureFocus") => self.move_focus(Some(t.id()?), false),
+            ("TextBox", "ReleaseFocus") => {
+                if self.focus == Some(t.id()?) {
+                    self.move_focus(None, false)
+                }
+            }
+            ("TextBox", "IsFocused") => {
+                return Ok(ScriptValue::Boolean(self.focus == Some(t.id()?)))
+            }
             ("ParticleEmitter", "Emit" | "Clear" | "GetParticleCount") => {
                 let i = t.id()?;
                 let life = self.num(i, "Lifetime");
@@ -347,6 +412,10 @@ impl Api {
                     );
                 }
                 values.insert("Animation".into(), x.clone());
+                // An imported clip with this name supplies the real length.
+                if let Some(length) = self.clip_length(animator, anim) {
+                    values.insert("Length".into(), ScriptValue::Number(length));
+                }
                 values.insert("IsPlaying".into(), ScriptValue::Boolean(false));
                 for (key, v) in [
                     ("Speed", 1.),
@@ -369,6 +438,7 @@ impl Api {
                     return Err("negative animation step".into());
                 }
                 self.advance_objects(dt, id)?;
+                self.apply_tracks()?;
             }
             ("Animator" | "Humanoid", "GetPlayingAnimationTracks") => {
                 let owner = if s == "Animator" {
@@ -567,7 +637,12 @@ impl Api {
                 _ => (),
             }
         }
-        self.advance_objects(dt, None)
+        self.advance_objects(dt, None)?;
+        self.apply_tracks()?;
+        if self.context == "Server" {
+            self.loop_rigs(dt)?;
+        }
+        Ok(())
     }
     fn advance_objects(&mut self, dt: f64, only_animator: Option<Id>) -> ApiResult<()> {
         let mut changes = vec![];
@@ -669,4 +744,208 @@ fn interpolate(x: &ScriptValue, y: &ScriptValue, t: f64) -> ApiResult<ScriptValu
         }
         _ => return Err("unsupported tween".into()),
     })
+}
+
+/// A material name or index; `"Air"` erases.
+fn terrain_material(v: &ScriptValue) -> ApiResult<Option<u8>> {
+    if let ScriptValue::String(name) = v {
+        if name == "Air" {
+            return Ok(None);
+        }
+        return purna_core::MATERIALS
+            .iter()
+            .position(|m| m == name)
+            .map(|i| Some(i as u8))
+            .ok_or_else(|| "unknown material".into());
+    }
+    let n = v.num()?;
+    if n >= 0. && n.fract() == 0. && (n as usize) < purna_core::MATERIALS.len() {
+        Ok(Some(n as u8))
+    } else {
+        Err("unknown material".into())
+    }
+}
+impl Api {
+    fn edit_terrain(&mut self, id: Id, k: &str, a: &[ScriptValue]) -> ApiResult<()> {
+        let mut voxels = purna_core::terrain::read(&self.d, id);
+        let frame = |v: &ScriptValue| match v {
+            ScriptValue::Frame(f) => {
+                let axes = [glam::Vec3::X, glam::Vec3::Y, glam::Vec3::Z]
+                    .map(|axis| (f.1 * axis).to_array());
+                Ok((f.0.to_array(), axes))
+            }
+            _ => Err("expected CFrame"),
+        };
+        match k {
+            "FillBlock" => {
+                let (center, axes) = frame(arg(a, 0))?;
+                voxels.fill_block(center, axes, arg(a, 1).vec()?, terrain_material(arg(a, 2))?)?
+            }
+            "FillBall" => voxels.fill_ball(
+                arg(a, 0).vec()?,
+                arg(a, 1).num()? as f32,
+                terrain_material(arg(a, 2))?,
+            )?,
+            "FillCylinder" => {
+                let (center, axes) = frame(arg(a, 0))?;
+                voxels.fill_cylinder(
+                    center,
+                    axes,
+                    arg(a, 1).num()? as f32,
+                    arg(a, 2).num()? as f32,
+                    terrain_material(arg(a, 3))?,
+                )?
+            }
+            _ => voxels = Default::default(),
+        }
+        self.d
+            .set_property(id, "Voxels", Value::Text(voxels.encode()))?;
+        Ok(())
+    }
+}
+
+impl Api {
+    fn has_rig(&self, id: Id) -> bool {
+        self.d.asset(id).is_some_and(|a| a.rig.is_some())
+    }
+    /// The rigged MeshParts an Animator drives: its parent, or the MeshParts of the character or
+    /// model that holds its Humanoid / AnimationController.
+    fn animated_parts(&self, animator: Id) -> Vec<Id> {
+        let Some(mut owner) = self.d.parent(animator) else {
+            return vec![];
+        };
+        if matches!(
+            self.d.class(owner),
+            Some(C::Humanoid | C::AnimationController)
+        ) {
+            owner = self.d.parent(owner).unwrap_or(owner);
+        }
+        if self.has_rig(owner) {
+            return vec![owner];
+        }
+        descendants(&self.d, owner, true)
+            .into_iter()
+            .filter(|&i| self.has_rig(i))
+            .collect()
+    }
+    fn clip_name(&self, animation: Id) -> Option<String> {
+        match self.d.property(animation, "AnimationId") {
+            Some(Value::Text(name)) if !name.is_empty() => Some(name.clone()),
+            _ => None,
+        }
+    }
+    fn clip_length(&self, animator: Id, animation: Id) -> Option<f64> {
+        let name = self.clip_name(animation)?;
+        self.animated_parts(animator).into_iter().find_map(|part| {
+            let rig = self.d.asset(part)?.rig.as_ref()?;
+            rig.clip(&name).map(|c| f64::from(c.duration))
+        })
+    }
+    /// Writes each playing track into the pose properties; higher priority wins.
+    fn apply_tracks(&mut self) -> ApiResult<()> {
+        let mut playing = vec![];
+        let mut idle = vec![];
+        for (&key, object) in &self.systems.objects {
+            let Virtual::Track {
+                animator, values, ..
+            } = object
+            else {
+                continue;
+            };
+            if values.get("IsPlaying") == Some(&ScriptValue::Boolean(true)) {
+                let number = |k: &str| values.get(k).and_then(|v| v.num().ok()).unwrap_or(0.);
+                if let Some(Ok(animation)) = values.get("Animation").map(ScriptValue::id) {
+                    playing.push((
+                        number("Priority"),
+                        key,
+                        *animator,
+                        animation,
+                        number("TimePosition"),
+                    ));
+                }
+            } else if self.systems.driven.contains_key(&key) {
+                idle.push(key);
+            }
+        }
+        for key in idle {
+            for part in self.systems.driven.remove(&key).unwrap_or_default() {
+                if self.d.class(part).is_some() {
+                    self.d
+                        .set_property(part, "AnimationClip", Value::Text(String::new()))?;
+                }
+            }
+        }
+        playing.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        for (_, key, animator, animation, time) in playing {
+            let Some(name) = self.clip_name(animation) else {
+                continue;
+            };
+            let parts: Vec<Id> = self
+                .animated_parts(animator)
+                .into_iter()
+                .filter(|&p| {
+                    self.d
+                        .asset(p)
+                        .and_then(|a| a.rig.as_ref())
+                        .is_some_and(|r| r.clip(&name).is_some())
+                })
+                .collect();
+            for &part in &parts {
+                self.d
+                    .set_property(part, "AnimationPlaying", Value::Bool(false))?;
+                self.d
+                    .set_property(part, "AnimationClip", Value::Text(name.clone()))?;
+                self.d
+                    .set_property(part, "AnimationTime", Value::Number(time))?;
+            }
+            if !parts.is_empty() {
+                self.systems.driven.insert(key, parts);
+            }
+        }
+        Ok(())
+    }
+    /// `MeshPart.AnimationPlaying`: advance the clip without a track.
+    fn loop_rigs(&mut self, dt: f64) -> ApiResult<()> {
+        let revision = self.d.tree_revision();
+        if self
+            .systems
+            .rigged
+            .as_ref()
+            .is_none_or(|r| r.0 != revision)
+        {
+            let parts = descendants(&self.d, self.d.service(C::Workspace), true)
+                .into_iter()
+                .filter(|&i| self.has_rig(i))
+                .collect();
+            self.systems.rigged = Some((revision, parts));
+        }
+        let parts = self
+            .systems
+            .rigged
+            .as_ref()
+            .map(|r| r.1.clone())
+            .unwrap_or_default();
+        for part in parts {
+            if !self.flag(part, "AnimationPlaying") {
+                continue;
+            }
+            let next = self.num(part, "AnimationTime") + dt;
+            let duration = self.d.asset(part).and_then(|a| {
+                let rig = a.rig.as_ref()?;
+                let clip = match self.d.property(part, "AnimationClip") {
+                    Some(Value::Text(name)) => rig.clip(name),
+                    _ => None,
+                };
+                clip.map(|c| f64::from(c.duration))
+            });
+            if let Some(duration) = duration.filter(|d| *d > 0.) {
+                self.d.set_property(
+                    part,
+                    "AnimationTime",
+                    Value::Number(next.rem_euclid(duration)),
+                )?;
+            }
+        }
+        Ok(())
+    }
 }

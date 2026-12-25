@@ -66,6 +66,51 @@ pub(crate) fn surface_light(m: &DataModel, id: InstanceId) -> Option<[f32; 12]> 
     ])
 }
 
+fn child_of_class(m: &DataModel, parent: InstanceId, class: C) -> Option<InstanceId> {
+    m.children(parent)
+        .iter()
+        .copied()
+        .find(|&id| m.class(id) == Some(class))
+}
+
+/// Sky uniform of `scene.wgsl`. Without `Sky` or `Clouds` it reproduces the default look.
+pub(crate) fn sky(m: &DataModel, sun_height: f32) -> [f32; 16] {
+    let mut out = [
+        0.89, 0.93, 0.96, 0., 0.39, 0.66, 0.95, 0.99988, 1., 1., 1., 0., 0.41, 0.15, 0., 0.,
+    ];
+    let lighting = m.service(C::Lighting);
+    if let Some(id) = child_of_class(m, lighting, C::Sky) {
+        // A custom sky darkens at night so its stars show.
+        let day = (sun_height * 3. + 0.2).clamp(0.08, 1.);
+        out[0..3].copy_from_slice(&color(m, id, "HorizonColor").map(|v| v * day));
+        out[4..7].copy_from_slice(&color(m, id, "ZenithColor").map(|v| v * day));
+        if sun_height < 0.05 {
+            out[3] = (number(m, id, "StarCount", 3000.) / 3000.).clamp(0., 3.);
+        }
+        out[7] = if m.property(id, "CelestialBodiesShown") == Some(&Value::Bool(false)) {
+            2.
+        } else {
+            let size = number(m, id, "SunAngularSize", 21.).clamp(0., 60.);
+            (0.0155 * size / 21.).cos()
+        };
+    }
+    let terrain = child_of_class(m, m.service(C::Workspace), C::Terrain);
+    let clouds = terrain
+        .and_then(|t| child_of_class(m, t, C::Clouds))
+        .or_else(|| child_of_class(m, lighting, C::Clouds));
+    if let Some(id) = clouds {
+        out[8..11].copy_from_slice(&color(m, id, "Color"));
+        let on = m.property(id, "Enabled") != Some(&Value::Bool(false));
+        out[12] = 0.85 - number(m, id, "Cover", 0.5).clamp(0., 1.) * 0.75;
+        out[13] = if on {
+            number(m, id, "Density", 0.7).clamp(0., 1.)
+        } else {
+            0.
+        };
+    }
+    out
+}
+
 /// First enabled effect of a class directly under Lighting.
 fn effect(m: &DataModel, class: C) -> Option<InstanceId> {
     m.children(m.service(C::Lighting))
@@ -77,8 +122,8 @@ fn effect(m: &DataModel, class: C) -> Option<InstanceId> {
 }
 
 /// `Effects` uniform of `post.wgsl`, and whether any effect needs the post pass.
-pub(crate) fn post_effects(m: &DataModel, vp: Mat4, eye: Vec3, sun: Vec3) -> ([f32; 16], bool) {
-    let mut out = [0.; 16];
+pub(crate) fn post_effects(m: &DataModel, vp: Mat4, eye: Vec3, sun: Vec3) -> ([f32; 20], bool) {
+    let mut out = [0.; 20];
     // Tint defaults to white.
     out[8..11].fill(1.);
     let mut active = false;
@@ -111,6 +156,13 @@ pub(crate) fn post_effects(m: &DataModel, vp: Mat4, eye: Vec3, sun: Vec3) -> ([f
             active |= out[14] > 0.;
         }
     }
+    if let Some(id) = effect(m, C::DepthOfFieldEffect) {
+        out[16] = number(m, id, "FocusDistance", 20.).max(0.);
+        out[17] = number(m, id, "InFocusRadius", 10.).max(0.);
+        out[18] = number(m, id, "NearIntensity", 0.75).clamp(0., 1.);
+        out[19] = number(m, id, "FarIntensity", 0.75).clamp(0., 1.);
+        active |= out[18] > 0. || out[19] > 0.;
+    }
     (out, active)
 }
 
@@ -131,6 +183,23 @@ mod tests {
         assert_eq!(top[9], 1.);
         d.set_property(lamp, "Face", Value::Enum(3))?;
         assert_eq!(surface_light(&d, lamp).expect("lamp")[8], -1.);
+        Ok(())
+    }
+
+    #[test]
+    fn sky_clouds_and_depth_of_field_reach_the_uniforms() -> Result<(), purna_core::CoreError> {
+        let mut d = DataModel::new();
+        assert_eq!(sky(&d, 1.)[13], 0.15);
+        let clouds = d.create(C::Clouds, d.service(C::Lighting))?;
+        d.set_property(clouds, "Density", Value::Number(1.))?;
+        assert_eq!(sky(&d, 1.)[13], 1.);
+        let dome = d.create(C::Sky, d.service(C::Lighting))?;
+        d.set_property(dome, "CelestialBodiesShown", Value::Bool(false))?;
+        assert_eq!(sky(&d, 1.)[7], 2.);
+        d.create(C::DepthOfFieldEffect, d.service(C::Lighting))?;
+        let (values, active) = post_effects(&d, Mat4::IDENTITY, Vec3::ZERO, Vec3::Y);
+        assert!(active);
+        assert_eq!(values[16], 20.);
         Ok(())
     }
 

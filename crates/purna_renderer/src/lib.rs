@@ -11,6 +11,8 @@ mod mesh;
 mod post;
 mod skin;
 mod spatial;
+mod textures;
+pub use glam;
 pub use glam::Vec3;
 use glam::{EulerRot, Mat4, Quat};
 pub use gpu::Renderer;
@@ -148,8 +150,41 @@ fn visible(m: Mat4, half: Vec3) -> bool {
         .iter()
         .all(|p| p.w + p.truncate().abs().dot(half) >= 0.)
 }
+/// Asset address, clip name and time bits.
+type PoseKey = (usize, String, u32);
+/// How a slot's surface differs from the plain part material.
+#[derive(Clone, Default)]
+struct Look {
+    /// Imported UVs, materials and images.
+    asset: Option<std::sync::Arc<purna_core::asset::MeshAsset>>,
+    /// `SurfaceAppearance.ColorMap`.
+    map: Option<std::sync::Arc<str>>,
+    overlay: bool,
+}
+impl Look {
+    fn is_plain(&self) -> bool {
+        self.asset.is_none() && self.map.is_none()
+    }
+    fn key(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        if self.is_plain() {
+            return 0;
+        }
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        self.asset
+            .as_ref()
+            .map_or(0, |a| std::sync::Arc::as_ptr(a) as usize)
+            .hash(&mut h);
+        self.map.hash(&mut h);
+        self.overlay.hash(&mut h);
+        h.finish()
+    }
+}
 #[derive(Default)]
 struct World {
+    looks: Vec<Look>,
+    /// Last CPU-skinned geometry per slot, so an unchanged pose keeps its allocation.
+    poses: std::collections::HashMap<usize, (PoseKey, Geometry)>,
     tree: spatial::Tree,
     revision: u64,
     hierarchy: u64,
@@ -171,6 +206,8 @@ struct World {
     light: [f32; 4],
     /// Fog colour (rgb, unused) followed by start, end, atmosphere density (negative: none).
     fog: [f32; 8],
+    /// Horizon (rgb, star amount), zenith (rgb, sun cosine), cloud colour, cloud (edge, strength).
+    sky: [f32; 16],
     local: Vec<[f32; 12]>,
 }
 impl World {
@@ -235,6 +272,7 @@ impl World {
             }
             out.insert(model, id);
         }
+        out.terrain(model);
         out.revision = model.revision();
         out.hierarchy = model.tree_revision();
         out.tree = spatial::Tree::build(
@@ -275,10 +313,66 @@ impl World {
         let end = number(light, "FogEnd", 100_000.).max(0.);
         let density = atmosphere.map_or(-1., |id| number(id, "Density", 0.395).clamp(0., 1.));
         self.fog = [r, g, b, 0., start, end, density, 0.];
+        self.sky = effects::sky(model, self.light[1]);
+    }
+    /// One slot per terrain material. They share the Terrain id and are not in `slots`; any
+    /// terrain change rebuilds the world.
+    fn terrain(&mut self, model: &DataModel) {
+        let Some(id) = purna_core::terrain::find(model) else {
+            return;
+        };
+        for (material, geometry) in purna_core::terrain::meshes(model, id).iter() {
+            let [r, g, b] = purna_core::terrain::color(*material);
+            self.ids.push(id);
+            self.looks.push(Look::default());
+            self.transforms.push(Mat4::IDENTITY);
+            self.colors.push([r, g, b, 1.]);
+            self.materials.push(f32::from(*material));
+            self.shapes.push(0);
+            self.half.push(half_extent(geometry));
+            self.geometry.push(Some(geometry.clone()));
+            self.enabled.push(true);
+            self.casts.push(true);
+            self.normals.push(Mat4::IDENTITY);
+        }
+    }
+    /// The MeshPart's vertices at its `AnimationClip`/`AnimationTime`, when it has that clip.
+    fn posed_geometry(
+        &mut self,
+        model: &DataModel,
+        id: InstanceId,
+        slot: usize,
+    ) -> Option<Geometry> {
+        let asset = model.asset(id)?;
+        let rig = asset.rig.as_ref()?;
+        let Some(Text(clip)) = model.property(id, "AnimationClip") else {
+            return None;
+        };
+        if clip.is_empty() {
+            return None;
+        }
+        let time = match model.property(id, "AnimationTime") {
+            Some(Number(t)) => *t as f32,
+            _ => 0.,
+        };
+        let key = (
+            std::sync::Arc::as_ptr(asset) as usize,
+            clip.clone(),
+            time.to_bits(),
+        );
+        if let Some((found, geometry)) = self.poses.get(&slot) {
+            if *found == key {
+                return Some(geometry.clone());
+            }
+        }
+        let geometry: Geometry = std::sync::Arc::new(purna_render::animation::pose(rig, clip, time)?);
+        self.poses.insert(slot, (key, geometry.clone()));
+        Some(geometry)
     }
     fn insert(&mut self, model: &DataModel, id: InstanceId) {
         let slot = self.ids.len();
         self.ids.push(id);
+        self.looks.push(Look::default());
         self.slots.insert(id, slot);
         self.transforms.push(Mat4::IDENTITY);
         self.colors.push([0.; 4]);
@@ -305,14 +399,25 @@ impl World {
         // Lighting and Atmosphere edits (a script animating fog) must not rebuild the world.
         if changes
             .iter()
-            .any(|&id| matches!(m.class(id), Some(C::Lighting | C::Atmosphere)))
+            .any(|&id| {
+                matches!(
+                    m.class(id),
+                    Some(C::Lighting | C::Atmosphere | C::Sky | C::Clouds)
+                )
+            })
         {
             self.environment(m);
         }
         if changes.iter().any(|&id| {
             matches!(
                 m.class(id),
-                Some(C::PointLight | C::SpotLight | C::SurfaceLight)
+                Some(
+                    C::PointLight
+                        | C::SpotLight
+                        | C::SurfaceLight
+                        | C::Terrain
+                        | C::SurfaceAppearance
+                )
             )
                 || self.light_owners.contains(&id)
                 || (structural
@@ -409,10 +514,31 @@ impl World {
         };
         self.enabled[slot] = model.property(id, "Visible") != Some(&Bool(false));
         self.casts[slot] = model.property(id, "CastShadow") != Some(&Bool(false));
-        let [r, g, b] = match model.property(id, "Color") {
+        let [mut r, mut g, mut b] = match model.property(id, "Color") {
             Some(Color3(c)) => *c,
             _ => [0.9, 0.91, 0.92],
         };
+        let mut look = Look {
+            asset: model.asset(id).cloned(),
+            ..Default::default()
+        };
+        let appearance = model
+            .children(id)
+            .iter()
+            .copied()
+            .find(|&c| model.class(c) == Some(C::SurfaceAppearance));
+        if let Some(a) = appearance {
+            if let Some(Color3(c)) = model.property(a, "Color") {
+                [r, g, b] = [r * c[0], g * c[1], b * c[2]];
+            }
+            if let Some(Text(path)) = model.property(a, "ColorMap") {
+                if !path.is_empty() {
+                    look.map = Some(path.as_str().into());
+                    look.overlay = model.property(a, "AlphaMode") == Some(&Enum(0));
+                }
+            }
+        }
+        self.looks[slot] = look;
         let old = self.transforms[slot];
         if old.x_axis != m.x_axis || old.y_axis != m.y_axis || old.z_axis != m.z_axis {
             self.normals[slot] = Mat4::from_cols(m.x_axis, m.y_axis, m.z_axis, glam::Vec4::W)
@@ -429,7 +555,8 @@ impl World {
             Some(Enum(n)) if *n < 5 => *n,
             _ => 0,
         };
-        let geometry = model.geometry(id);
+        let posed = self.posed_geometry(model, id, slot);
+        let geometry = posed.as_ref().or_else(|| model.geometry(id));
         let same = match (&self.geometry[slot], geometry) {
             (Some(a), Some(b)) => std::sync::Arc::ptr_eq(a, b),
             (None, None) => true,

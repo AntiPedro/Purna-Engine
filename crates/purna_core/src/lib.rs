@@ -6,11 +6,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use thiserror::Error;
+pub mod asset;
 pub mod games;
+pub mod gui;
 mod project;
 pub mod schema;
 mod starter;
 pub mod templates;
+pub mod terrain;
 pub use project::ProjectError;
 
 /// Names of the top-level services shown in the Explorer, in display order.
@@ -70,6 +73,8 @@ pub const MAX_SCRIPT_INSTANCES: usize = 20_000;
 #[derive(Clone, Debug, PartialEq)]
 struct Node {
     mesh: Option<Geometry>,
+    /// UVs, materials and images of an imported MeshPart.
+    asset: Option<std::sync::Arc<asset::MeshAsset>>,
     class: ClassName,
     name: String,
     parent: Option<InstanceId>,
@@ -214,6 +219,7 @@ impl DataModel {
         self.live += 1;
         self.nodes.push(Some(Node {
             mesh: None,
+            asset: None,
             class,
             name: name.to_owned(),
             parent,
@@ -270,6 +276,18 @@ impl DataModel {
         parent: InstanceId,
     ) -> Result<InstanceId, CoreError> {
         self.validate_parent(class, parent)?;
+        // One Terrain per Workspace, as in Roblox.
+        if class == ClassName::Terrain
+            && self
+                .children(parent)
+                .iter()
+                .any(|&c| self.class(c) == Some(class))
+        {
+            return Err(CoreError::InvalidParent {
+                parent: ClassName::Workspace,
+                child: class,
+            });
+        }
         let id = self.alloc(class, class.name(), Some(parent));
         // Shape indices follow `SHAPES` in classes.rs.
         let shape = match class {
@@ -773,6 +791,18 @@ fn patch_roundtrip() {
 
 pub type Geometry = std::sync::Arc<Vec<[f32; 3]>>;
 impl DataModel {
+    pub fn asset(&self, id: InstanceId) -> Option<&std::sync::Arc<asset::MeshAsset>> {
+        self.node(id).ok()?.asset.as_ref()
+    }
+    /// Attaches imported data to a MeshPart that already has matching geometry.
+    pub fn set_asset(&mut self, id: InstanceId, v: asset::MeshAsset) -> Result<(), CoreError> {
+        let vertices = self.geometry(id).map_or(0, |g| g.len());
+        if vertices == 0 || !v.validate(vertices) {
+            return Err(CoreError::TypeMismatch("MeshPart asset".into()));
+        }
+        self.node_mut(id)?.asset = Some(std::sync::Arc::new(v));
+        Ok(())
+    }
     pub fn geometry(&self, id: InstanceId) -> Option<&Geometry> {
         self.node(id).ok()?.mesh.as_ref()
     }
@@ -785,7 +815,10 @@ impl DataModel {
         {
             return Err(CoreError::TypeMismatch("MeshPart vertices".into()));
         }
-        self.node_mut(id)?.mesh = Some(v);
+        let node = self.node_mut(id)?;
+        node.mesh = Some(v);
+        // Texture coordinates and ranges belong to the old triangles.
+        node.asset = None;
         Ok(())
     }
 }
