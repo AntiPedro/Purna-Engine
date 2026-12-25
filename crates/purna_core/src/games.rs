@@ -134,3 +134,43 @@ pub fn example(index: usize) -> Result<DataModel, CoreError> {
     d.set_property(script, "Source", Value::Text(src.into()))?;
     Ok(d)
 }
+
+/// A game kept as plain C++ files: `*.server.cpp` become server `Script`s and `*.client.cpp`
+/// `LocalScript`s in `StarterPlayerScripts`, on top of the default place.
+pub fn from_cpp_dir(dir: &std::path::Path) -> Result<DataModel, Box<dyn std::error::Error>> {
+    let mut d = DataModel::new();
+    let server = d.service(C::ServerScriptService);
+    for id in d.children(server).to_vec() {
+        d.destroy(id)?;
+    }
+    let starter = d.service(C::StarterPlayer);
+    let client = d
+        .child(starter, "StarterPlayerScripts")
+        .ok_or("missing StarterPlayerScripts")?;
+    let mut files: Vec<_> = std::fs::read_dir(dir)?
+        .map(|entry| entry.map(|e| e.path()))
+        .collect::<Result<_, _>>()?;
+    // Directory order is platform dependent.
+    files.sort();
+    let mut scripts = 0;
+    for path in files {
+        let Some(file) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        let (name, class, parent) = if let Some(name) = file.strip_suffix(".server.cpp") {
+            (name, C::Script, server)
+        } else if let Some(name) = file.strip_suffix(".client.cpp") {
+            (name, C::LocalScript, client)
+        } else {
+            continue;
+        };
+        let id = d.create(class, parent)?;
+        d.set_name(id, name)?;
+        d.set_property(id, "Source", Value::Text(std::fs::read_to_string(&path)?))?;
+        scripts += 1;
+    }
+    if scripts == 0 {
+        return Err("no *.server.cpp or *.client.cpp files".into());
+    }
+    Ok(d)
+}

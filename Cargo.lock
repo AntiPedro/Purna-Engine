@@ -2605,6 +2605,7 @@ dependencies = [
  "purna_core",
  "purna_renderer",
  "purna_runtime",
+ "purna_script",
 ]
 
 [[package]]

@@ -50,7 +50,7 @@ impl Map {
         }
     }
     /// Canvas point under a screen point.
-    fn from_screen(&self, p: Pos2) -> Option<[f32; 2]> {
+    fn canvas_point(&self, p: Pos2) -> Option<[f32; 2]> {
         match self {
             Self::Screen(offset) => {
                 let c = p - *offset;
@@ -355,7 +355,7 @@ fn draw_item(
     if let Some((canvas, at)) = item.scroll {
         let t = gui::number(m, id, "ScrollBarThickness", 12.) * item.scale;
         let thumb = Color32::from_black_alpha(110);
-        let mut bar = |b: Rect| {
+        let bar = |b: Rect| {
             painter.add(egui::Shape::convex_polygon(
                 outline(b, t * 0.5)
                     .iter()
@@ -482,7 +482,7 @@ pub fn picks(m: &DataModel, layers: &[Layer], pointer: Option<Pos2>) -> Picks {
     let under = |accept: &dyn Fn(&Item) -> bool| -> Option<(Item, [f32; 2])> {
         let p = pointer?;
         layers.iter().rev().find_map(|layer| {
-            let c = layer.map.from_screen(p)?;
+            let c = layer.map.canvas_point(p)?;
             gui::hit(&layer.items, c, accept).map(|i| (i.clone(), c))
         })
     };

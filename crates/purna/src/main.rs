@@ -68,6 +68,36 @@ fn project(data: &[u8]) -> Result<Option<&str>> {
     };
     Ok(Some(std::str::from_utf8(take(data)?.1)?))
 }
+/// A `.purna` project, or a folder of `*.server.cpp` / `*.client.cpp` files.
+fn load(path: &std::path::Path) -> Result<String> {
+    if path.is_dir() {
+        let model = purna_core::games::from_cpp_dir(path).map_err(|e| e.to_string())?;
+        Ok(model.to_purna()?)
+    } else {
+        Ok(fs::read_to_string(path)?)
+    }
+}
+/// Copy the images and sounds of a game folder next to its package, never overwriting.
+fn copy_assets(from: &std::path::Path, out: &std::path::Path) -> Result<()> {
+    let to = match out.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent,
+        _ => std::path::Path::new("."),
+    };
+    for entry in fs::read_dir(from)? {
+        let path = entry?.path();
+        let asset = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| matches!(e, "png" | "jpg" | "jpeg" | "wav" | "ogg"));
+        let Some(name) = path.file_name().filter(|_| asset) else {
+            continue;
+        };
+        if !to.join(name).exists() {
+            fs::copy(&path, to.join(name))?;
+        }
+    }
+    Ok(())
+}
 fn main() -> Result<()> {
     let exe = env::current_exe()?;
     let data = fs::read(&exe)?;
@@ -90,7 +120,7 @@ fn main() -> Result<()> {
         let path = args.get(1).ok_or(
             "purna stats project.purna | run project.purna [frames] | --check project.purna",
         )?;
-        let mut model = DataModel::from_purna(&fs::read_to_string(path)?)?;
+        let mut model = DataModel::from_purna(&load(path.as_ref())?)?;
         if command == "stats" {
             let mut stack = vec![model.root()];
             let mut counts = std::collections::BTreeMap::new();
@@ -134,7 +164,11 @@ fn main() -> Result<()> {
         parity::report();
         return Ok(());
     } else if args.first().is_some_and(|a| a == "build") {
-        let text = fs::read_to_string(args.get(1).ok_or("purna build project.purna [output]")?)?;
+        let source = std::path::PathBuf::from(
+            args.get(1)
+                .ok_or("purna build project.purna|folder [output]")?,
+        );
+        let text = load(&source)?;
         // Compile now so the player never needs wasi-sdk.
         let model = DataModel::from_purna(&text)?;
         let modules = purna_script::cpp_sources(&model)?
@@ -160,6 +194,9 @@ fn main() -> Result<()> {
         file.write_all(&package(&text, &modules))?;
         file.sync_all()?;
         fs::set_permissions(&out, fs::metadata(exe)?.permissions())?;
+        if source.is_dir() {
+            copy_assets(&source, out.as_ref())?;
+        }
         return Ok(());
     } else if args.first().is_some_and(|a| a == "example") {
         let index = args
@@ -178,17 +215,25 @@ fn main() -> Result<()> {
         file.write_all(text.as_bytes())?;
         return Ok(());
     } else {
-        fs::read_to_string(args.first().ok_or(
-            "purna game.purna | parity | run game.purna [frames] | stats game.purna | build game.purna [output] | sdk | example 0..5 output.purna",
-        )?)?
+        load(
+            args.first()
+                .ok_or(
+                    "purna game.purna|folder | parity | run game [frames] | stats game | build game [output] | sdk | example 0..5 output.purna",
+                )?
+                .as_ref(),
+        )?
     };
     // `Image` and `SoundId` paths are relative to the game: beside the package or the project.
     let base = if project(&data)?.is_some() {
         exe.parent().map(std::path::Path::to_path_buf)
     } else {
-        args.first()
-            .and_then(|a| std::path::Path::new(a).parent())
-            .map(std::path::Path::to_path_buf)
+        args.first().map(std::path::Path::new).and_then(|p| {
+            if p.is_dir() {
+                Some(p.to_path_buf())
+            } else {
+                p.parent().map(std::path::Path::to_path_buf)
+            }
+        })
     };
     drop(data);
     DataModel::from_purna(&scene)?;

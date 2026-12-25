@@ -165,7 +165,7 @@ fn render(
         editor.viewport.camera.frame(&editor.model, id);
         editor
             .model
-            .set_property(id, "AnimationTime", Value::Number(f64::from(t)))?;
+            .set_property(id, "AnimationTime", Value::Number(t))?;
         editor.selection = None;
     }
     editor.viewport.stats = stats;
