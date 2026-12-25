@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-purna_runtime={path="../purna_runtime"}
+purna_runtime={path="../purna_runtime",features=["audio"]}
 purna_renderer = {path="../purna_renderer"}
 purna_render = {path="../purna_render"}
 purna_physics = {path="../purna_physics"}

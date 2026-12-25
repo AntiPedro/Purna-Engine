@@ -2803,7 +2803,6 @@ dependencies = [
  "purna_renderer",
  "purna_runtime",
  "purna_script",
- "rodio",
 ]
 
 [[package]]
@@ -2913,6 +2912,7 @@ dependencies = [
  "purna_core",
  "purna_physics",
  "purna_script",
+ "rodio",
 ]
 
 [[package]]

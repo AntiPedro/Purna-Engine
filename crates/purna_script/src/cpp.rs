@@ -138,6 +138,14 @@ fn cached_path(key: u64) -> PathBuf {
 pub fn preload(key: u64, wasm: Vec<u8>) {
     memo().insert(key, Ok(wasm));
 }
+/// Return a cached diagnostic with the current script name.
+pub fn cached_cpp_error(name: &str, source: &str) -> Option<String> {
+    memo()
+        .get(&module_key(source))?
+        .as_ref()
+        .err()
+        .map(|e| e.replace("__main__.cpp", &format!("{}.cpp", file_name(name))))
+}
 /// Whether [`compile`] would return without starting the compiler.
 pub fn is_ready(source: &str) -> bool {
     let key = module_key(source);

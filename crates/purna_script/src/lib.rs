@@ -9,6 +9,7 @@ mod player;
 mod sdk;
 mod services;
 use api::*;
+pub use cpp::cached_cpp_error;
 pub use cpp::file_name as script_file_name;
 pub use cpp::{
     compile as compile_cpp, cpp_sources, expand as expand_cpp, find_sdk as find_wasi_sdk, is_cpp,

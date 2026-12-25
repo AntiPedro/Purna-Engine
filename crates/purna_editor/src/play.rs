@@ -4,6 +4,8 @@ use purna_runtime::{Input, Mode, Play};
 use purna_script::Message;
 pub(super) struct Running {
     pub(super) sim: Play,
+    audio: purna_runtime::audio::Audio,
+    root: std::path::PathBuf,
     camera: Camera,
     dirty: bool,
     selection: Option<InstanceId>,
@@ -58,6 +60,11 @@ impl Editor {
                 let sim = Play::start(&mut self.model, mode)?;
                 self.play = Some(Running {
                     sim,
+                    audio: Default::default(),
+                    root: std::path::Path::new(self.filename())
+                        .parent()
+                        .unwrap_or(std::path::Path::new("."))
+                        .to_owned(),
                     camera,
                     dirty: self.session.dirty,
                     selection: self.selection,
@@ -78,6 +85,14 @@ impl Editor {
             return Ok(true);
         }
         let mut sources = purna_script::cpp_sources(&self.model)?;
+        for (name, source) in &sources {
+            if let Some(error) = purna_script::cached_cpp_error(name, source) {
+                return Err(format!(
+                    "Play stopped. Fix {name} in Script, then press Play again.\n{error}"
+                )
+                .into());
+            }
+        }
         sources.retain(|(_, source)| !purna_script::is_cpp_ready(source));
         if sources.is_empty()
             || (purna_script::find_wasi_sdk().is_none() && !purna_script::sdk_download_allowed())
@@ -88,9 +103,10 @@ impl Editor {
             .info(&format!("Compiling {} C++ script(s)…", sources.len()));
         let worker = std::thread::spawn(move || {
             for (name, source) in sources {
-                // Diagnostics are remembered and reported by Play itself.
-                let _ = purna_script::compile_cpp(&name, &source);
+                purna_script::compile_cpp(&name, &source)
+                    .map_err(|e| format!("Play stopped. Check {name} in Script and retry.\n{e}"))?;
             }
+            Ok(())
         });
         self.compiling = Some((worker, label.to_owned()));
         Ok(true)
@@ -102,7 +118,7 @@ impl Editor {
         let Some((worker, label)) = self.compiling.take() else {
             return Ok(());
         };
-        worker.join().map_err(|_| "C++ build thread failed")?;
+        worker.join().map_err(|_| "C++ build thread failed")??;
         // Without an SDK, restarting Play would only start the same download again.
         if purna_script::find_wasi_sdk().is_none() {
             return Err(purna_script::sdk_status().into());
@@ -208,6 +224,12 @@ impl Editor {
         state
             .sim
             .advance(&mut self.model, ctx.input(|i| i.stable_dt) as f64, &input);
+        state.audio.sync_in(
+            &self.model,
+            &state.root,
+            self.session.assets,
+            state.sim.paused(),
+        );
         for (context, msg) in state.sim.output.drain(..) {
             let (level, text) = match msg {
                 Message::Print(t) => (1, t),
@@ -220,4 +242,29 @@ impl Editor {
             self.viewport.camera.follow(&self.model);
         }
     }
+}
+
+#[test]
+fn invalid_cpp_does_not_leave_play_running() -> Result<()> {
+    if purna_script::find_wasi_sdk().is_none() {
+        return Ok(());
+    }
+    let mut e = Editor::default();
+    e.add_cpp_script(e.model.service(C::ServerScriptService))?;
+    e.model.set_property(
+        e.selection.unwrap(),
+        "Source",
+        Value::Text(format!(
+            "{}\n#error invalid_game",
+            purna_script::CPP_TEMPLATE
+        )),
+    )?;
+    let mut result = e.control("Play");
+    while e.compiling.is_some() && result.is_ok() {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        result = e.poll_compile();
+    }
+    assert!(result.unwrap_err().to_string().contains("invalid_game"));
+    assert!(e.play.is_none());
+    Ok(())
 }

@@ -382,6 +382,10 @@ impl Editor {
                 ui.add_space(4.);
                 ui.menu_button(tr("File"), |ui| {
                     ui.menu_button(tr("New"), |ui| {
+                        for (i,name) in purna_core::templates::STARTERS.iter().enumerate(){
+                            if ui.button(*name).clicked(){let r=self.request(Pending::Starter(i));self.result(r);ui.close_menu();}
+                        }
+                        ui.separator();
                         for (i, (name, _)) in purna_core::templates::ALL.iter().enumerate() {
                             if ui.button(tr(name)).clicked() {
                                 let r = self.request(Pending::Template(i));
@@ -524,7 +528,7 @@ if ui.button(tr("Run Benchmark")).clicked(){match std::env::current_exe().and_th
                                 &["Test", "Run", "Play Here"],
                             );
                             for label in ["Play", "Pause", "Stop"] {
-                                let enabled = label == "Play" || self.play.is_some();
+                                let enabled = label == "Play" || self.play.is_some() || (label=="Stop"&&self.compiling.is_some());
                                 let clicked = ui
                                     .add_enabled_ui(enabled, |ui| match label {
                                         "Play" => kit::ink_disc(ui, "play", 28.),
