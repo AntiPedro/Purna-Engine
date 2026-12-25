@@ -274,3 +274,24 @@ fn interpreter_speed() {
         start.elapsed().as_secs_f64() * 50.
     );
 }
+
+/// New Scripts are C++ by default, and that default must compile.
+#[test]
+fn default_script_source_is_compilable_cpp() {
+    let mut d = DataModel::new();
+    let id = d
+        .create(C::Script, d.service(C::ServerScriptService))
+        .unwrap();
+    let Some(purna_core::Value::Text(source)) = d.property(id, "Source").cloned() else {
+        panic!("Source");
+    };
+    assert!(cpp::is_cpp(&source));
+    let module = d
+        .create(C::ModuleScript, d.service(C::ReplicatedStorage))
+        .unwrap();
+    let Some(purna_core::Value::Text(body)) = d.property(module, "Source") else {
+        panic!("Source");
+    };
+    assert!(!cpp::is_cpp(body), "ModuleScript has no C++ require yet");
+    compile("DefaultScript", &source);
+}

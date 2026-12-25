@@ -203,9 +203,19 @@ impl Play {
         *d = self.snapshot;
     }
 }
+#[cfg(test)]
+fn clear_starter_script(d: &mut DataModel) {
+    let scripts = d.service(purna_core::ClassName::ServerScriptService);
+    for id in d.children(scripts).to_vec() {
+        d.set_property(id, "Source", Value::Text(String::new()))
+            .expect("starter script");
+    }
+}
 #[test]
 fn simulation_pause_and_restore() -> Result<(), Box<dyn std::error::Error>> {
     let mut d = DataModel::new();
+    // The starter script is C++; this test is about the simulation, not the compiler.
+    clear_starter_script(&mut d);
     let before = d.to_purna()?;
     let mut s = Play::start(&mut d, Mode::Test)?;
     let root = s.root(&d).ok_or("missing root")?;
@@ -312,6 +322,7 @@ fn remote_events_and_prompts_cross_the_server_client_boundary(
     d.set_property(button, "Position", Value::Vector3([0., 3., 0.]))?;
     d.set_property(button, "Anchored", Value::Bool(true))?;
     d.create(C::ClickDetector, button)?;
+    clear_starter_script(&mut d);
     let server = d.create(C::Script, d.service(C::ServerScriptService))?;
     d.set_property(
         server,

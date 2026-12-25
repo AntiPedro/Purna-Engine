@@ -79,6 +79,7 @@ pub fn find_sdk() -> Option<PathBuf> {
     {
         found.push(dir.join("wasi-sdk"));
     }
+    found.push(crate::sdk::install_dir());
     found.extend(["/opt/wasi-sdk", "/usr/local/wasi-sdk"].map(PathBuf::from));
     if let Some(home) = std::env::var_os("HOME") {
         found.push(PathBuf::from(home).join("wasi-sdk"));
@@ -172,10 +173,7 @@ pub fn compile(name: &str, source: &str) -> std::result::Result<Vec<u8>, String>
     if let Ok(bytes) = std::fs::read(&cached) {
         return Ok(bytes);
     }
-    let sdk = find_sdk().ok_or(
-        "C++ scripts need wasi-sdk (https://github.com/WebAssembly/wasi-sdk). Unpack it and set \
-         WASI_SDK_PATH, or put it in a wasi-sdk folder next to the executable",
-    )?;
+    let sdk = crate::sdk::ensure()?;
     static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let work = std::env::temp_dir().join(format!(
         "purna-cpp-{}-{}",
@@ -192,7 +190,13 @@ pub fn compile(name: &str, source: &str) -> std::result::Result<Vec<u8>, String>
     let result = (|| {
         std::fs::write(work.join("include/Purna.hpp"), HEADER).map_err(|e| e.to_string())?;
         std::fs::write(&src, source).map_err(|e| e.to_string())?;
-        let mut child = std::process::Command::new(sdk.join("bin").join(clang_name()))
+        let mut command = std::process::Command::new(sdk.join("bin").join(clang_name()));
+        #[cfg(windows)]
+        {
+            // No console window flashing over the editor (CREATE_NO_WINDOW).
+            std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
+        }
+        let mut child = command
             .arg(format!(
                 "--sysroot={}",
                 sdk.join("share/wasi-sysroot").display()

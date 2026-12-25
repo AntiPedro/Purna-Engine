@@ -7,9 +7,15 @@ Luau scripts keep working unchanged and are not removed.
 
 ## Using it
 
-1. Install wasi-sdk (tested with 27.0) and point `WASI_SDK_PATH` at it. The engine also looks in
-   `<executable dir>/wasi-sdk`, `/opt/wasi-sdk`, `/usr/local/wasi-sdk` and `~/wasi-sdk`.
-2. **Insert Object → Script (C++)** (or **Script → C++ Script** in the ribbon) adds a `Script` whose
+1. Nothing to install. On first launch the editor downloads wasi-sdk **27.0** from the official
+   GitHub release in the background, checks its SHA-256 against the value pinned in
+   `crates/purna_script/src/sdk.rs`, and unpacks it into the per-user data folder
+   (`%LOCALAPPDATA%\Purna`, `~/Library/Application Support/Purna`, `~/.local/share/purna`;
+   override with `PURNA_DATA_DIR`). About 540 MB to download on Windows, 125 MB on Linux/macOS.
+   `purna sdk` does the same from a terminal. An SDK named by `WASI_SDK_PATH` or placed next to the
+   executable is used instead; `PURNA_NO_SDK_DOWNLOAD=1` disables downloading.
+2. New `Script`/`LocalScript` objects are C++ by default (`ModuleScript` stays Luau: C++ has no
+   `require`). **Insert Object → Script (C++)** (or **Script → C++ Script** in the ribbon) adds a `Script` whose
    `Source` is the C++ starter. Any script with an `#include`/`#pragma` line, or whose first line is
    `// C++`, is treated as C++; everything else is Luau.
 3. Press Play. The source is compiled once per content change (cache: `$TMP/purna-wasm-cache`,
@@ -51,7 +57,8 @@ void Update(float dt) { /* every frame */ }
 - `wasmi` measured on a 2-core Linux sandbox (release): a float loop runs about 6x slower than native,
   and a property get + set pair costs about 6 us (it still goes through the Luau object layer). See
   [PERFORMANCE.md](PERFORMANCE.md).
-- Not verified: Windows, macOS, other wasi-sdk versions.
+- Not verified: Windows, macOS, other wasi-sdk versions. The download/verify/unpack path was run
+  on Linux x86_64 only.
 
 ## Tests
 
