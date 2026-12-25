@@ -65,6 +65,7 @@ struct Editor {
     compiling: Option<(std::thread::JoinHandle<()>, String)>,
     /// Last wasi-sdk install message copied to Output.
     sdk_shown: String,
+    exporting: Option<std::thread::JoinHandle<std::result::Result<String, String>>>,
     history: interaction::History,
     viewport: viewport::Viewport,
     session: Session,
@@ -221,6 +222,7 @@ impl Editor {
             );
         }
         self.popup(ctx);
+        self.poll_export(ctx);
         self.picker(ctx);
         self.confirm(ctx);
         if !ctx.input(|i| i.pointer.primary_down()) {

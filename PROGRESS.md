@@ -428,3 +428,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 
 - Ses çıkışı: oyuncu `Sound` nesnelerini çalıyor (WAV/OGG, ses, hız, döngü, duraklatma). Stüdyo Play
   hâlâ sessiz; `SoundGroup` ses düzeyi ve 3B konumlama yok. Gerçek ses aygıtında dinlenmedi.
+
+- Studio UX 1 — File > Export Game kayıtlı projeyi yanındaki purna ile paketler. Eski çıktının üzerine yazmaz. Yerel derleme ve test yapılmadı, CI bekleniyor.

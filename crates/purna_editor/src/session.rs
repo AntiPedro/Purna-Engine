@@ -298,3 +298,94 @@ mod tests {
         Ok(())
     }
 }
+
+#[test]
+fn export_never_replaces_a_previous_build() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("My Game.purna");
+    let first = export_path(&source);
+    assert_eq!(first.parent(), Some(dir.path()));
+    fs::write(&first, "old").unwrap();
+    assert_ne!(first, export_path(&source));
+}
+
+fn export_path(source: &Path) -> PathBuf {
+    let stem = source.file_stem().unwrap_or_default().to_string_lossy();
+    for n in 1u64.. {
+        let suffix = if n == 1 {
+            String::new()
+        } else {
+            format!("-{n}")
+        };
+        let out = source.with_file_name(format!("{stem}{suffix}{}", std::env::consts::EXE_SUFFIX));
+        if !out.exists() {
+            return out;
+        }
+    }
+    unreachable!()
+}
+impl Editor {
+    pub(super) fn export_game(&mut self) -> Result<()> {
+        if self.play.is_some() || self.compiling.is_some() {
+            return Err("Stop Play before exporting".into());
+        }
+        if self.exporting.is_some() {
+            return Err("Export already running".into());
+        }
+        if self.session.dirty || !Path::new(self.filename()).is_file() {
+            return Err("Save your project first with File > Save As".into());
+        }
+        let cli = std::env::current_exe()?
+            .with_file_name(format!("purna{}", std::env::consts::EXE_SUFFIX));
+        if !cli.is_file() {
+            return Err(
+                "Install purna beside the editor or run cargo build -p purna for the same profile"
+                    .into(),
+            );
+        }
+        let source = Path::new(self.filename()).canonicalize()?;
+        let out = export_path(&source);
+        self.panes.info(&format!("Exporting {}…", out.display()));
+        self.exporting = Some(std::thread::spawn(move || {
+            let mut command = std::process::Command::new(cli);
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                command.creation_flags(0x08000000);
+            }
+            let result = command
+                .arg("build")
+                .arg(source)
+                .arg(&out)
+                .output()
+                .map_err(|e| e.to_string())?;
+            if !result.status.success() {
+                return Err(format!(
+                    "Export failed ({}): {}",
+                    result.status,
+                    String::from_utf8_lossy(&result.stderr)
+                ));
+            }
+            Ok(format!(
+                "Exported {}. Keep images and sounds beside the game.",
+                out.display()
+            ))
+        }));
+        Ok(())
+    }
+    pub(super) fn poll_export(&mut self, ctx: &egui::Context) {
+        if let Some(worker) = &self.exporting {
+            if !worker.is_finished() {
+                ctx.request_repaint_after(std::time::Duration::from_millis(100));
+                return;
+            }
+            if let Some(worker) = self.exporting.take() {
+                match worker.join() {
+                    Ok(Ok(msg)) => self.panes.info(&msg),
+                    Ok(Err(e)) => self.panes.error(e),
+                    Err(_) => self.panes.error("Export worker stopped".into()),
+                }
+            }
+        }
+    }
+}
