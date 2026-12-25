@@ -406,3 +406,25 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Yeni `purna_hud` crate'i: GUI çizimi, isabet testi ve fare sinyalleri editör ile oyuncu arasında ortak.
 - Oyuncu artık ScreenGui/BillboardGui/SurfaceGui çiziyor; tıklama, TextBox, kaydırma, ClickDetector,
   E/F/R/1-9/Backspace/MouseButton1 tuşları ve oyun klasörüne göreli `Image` yolları çalışıyor.
+
+## 2. Windows
+
+- DX12'de wgpu 24 indirect çizimlerde `first_instance` değerini `instance_index`'e eklemiyor; GPU ile
+  elenen opak parçalar çizilmiyordu (Windows CI'da 5 renderer testi). DX12'de eleme artık CPU'da.
+
+## 3. Coin Run
+
+- `examples/coin_run/`: yalnızca C++; `purna` artık `*.server.cpp` / `*.client.cpp` klasörünü
+  çalıştırıyor ve paketliyor. Akış testi: `crates/purna_hud/tests/coin_run.rs` (kazanma, kaybetme,
+  gerçek tıklamayla yeniden başlatma).
+
+## 4. Ölçüm ve optimizasyon (GitHub `bench` işi, ubuntu, lavapipe, release)
+
+- `ReadVoxel`, 25k voxel: her çağrı 1,78 ms (metin her seferinde yeniden çözülüyordu) -> önbellek.
+- Değiştirilmedi: script adımı 10k parça 0,075 ms; çizim CPU 10k parça 3,5-9,5 ms; fizik 10k düşen
+  parça 18,5 ms (Rapier).
+
+## 5. Sınırlar
+
+- Ses çıkışı: oyuncu `Sound` nesnelerini çalıyor (WAV/OGG, ses, hız, döngü, duraklatma). Stüdyo Play
+  hâlâ sessiz; `SoundGroup` ses düzeyi ve 3B konumlama yok. Gerçek ses aygıtında dinlenmedi.

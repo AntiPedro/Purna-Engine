@@ -2841,6 +2841,7 @@ dependencies = [
  "purna_ai",
  "purna_core",
  "purna_gfx",
+ "purna_hud",
  "purna_physics",
  "purna_render",
  "purna_renderer",

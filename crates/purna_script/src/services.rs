@@ -318,11 +318,11 @@ impl Api {
             }
             ("Terrain", "CountCells") => {
                 return Ok(ScriptValue::Number(
-                    purna_core::terrain::read(&self.d, t.id()?).len() as f64,
+                    purna_core::terrain::shared(&self.d, t.id()?).len() as f64,
                 ))
             }
             ("Terrain", "ReadVoxel") => {
-                return Ok(purna_core::terrain::read(&self.d, t.id()?)
+                return Ok(purna_core::terrain::shared(&self.d, t.id()?)
                     .material_at(x.vec()?)
                     .map_or(ScriptValue::String("Air".into()), |m| {
                         ScriptValue::String(purna_core::MATERIALS[usize::from(m)].into())

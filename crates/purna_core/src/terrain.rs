@@ -257,6 +257,24 @@ pub fn read(m: &DataModel, id: InstanceId) -> Voxels {
     }
 }
 
+/// Like [`read`] for callers that only look: the last decoded grid is reused while the stored text
+/// is unchanged, so `ReadVoxel` does not parse the whole terrain on every call.
+pub fn shared(m: &DataModel, id: InstanceId) -> Arc<Voxels> {
+    static LAST: Mutex<Option<(String, Arc<Voxels>)>> = Mutex::new(None);
+    let Some(Value::Text(text)) = m.property(id, "Voxels") else {
+        return Default::default();
+    };
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((key, voxels)) = last.as_ref() {
+        if key == text {
+            return voxels.clone();
+        }
+    }
+    let voxels = Arc::new(Voxels::decode(text));
+    *last = Some((text.clone(), voxels.clone()));
+    voxels
+}
+
 /// Meshes of the terrain, one per material, shared by the renderer and physics.
 pub type Meshes = Arc<Vec<(u8, crate::Geometry)>>;
 
@@ -320,13 +338,26 @@ mod tests {
         let mut hits = 0;
         for i in 0..1000 {
             let at = [(i % 40) as f32 * 4. - 80., 1., 1.];
-            hits += usize::from(read(&m, id).material_at(at).is_some());
+            hits += usize::from(shared(&m, id).material_at(at).is_some());
         }
         println!(
             "terrain: {} voxels, 1000 ReadVoxel = {:.2} ms ({hits} hits)",
             v.len(),
             start.elapsed().as_secs_f64() * 1000.
         );
+    }
+
+    #[test]
+    fn shared_grid_follows_edits() {
+        let mut m = DataModel::new();
+        let id = find(&m).expect("terrain");
+        assert!(shared(&m, id).is_empty());
+        for (text, filled) in [("0 0 0 1 4;", 1), ("0 0 0 3 4;", 3)] {
+            m.set_property(id, "Voxels", Value::Text(text.into()))
+                .unwrap();
+            assert_eq!(shared(&m, id).len(), filled);
+            assert_eq!(*shared(&m, id), read(&m, id));
+        }
     }
 
     #[test]
