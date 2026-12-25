@@ -1,6 +1,22 @@
 // Adapted from yuxbie/engine (Sentez Engine), owner's permission
 use super::*;
 impl Editor {
+    fn edit_selection(
+        &mut self,
+        id: InstanceId,
+        key: &str,
+        value: Value,
+    ) -> std::result::Result<(), purna_core::CoreError> {
+        if self.history.extra.is_empty() {
+            return self.model.set_property(id, key, value);
+        }
+        let mut next = self.model.clone();
+        for &target in self.history.extra.iter().chain(std::iter::once(&id)) {
+            next.set_property(target, key, value.clone())?;
+        }
+        self.model = next;
+        Ok(())
+    }
     pub(crate) fn properties(&mut self, ui: &mut Ui) {
         let filter = kit::search_field(
             ui,
@@ -15,6 +31,13 @@ impl Editor {
         let Some(class) = self.model.class(id) else {
             return;
         };
+        let multiple = !self.history.extra.is_empty();
+        if multiple {
+            ui.weak(format!(
+                "{} selected · shared properties",
+                self.history.extra.len() + 1
+            ));
+        }
         let q = self.panes.prop.to_lowercase();
         let matches = |name: &str| name.to_lowercase().contains(&q);
         let layout = &*purna_core::schema::LAYOUT;
@@ -53,7 +76,12 @@ impl Editor {
                                 .get(p.name)
                                 .map_or(p.category, String::as_str)
                         };
-                        category == group
+                        self.history.extra.iter().all(|&other| {
+                            self.model.class(other).is_some_and(|c| {
+                                c.properties()
+                                    .any(|def| def.name == p.name && def.kind == p.kind)
+                            })
+                        }) && category == group
                             && !layout.hidden.iter().any(|k| k == p.name)
                             && matches(p.name)
                     })
@@ -95,7 +123,7 @@ impl Editor {
                         .spacing([10., 6.])
                         .striped(true)
                         .show(ui, |ui| {
-                            if group == "Data" {
+                            if group == "Data" && !multiple {
                                 if matches("Name") {
                                     ui.label("Name");
                                     let mut name =
@@ -114,8 +142,16 @@ impl Editor {
                             }
                             for p in props {
                                 if let Some(mut v) = self.model.property(id, p.name).cloned() {
+                                    let mixed = self.history.extra.iter().any(|&other| {
+                                        self.model.property(other, p.name) != Some(&v)
+                                    });
+                                    let title = if mixed {
+                                        format!("{} (mixed)", p.name)
+                                    } else {
+                                        p.name.to_owned()
+                                    };
                                     let label = ui
-                                        .label(RichText::new(p.name).color(theme::pal().muted))
+                                        .label(RichText::new(title).color(theme::pal().muted))
                                         .on_hover_ui(|ui| {
                                             let api = &*purna_core::schema::API;
                                             if let Some(m) = api.member(class.name(), p.name) {
@@ -156,7 +192,7 @@ impl Editor {
                                         .inner
                                         || changed
                                     {
-                                        let r = self.model.set_property(id, p.name, v);
+                                        let r = self.edit_selection(id, p.name, v);
                                         self.changed(r)
                                     }
                                     ui.end_row();
@@ -164,6 +200,9 @@ impl Editor {
                             }
                         });
                 });
+            }
+            if multiple {
+                return;
             }
             for (i, label) in ["Attributes", "Tags"].into_iter().enumerate() {
                 if !matches(label) {
@@ -217,4 +256,25 @@ impl Editor {
             }
         });
     }
+}
+
+#[test]
+fn bulk_changes_are_reversible_and_atomic() {
+    let mut e = Editor::default();
+    let ws = e.model.service(C::Workspace);
+    let a = e.model.create(C::Part, ws).unwrap();
+    let b = e.model.create(C::Part, ws).unwrap();
+    let folder = e.model.create(C::Folder, ws).unwrap();
+    let before = e.model.property(a, "Anchored").unwrap().clone();
+    let after = Value::Bool(before != Value::Bool(true));
+    e.history.extra = vec![b, folder];
+    assert!(e.edit_selection(a, "Anchored", after.clone()).is_err());
+    assert_eq!(e.model.property(a, "Anchored"), Some(&before));
+    e.history.extra = vec![b];
+    e.model.begin_edit();
+    e.edit_selection(a, "Anchored", after.clone()).unwrap();
+    assert_eq!(e.model.property(b, "Anchored"), Some(&after));
+    e.model.end_edit().apply(&mut e.model);
+    assert_eq!(e.model.property(a, "Anchored"), Some(&before));
+    assert_eq!(e.model.property(b, "Anchored"), Some(&before));
 }

@@ -2,6 +2,7 @@
 use super::*;
 impl Editor {
     pub(crate) fn output(&mut self, ui: &mut Ui) {
+        let mut jump = None;
         let s = &mut self.panes;
         if s.start.is_none() {
             s.info("Purna Engine Studio ready")
@@ -78,6 +79,13 @@ impl Editor {
                                     .monospace()
                                     .color(p.muted),
                             );
+                            if *level == 3 {
+                                if let Some((file, line)) = location(msg) {
+                                    if ui.link(format!("{file}.cpp:{line}")).clicked() {
+                                        jump = Some((file.to_owned(), line));
+                                    }
+                                }
+                            }
                             let text =
                                 egui::Label::new(RichText::new(msg).monospace().color(color));
                             ui.add(if s.wrap { text.wrap() } else { text.extend() });
@@ -125,5 +133,50 @@ impl Editor {
                 }
             });
         }
+        if let Some((file, line)) = jump {
+            let mut hits = vec![];
+            let mut stack = vec![self.model.root()];
+            while let Some(id) = stack.pop() {
+                stack.extend_from_slice(self.model.children(id));
+                if self.model.property(id, "Source").is_some()
+                    && self
+                        .model
+                        .name(id)
+                        .is_some_and(|name| purna_script::script_file_name(name) == file)
+                {
+                    hits.push(id)
+                }
+            }
+            match hits.as_slice() {
+                [id] => {
+                    s.script(*id);
+                    s.jump = Some((*id, line));
+                    self.history.extra.clear();
+                }
+                [] => s.error(format!("Script no longer found: {file}.cpp")),
+                _ => s.error(format!(
+                    "Several scripts match {file}.cpp. Give them distinct names."
+                )),
+            }
+        }
     }
+}
+
+#[test]
+fn clang_location_uses_the_script_and_line() {
+    assert_eq!(
+        location(r"build: C:\work\My_Game.cpp:12:3: error: expected ';'"),
+        Some(("My_Game", 12))
+    );
+    assert_eq!(location("Script.cpp:0:2"), None);
+    assert_eq!(location("no compiler installed"), None);
+}
+
+fn location(msg: &str) -> Option<(&str, usize)> {
+    let (path, tail) = msg.split_once(".cpp:")?;
+    let file = path
+        .rsplit(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+        .next()?;
+    let line = tail.split_once(':')?.0.parse().ok()?;
+    (!file.is_empty() && line > 0).then_some((file, line))
 }

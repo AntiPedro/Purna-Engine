@@ -432,3 +432,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Studio UX 1 — File > Export Game kayıtlı projeyi yanındaki purna ile paketler. Eski çıktının üzerine yazmaz. Yerel derleme ve test yapılmadı, CI bekleniyor.
 
 - Studio UX 2 — Yeni şablonda geri alma artık kaydedilmemiş durumu koruyor. Silinen çocukların sinyal ve odak kayıtları temizleniyor. İki regresyon testi eklendi, yerelde çalıştırılmadı.
+
+- Studio UX 3 — Çoklu seçimde ortak özellikler tek işlemde değişir. Output bağlantıları benzersiz C++ adıyla satıra gider. İki test eklendi. PR #17 üzerinde CI bekleniyor.

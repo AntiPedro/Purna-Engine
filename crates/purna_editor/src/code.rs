@@ -348,7 +348,11 @@ pub fn editor(ui: &mut Ui, e: &mut Editor, id: InstanceId) {
         check.error.clone_from(result)
     }
     ui.data_mut(|data| data.insert_temp(diagnostic, check.clone()));
-    let mut jump = None;
+    let mut jump = if e.panes.jump.is_some_and(|(target, _)| target == id) {
+        e.panes.jump.take().map(|(_, line)| line)
+    } else {
+        None
+    };
     if let Some((line, msg)) = &check.error {
         ui.horizontal(|ui| {
             if ui
@@ -703,7 +707,27 @@ pub fn editor(ui: &mut Ui, e: &mut Editor, id: InstanceId) {
                         }
                     }
                 }
-                if changed {
+                if let Some(line) = jump {
+                    if let Some(row) = output.galley.rows.get(line.saturating_sub(1)) {
+                        ui.scroll_to_rect(
+                            row.rect.translate(output.galley_pos.to_vec2()),
+                            Some(egui::Align::Center),
+                        );
+                        let offset = src
+                            .split_inclusive('\n')
+                            .take(line.saturating_sub(1))
+                            .map(|s| s.chars().count())
+                            .sum();
+                        output
+                            .state
+                            .cursor
+                            .set_char_range(Some(egui::text::CCursorRange::one(
+                                egui::text::CCursor::new(offset),
+                            )));
+                        output.response.request_focus();
+                    }
+                }
+                if changed || jump.is_some() {
                     output.state.store(ui.ctx(), output.response.id);
                 }
                 if let Some((line, msg)) = check.error.as_ref().filter(|_| !changed) {
@@ -725,9 +749,6 @@ pub fn editor(ui: &mut Ui, e: &mut Editor, id: InstanceId) {
                             .add(egui::Shape::line(wave, egui::Stroke::new(1_f32, red)));
                         ui.interact(rect, diagnostic, egui::Sense::hover())
                             .on_hover_text(msg);
-                        if jump.is_some() {
-                            ui.scroll_to_rect(rect, None);
-                        }
                     }
                 }
                 if changed {
