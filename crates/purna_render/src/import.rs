@@ -1,18 +1,136 @@
 use glam::{Mat4, Vec3};
+use purna_core::asset::{MeshAsset, Section, MAX_TEXTURES, MAX_TEXTURE_BYTES};
+use std::collections::HashMap;
 use std::path::Path;
+use std::sync::Arc;
 const MAX: usize = 300_000;
-/// Static triangle geometry normalized to unit bounds.
+/// Triangle geometry normalized to unit bounds, with what its materials carried.
 pub struct Geometry {
     /// Unindexed local triangle vertices.
     pub vertices: Vec<[f32; 3]>,
     /// Suggested size preserving the source aspect ratio.
     pub size: [f32; 3],
+    /// Texture coordinates, material ranges and images; empty when the file has none.
+    pub asset: MeshAsset,
 }
-fn obj(text: &str) -> Result<Vec<Vec3>, String> {
-    let mut vertices = vec![];
-    let mut output = vec![];
+#[derive(Default)]
+struct Soup {
+    positions: Vec<Vec3>,
+    uvs: Vec<[f32; 2]>,
+    sections: Vec<Section>,
+    textures: Vec<Arc<Vec<u8>>>,
+    /// Source image (glTF index or OBJ path) to texture index.
+    loaded: HashMap<String, u32>,
+    has_uv: bool,
+}
+impl Soup {
+    /// Extends the last section, or starts one when the material changes.
+    fn section(&mut self, material: Section, vertices: usize) {
+        let start = (self.positions.len() - vertices) as u32;
+        match self.sections.last_mut() {
+            Some(last)
+                if last.color == material.color
+                    && last.texture == material.texture
+                    && last.metallic == material.metallic
+                    && last.roughness == material.roughness =>
+            {
+                last.count += vertices as u32
+            }
+            _ => self.sections.push(Section {
+                start,
+                count: vertices as u32,
+                ..material
+            }),
+        }
+    }
+    /// Registers an encoded PNG or JPEG once; anything else (or over budget) is skipped.
+    fn texture(&mut self, key: String, read: impl FnOnce() -> Option<Vec<u8>>) -> Option<u32> {
+        if let Some(&index) = self.loaded.get(&key) {
+            return Some(index);
+        }
+        let bytes = read()?;
+        let used: usize = self.textures.iter().map(|t| t.len()).sum();
+        let image = bytes.starts_with(b"\x89PNG") || bytes.starts_with(&[0xFF, 0xD8, 0xFF]);
+        if !image || self.textures.len() >= MAX_TEXTURES || used + bytes.len() > MAX_TEXTURE_BYTES {
+            return None;
+        }
+        let index = self.textures.len() as u32;
+        self.textures.push(Arc::new(bytes));
+        self.loaded.insert(key, index);
+        Some(index)
+    }
+    fn asset(self) -> MeshAsset {
+        let plain = Section::default();
+        let styled = self.sections.iter().any(|s| {
+            s.color != plain.color || s.texture.is_some() || s.metallic != plain.metallic
+        });
+        if !styled {
+            return MeshAsset {
+                uvs: if self.has_uv { self.uvs } else { vec![] },
+                ..Default::default()
+            };
+        }
+        MeshAsset {
+            uvs: if self.has_uv { self.uvs } else { vec![] },
+            sections: self.sections,
+            textures: self.textures,
+        }
+    }
+}
+/// A file next to the model: inside its directory, of an expected type and bounded.
+fn local(root: &Path, name: &str, extensions: &[&str]) -> Option<Vec<u8>> {
+    let root = root.canonicalize().ok()?;
+    let path = root.join(name.replace('\\', "/")).canonicalize().ok()?;
+    let extension = path.extension()?.to_str()?.to_ascii_lowercase();
+    if !path.starts_with(&root)
+        || !extensions.contains(&extension.as_str())
+        || path.metadata().ok()?.len() > 16 * 1024 * 1024
+    {
+        return None;
+    }
+    std::fs::read(path).ok()
+}
+/// `map_Kd` of every material in an MTL file.
+fn mtl(text: &str, soup: &mut Soup, root: &Path, materials: &mut HashMap<String, Section>) {
+    let mut name = String::new();
     for line in text.lines() {
-        let mut words = line.split('#').next().unwrap_or("").split_whitespace();
+        let line = line.split('#').next().unwrap_or("").trim();
+        let Some((key, rest)) = line.split_once(char::is_whitespace) else {
+            continue;
+        };
+        let rest = rest.trim();
+        match key {
+            "newmtl" => {
+                name = rest.to_owned();
+                materials.insert(name.clone(), Section::default());
+            }
+            "map_Kd" => {
+                // Options such as `-s 1 1 1` precede the file name.
+                let file = if rest.starts_with('-') {
+                    rest.split_whitespace().last().unwrap_or("")
+                } else {
+                    rest
+                };
+                let texture = soup.texture(file.to_owned(), || {
+                    local(root, file, &["png", "jpg", "jpeg"])
+                });
+                if let Some(m) = materials.get_mut(&name) {
+                    m.texture = texture;
+                }
+            }
+            _ => {}
+        }
+    }
+}
+fn obj_soup(text: &str, root: Option<&Path>) -> Result<Soup, String> {
+    let mut vertices = vec![];
+    let mut coords: Vec<[f32; 2]> = vec![];
+    let mut soup = Soup::default();
+    let mut materials = HashMap::new();
+    let mut current = Section::default();
+    for line in text.lines() {
+        let line = line.split('#').next().unwrap_or("");
+        let mut words = line.split_whitespace();
         match words.next() {
             Some("v") => {
                 let mut v = Vec3::ZERO;
@@ -24,38 +142,80 @@ fn obj(text: &str) -> Result<Vec<Vec3>, String> {
                 }
                 vertices.push(v);
             }
+            Some("vt") => {
+                let mut next = || words.next().and_then(|s| s.parse::<f32>().ok());
+                let u = next().ok_or("Invalid OBJ texture coordinate")?;
+                let v = next().unwrap_or(0.);
+                // OBJ puts the origin at the bottom left.
+                coords.push([u, 1. - v]);
+            }
+            Some("mtllib") => {
+                let name = line.trim().trim_start_matches("mtllib").trim();
+                if let Some(root) = root {
+                    if let Some(bytes) = local(root, name, &["mtl"]) {
+                        mtl(
+                            &String::from_utf8_lossy(&bytes),
+                            &mut soup,
+                            root,
+                            &mut materials,
+                        );
+                    }
+                }
+            }
+            Some("usemtl") => {
+                let name = line.trim().trim_start_matches("usemtl").trim();
+                current = materials.get(name).cloned().unwrap_or_default();
+            }
             Some("f") => {
                 let mut first = None;
                 let mut prev = None;
+                let mut added = 0;
                 for raw in words {
-                    let index = raw
-                        .split('/')
-                        .next()
-                        .and_then(|v| v.parse::<i64>().ok())
-                        .ok_or("Invalid OBJ index")?;
-                    let index = if index < 0 {
-                        vertices.len() as i64 + index
-                    } else {
-                        index - 1
+                    let mut parts = raw.split('/');
+                    let resolve = |token: Option<&str>, len: usize| {
+                        token.and_then(|v| v.parse::<i64>().ok()).map(|index| {
+                            if index < 0 {
+                                len as i64 + index
+                            } else {
+                                index - 1
+                            }
+                        })
                     };
+                    let index =
+                        resolve(parts.next(), vertices.len()).ok_or("Invalid OBJ index")?;
                     let vertex = *vertices.get(index as usize).ok_or("Missing OBJ vertex")?;
+                    let uv = resolve(parts.next(), coords.len())
+                        .and_then(|i| coords.get(i as usize).copied());
+                    soup.has_uv |= uv.is_some();
+                    let corner = (vertex, uv.unwrap_or_default());
                     if let (Some(a), Some(b)) = (first, prev) {
-                        if output.len() >= MAX {
+                        if soup.positions.len() >= MAX {
                             return Err("Over 100k triangles".into());
                         }
-                        output.extend([a, b, vertex]);
+                        for (p, uv) in [a, b, corner] {
+                            soup.positions.push(p);
+                            soup.uvs.push(uv);
+                        }
+                        added += 3;
                     }
                     if first.is_none() {
-                        first = Some(vertex);
+                        first = Some(corner);
                     } else {
-                        prev = Some(vertex);
+                        prev = Some(corner);
                     }
+                }
+                if added > 0 {
+                    soup.section(current.clone(), added);
                 }
             }
             _ => {}
         }
     }
-    Ok(output)
+    Ok(soup)
+}
+#[cfg(test)]
+fn obj(text: &str) -> Result<Vec<Vec3>, String> {
+    obj_soup(text, None).map(|s| s.positions)
 }
 pub(super) fn buffers(bytes: &[u8], root: &Path) -> Result<(gltf::Gltf, Vec<Vec<u8>>), String> {
     let file = gltf::Gltf::from_slice(bytes).map_err(|e| e.to_string())?;
@@ -98,9 +258,26 @@ pub(super) fn buffers(bytes: &[u8], root: &Path) -> Result<(gltf::Gltf, Vec<Vec<
     }
     Ok((file, buffers))
 }
-fn gltf_mesh(bytes: &[u8], root: &Path) -> Result<Vec<Vec3>, String> {
+/// Encoded bytes of a glTF image: a buffer view, a data URL or a local file.
+fn image_bytes(image: gltf::Image<'_>, buffers: &[Vec<u8>], root: &Path) -> Option<Vec<u8>> {
+    use base64::Engine;
+    match image.source() {
+        gltf::image::Source::View { view, .. } => {
+            let data = buffers.get(view.buffer().index())?;
+            data.get(view.offset()..view.offset().checked_add(view.length())?)
+                .map(<[u8]>::to_vec)
+        }
+        gltf::image::Source::Uri { uri, .. } => match uri.strip_prefix("data:") {
+            Some(data) => base64::engine::general_purpose::STANDARD
+                .decode(data.split_once(";base64,")?.1)
+                .ok(),
+            None => local(root, uri, &["png", "jpg", "jpeg"]),
+        },
+    }
+}
+fn gltf_soup(bytes: &[u8], root: &Path) -> Result<Soup, String> {
     let (file, buffers) = buffers(bytes, root)?;
-    let mut output = vec![];
+    let mut soup = Soup::default();
     let mut instances = vec![];
     if let Some(scene) = file.default_scene().or_else(|| file.scenes().next()) {
         let mut stack: Vec<_> = scene.nodes().map(|node| (node, Mat4::IDENTITY)).collect();
@@ -128,31 +305,54 @@ fn gltf_mesh(bytes: &[u8], root: &Path) -> Result<Vec<Vec3>, String> {
             if positions.len() > MAX {
                 return Err("Over 300k vertices".into());
             }
-            let start = output.len();
             let positions: Vec<_> = positions
                 .map(|p| transform.transform_point3(Vec3::from_array(p)))
                 .collect();
-            if let Some(indices) = reader.read_indices() {
-                for i in indices.into_u32() {
-                    if output.len() >= MAX {
-                        return Err("Over 100k triangles".into());
-                    }
-                    output.push(*positions.get(i as usize).ok_or("Invalid index")?);
-                }
-            } else {
-                output.extend(positions);
+            let material = prim.material().pbr_metallic_roughness();
+            let info = material.base_color_texture();
+            let coords: Option<Vec<[f32; 2]>> = reader
+                .read_tex_coords(info.as_ref().map_or(0, |i| i.tex_coord()))
+                .map(|c| c.into_f32().collect());
+            let mut section = Section::default();
+            if let Some(info) = info {
+                let image = info.texture().source();
+                section.texture = soup.texture(image.index().to_string(), || {
+                    image_bytes(image, &buffers, root)
+                });
             }
-            if output.len() > MAX || output.len() % 3 != 0 {
-                return Err("Invalid glTF triangle count".into());
+            let indices: Vec<u32> = match reader.read_indices() {
+                Some(indices) => indices.into_u32().take(MAX + 1).collect(),
+                None => (0..positions.len() as u32).collect(),
+            };
+            let start = soup.positions.len();
+            if indices.len() % 3 != 0 || start + indices.len() > MAX {
+                return Err("Invalid glTF triangle count or over 100k triangles".into());
+            }
+            for i in &indices {
+                soup.positions
+                    .push(*positions.get(*i as usize).ok_or("Invalid index")?);
+                let uv = coords.as_ref().and_then(|c| c.get(*i as usize).copied());
+                soup.has_uv |= uv.is_some();
+                soup.uvs.push(uv.unwrap_or_default());
             }
             if transform.determinant() < 0. {
-                for triangle in output[start..].as_chunks_mut::<3>().0 {
+                for triangle in soup.positions[start..].as_chunks_mut::<3>().0 {
+                    triangle.swap(1, 2);
+                }
+                for triangle in soup.uvs[start..].as_chunks_mut::<3>().0 {
                     triangle.swap(1, 2);
                 }
             }
+            if !indices.is_empty() {
+                soup.section(section, indices.len());
+            }
         }
     }
-    Ok(output)
+    Ok(soup)
+}
+#[cfg(test)]
+fn gltf_mesh(bytes: &[u8], root: &Path) -> Result<Vec<Vec3>, String> {
+    gltf_soup(bytes, root).map(|s| s.positions)
 }
 /// Load static OBJ or glTF 2.0 triangles from a local asset.
 pub fn load(path: &Path) -> Result<Geometry, String> {
@@ -161,22 +361,25 @@ pub fn load(path: &Path) -> Result<Geometry, String> {
         return Err("Select a file up to 16 MiB".into());
     }
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-    let points = match path
+    let root = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let mut soup = match path
         .extension()
         .and_then(|v| v.to_str())
         .unwrap_or("")
         .to_ascii_lowercase()
         .as_str()
     {
-        "obj" => obj(std::str::from_utf8(&bytes).map_err(|e| e.to_string())?)?,
-        "glb" | "gltf" => gltf_mesh(
-            &bytes,
-            path.parent()
-                .filter(|p| !p.as_os_str().is_empty())
-                .unwrap_or(Path::new(".")),
+        "obj" => obj_soup(
+            std::str::from_utf8(&bytes).map_err(|e| e.to_string())?,
+            Some(root),
         )?,
+        "glb" | "gltf" => gltf_soup(&bytes, root)?,
         _ => return Err("Expected .obj, .gltf or .glb".into()),
     };
+    let points = std::mem::take(&mut soup.positions);
     if points.is_empty()
         || points
             .iter()
@@ -204,6 +407,7 @@ pub fn load(path: &Path) -> Result<Geometry, String> {
             .into_iter()
             .map(|v| ((v - center) / span).to_array())
             .collect(),
+        asset: soup.asset(),
     })
 }
 #[test]
@@ -252,4 +456,25 @@ fn gltf_scene_instances() {
     assert_eq!(v.len(), 6);
     assert!(v.contains(&Vec3::new(2., 2., 0.)));
     assert!(v.contains(&Vec3::new(3., 0., 0.)));
+}
+
+#[test]
+fn obj_materials_split_sections_and_keep_uvs() {
+    let dir = std::env::temp_dir().join(format!("purna-obj-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("skin.png"), b"\x89PNG-test").unwrap();
+    std::fs::write(dir.join("a.mtl"), "newmtl skin\nmap_Kd skin.png\n").unwrap();
+    let soup = obj_soup(
+        "mtllib a.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\nf 1/1 2/2 3/3\nusemtl skin\nf 1/1 2/2 3/3\n",
+        Some(&dir),
+    )
+    .unwrap();
+    std::fs::remove_dir_all(&dir).ok();
+    assert_eq!(soup.sections.len(), 2);
+    assert_eq!(soup.sections[1].start, 3);
+    assert_eq!(soup.sections[1].texture, Some(0));
+    assert_eq!(soup.uvs[0], [0., 1.]);
+    let asset = soup.asset();
+    assert!(asset.validate(6));
+    assert_eq!(asset.textures.len(), 1);
 }

@@ -16,7 +16,7 @@ fn skin(@builtin(global_invocation_id) id:vec3u) {
     let cross_n=cross(p[1]-p[0],p[2]-p[0]);
     let n=cross_n/max(length(cross_n),.00000001);
     for(var j=0u;j<3u;j++) {
-        let base=(i+j)*6u;
+        let base=(i+j)*10u;
         for(var k=0u;k<3u;k++){output[base+k]=p[j][k];output[base+3u+k]=n[k];}
     }
 }

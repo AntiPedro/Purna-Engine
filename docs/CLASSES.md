@@ -76,7 +76,7 @@ Rust services in `services.rs` are exercised by C++ programs in `class_tests.rs`
 - `HumanoidDescription`: `Humanoid:ApplyDescription` applies six body colors and Height/Width/Depth/Head scales to part sizes; joints are not re-spaced. No accessories or clothing.
 - `Team`/`Teams`: `GetTeams`, `GetPlayers`, `Player.Team/TeamColor/Neutral`, `PlayerAdded/Removed`, auto-assign at spawn and team spawn locations.
 - `SoundService`: properties and `Set/GetListener` are stored; there is still no audio output.
-- `SurfaceAppearance`: data only until the texture pipeline lands.
+- `SurfaceAppearance`: `ColorMap` (project-relative PNG/JPEG), `Color` and `AlphaMode` render; normal, metalness and roughness maps are stored only.
 
 ## Batch 10 notes (Terrain)
 

@@ -337,6 +337,13 @@ impl Editor {
                 .unwrap_or("MeshPart"),
         )?;
         next.set_geometry(id, mesh.vertices.into())?;
+        if mesh.asset != Default::default() {
+            // The model brings its own colours; do not tint it with the default grey.
+            if !mesh.asset.sections.is_empty() {
+                next.set_property(id, "Color", Value::Color3([1.; 3]))?;
+            }
+            next.set_asset(id, mesh.asset)?;
+        }
         next.set_property(id, "Size", Value::Vector3(mesh.size))?;
         self.viewport.camera.place(&mut next, id, None)?;
         self.show_new(id, next.service(C::Workspace));

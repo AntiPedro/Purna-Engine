@@ -354,3 +354,11 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Sınırlar: yumuşak yüzey, su, fırça aracı ve heightmap yok.
 - Kalan: glTF/GLB/OBJ doku, materyal, iskelet animasyonu, projeyle kayıt.
 - **Derlenmedi, test edilmedi.**
+
+## 4a. Model dokuları
+
+- Yapıldı: glTF/GLB base color dokusu (bufferView, data URL, yerel PNG/JPEG), OBJ `vt` + `map_Kd`,
+  `MeshAsset` (MeshPart üzerinde), renderer'da UV ve doku dizisi (512x512, en çok 64), JPEG desteği,
+  `SurfaceAppearance.ColorMap`. `Cargo.lock` elle güncellendi (purna_render -> purna_core, zune).
+- Sınırlar: normal/metalik/pürüz haritaları yok; doku projeye henüz kaydedilmiyor (4d).
+- **Derlenmedi, test edilmedi.**

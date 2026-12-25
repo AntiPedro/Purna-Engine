@@ -11,7 +11,7 @@ purna_gfx = {path="../purna_gfx"}
 glam="=0.33.12"
 bytemuck={version="1",features=["derive"]}
 
-image={version="0.25",default-features=false,features=["png"]}
+image={version="0.25",default-features=false,features=["png","jpeg"]}
 
 [dev-dependencies]
 pollster = "0.4"

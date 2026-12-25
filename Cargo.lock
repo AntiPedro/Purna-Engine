@@ -1420,6 +1420,8 @@ dependencies = [
  "num-traits",
  "png 0.18.1",
  "tiff",
+ "zune-core",
+ "zune-jpeg",
 ]
 
 [[package]]
@@ -2608,6 +2610,7 @@ dependencies = [
  "base64 0.21.7",
  "glam 0.33.12",
  "gltf",
+ "purna_core",
 ]
 
 [[package]]

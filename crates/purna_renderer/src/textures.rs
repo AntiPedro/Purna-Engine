@@ -1,0 +1,193 @@
+//! Images of imported models and `SurfaceAppearance`, resized into one texture array so that
+//! batching does not depend on which texture a vertex uses.
+use purna_gfx::wgpu::*;
+use std::collections::HashMap;
+use std::sync::Arc;
+
+const SIDE: u32 = 512;
+const LEVELS: u32 = SIDE.ilog2() + 1;
+const MAX_LAYERS: u32 = 64;
+
+/// Encoded image bytes.
+pub(super) type Image = Arc<Vec<u8>>;
+
+pub(super) struct Textures {
+    layout: BindGroupLayout,
+    sampler: Sampler,
+    texture: Texture,
+    pub group: BindGroup,
+    /// Byte buffer address to layer (1-based; 0 means untextured). The Arc keeps the key unique.
+    layers: HashMap<usize, (Image, u8)>,
+    used: u32,
+    /// Project files referenced by `SurfaceAppearance.ColorMap`.
+    files: HashMap<String, Option<Image>>,
+}
+
+fn array(d: &Device, layers: u32) -> Texture {
+    d.create_texture(&TextureDescriptor {
+        label: Some("model textures"),
+        size: Extent3d {
+            width: SIDE,
+            height: SIDE,
+            depth_or_array_layers: layers,
+        },
+        mip_level_count: LEVELS,
+        sample_count: 1,
+        dimension: TextureDimension::D2,
+        format: TextureFormat::Rgba8UnormSrgb,
+        usage: TextureUsages::COPY_DST | TextureUsages::COPY_SRC | TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+    })
+}
+
+fn bind(d: &Device, layout: &BindGroupLayout, texture: &Texture, sampler: &Sampler) -> BindGroup {
+    let view = texture.create_view(&TextureViewDescriptor {
+        dimension: Some(TextureViewDimension::D2Array),
+        ..Default::default()
+    });
+    d.create_bind_group(&BindGroupDescriptor {
+        label: Some("model textures"),
+        layout,
+        entries: &[
+            BindGroupEntry {
+                binding: 0,
+                resource: BindingResource::TextureView(&view),
+            },
+            BindGroupEntry {
+                binding: 1,
+                resource: BindingResource::Sampler(sampler),
+            },
+        ],
+    })
+}
+
+impl Textures {
+    /// `layout` is group 2 of the scene pipeline.
+    pub fn new(d: &Device, layout: BindGroupLayout) -> Self {
+        let sampler = d.create_sampler(&SamplerDescriptor {
+            address_mode_u: AddressMode::Repeat,
+            address_mode_v: AddressMode::Repeat,
+            mag_filter: FilterMode::Linear,
+            min_filter: FilterMode::Linear,
+            mipmap_filter: FilterMode::Linear,
+            ..Default::default()
+        });
+        let texture = array(d, 1);
+        let group = bind(d, &layout, &texture, &sampler);
+        Self {
+            layout,
+            sampler,
+            texture,
+            group,
+            layers: HashMap::new(),
+            used: 0,
+            files: HashMap::new(),
+        }
+    }
+
+    /// Reads a project-relative image once.
+    pub fn file(&mut self, path: &str) -> Option<Image> {
+        self.files
+            .entry(path.to_owned())
+            .or_insert_with(|| {
+                let file = std::path::Path::new(path);
+                let local = file
+                    .components()
+                    .all(|c| matches!(c, std::path::Component::Normal(_)));
+                if !local || std::fs::metadata(file).ok()?.len() > 16 << 20 {
+                    return None;
+                }
+                std::fs::read(file).ok().map(Arc::new)
+            })
+            .clone()
+    }
+
+    /// Layer of an image, uploading it on first use. 0 when it cannot be decoded or the array
+    /// is full.
+    pub fn layer(&mut self, d: &Device, q: &Queue, bytes: &Image) -> u8 {
+        let key = Arc::as_ptr(bytes) as usize;
+        if let Some((_, layer)) = self.layers.get(&key) {
+            return *layer;
+        }
+        let Ok(decoded) = image::load_from_memory(bytes) else {
+            self.layers.insert(key, (bytes.clone(), 0));
+            return 0;
+        };
+        if self.used >= MAX_LAYERS {
+            return 0;
+        }
+        if self.used >= self.texture.depth_or_array_layers() {
+            self.grow(d, q, (self.used * 2).min(MAX_LAYERS));
+        }
+        let mut level = image::imageops::resize(
+            &decoded.into_rgba8(),
+            SIDE,
+            SIDE,
+            image::imageops::FilterType::Triangle,
+        );
+        for mip in 0..LEVELS {
+            let side = (SIDE >> mip).max(1);
+            if mip > 0 {
+                level = image::imageops::resize(
+                    &level,
+                    side,
+                    side,
+                    image::imageops::FilterType::Triangle,
+                );
+            }
+            q.write_texture(
+                TexelCopyTextureInfo {
+                    texture: &self.texture,
+                    mip_level: mip,
+                    origin: Origin3d {
+                        x: 0,
+                        y: 0,
+                        z: self.used,
+                    },
+                    aspect: TextureAspect::All,
+                },
+                level.as_raw(),
+                TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(side * 4),
+                    rows_per_image: Some(side),
+                },
+                Extent3d {
+                    width: side,
+                    height: side,
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
+        self.used += 1;
+        let layer = self.used as u8;
+        self.layers.insert(key, (bytes.clone(), layer));
+        layer
+    }
+
+    fn grow(&mut self, d: &Device, q: &Queue, layers: u32) {
+        let next = array(d, layers);
+        let mut encoder = d.create_command_encoder(&Default::default());
+        for mip in 0..LEVELS {
+            let side = (SIDE >> mip).max(1);
+            let at = |texture| TexelCopyTextureInfo {
+                texture,
+                mip_level: mip,
+                origin: Origin3d::ZERO,
+                aspect: TextureAspect::All,
+            };
+            encoder.copy_texture_to_texture(
+                at(&self.texture),
+                at(&next),
+                Extent3d {
+                    width: side,
+                    height: side,
+                    depth_or_array_layers: self.used,
+                },
+            );
+        }
+        q.submit([encoder.finish()]);
+        self.texture = next;
+        self.group = bind(d, &self.layout, &self.texture, &self.sampler);
+    }
+}

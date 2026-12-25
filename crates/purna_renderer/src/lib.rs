@@ -11,6 +11,7 @@ mod mesh;
 mod post;
 mod skin;
 mod spatial;
+mod textures;
 pub use glam;
 pub use glam::Vec3;
 use glam::{EulerRot, Mat4, Quat};
@@ -149,8 +150,37 @@ fn visible(m: Mat4, half: Vec3) -> bool {
         .iter()
         .all(|p| p.w + p.truncate().abs().dot(half) >= 0.)
 }
+/// How a slot's surface differs from the plain part material.
+#[derive(Clone, Default)]
+struct Look {
+    /// Imported UVs, materials and images.
+    asset: Option<std::sync::Arc<purna_core::asset::MeshAsset>>,
+    /// `SurfaceAppearance.ColorMap`.
+    map: Option<std::sync::Arc<str>>,
+    overlay: bool,
+}
+impl Look {
+    fn is_plain(&self) -> bool {
+        self.asset.is_none() && self.map.is_none()
+    }
+    fn key(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        if self.is_plain() {
+            return 0;
+        }
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        self.asset
+            .as_ref()
+            .map_or(0, |a| std::sync::Arc::as_ptr(a) as usize)
+            .hash(&mut h);
+        self.map.hash(&mut h);
+        self.overlay.hash(&mut h);
+        h.finish()
+    }
+}
 #[derive(Default)]
 struct World {
+    looks: Vec<Look>,
     tree: spatial::Tree,
     revision: u64,
     hierarchy: u64,
@@ -290,6 +320,7 @@ impl World {
         for (material, geometry) in purna_core::terrain::meshes(model, id).iter() {
             let [r, g, b] = purna_core::terrain::color(*material);
             self.ids.push(id);
+            self.looks.push(Look::default());
             self.transforms.push(Mat4::IDENTITY);
             self.colors.push([r, g, b, 1.]);
             self.materials.push(f32::from(*material));
@@ -304,6 +335,7 @@ impl World {
     fn insert(&mut self, model: &DataModel, id: InstanceId) {
         let slot = self.ids.len();
         self.ids.push(id);
+        self.looks.push(Look::default());
         self.slots.insert(id, slot);
         self.transforms.push(Mat4::IDENTITY);
         self.colors.push([0.; 4]);
@@ -342,7 +374,13 @@ impl World {
         if changes.iter().any(|&id| {
             matches!(
                 m.class(id),
-                Some(C::PointLight | C::SpotLight | C::SurfaceLight | C::Terrain)
+                Some(
+                    C::PointLight
+                        | C::SpotLight
+                        | C::SurfaceLight
+                        | C::Terrain
+                        | C::SurfaceAppearance
+                )
             )
                 || self.light_owners.contains(&id)
                 || (structural
@@ -439,10 +477,31 @@ impl World {
         };
         self.enabled[slot] = model.property(id, "Visible") != Some(&Bool(false));
         self.casts[slot] = model.property(id, "CastShadow") != Some(&Bool(false));
-        let [r, g, b] = match model.property(id, "Color") {
+        let [mut r, mut g, mut b] = match model.property(id, "Color") {
             Some(Color3(c)) => *c,
             _ => [0.9, 0.91, 0.92],
         };
+        let mut look = Look {
+            asset: model.asset(id).cloned(),
+            ..Default::default()
+        };
+        let appearance = model
+            .children(id)
+            .iter()
+            .copied()
+            .find(|&c| model.class(c) == Some(C::SurfaceAppearance));
+        if let Some(a) = appearance {
+            if let Some(Color3(c)) = model.property(a, "Color") {
+                [r, g, b] = [r * c[0], g * c[1], b * c[2]];
+            }
+            if let Some(Text(path)) = model.property(a, "ColorMap") {
+                if !path.is_empty() {
+                    look.map = Some(path.as_str().into());
+                    look.overlay = model.property(a, "AlphaMode") == Some(&Enum(0));
+                }
+            }
+        }
+        self.looks[slot] = look;
         let old = self.transforms[slot];
         if old.x_axis != m.x_axis || old.y_axis != m.y_axis || old.z_axis != m.z_axis {
             self.normals[slot] = Mat4::from_cols(m.x_axis, m.y_axis, m.z_axis, glam::Vec4::W)

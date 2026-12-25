@@ -4,29 +4,102 @@ use purna_gfx::{cache::Cache, wgpu::*};
 use std::sync::mpsc;
 const COLOR: TextureFormat = TextureFormat::Rgba8UnormSrgb;
 const DEPTH: TextureFormat = TextureFormat::Depth32Float;
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+#[derive(Clone, Copy, Default, bytemuck::Pod, bytemuck::Zeroable)]
 #[repr(C)]
-struct Vertex {
+pub(super) struct Vertex {
     p: [f32; 3],
     n: [f32; 3],
+    uv: [f32; 2],
+    /// sRGB colour and alpha of the source material.
+    color: [u8; 4],
+    /// Texture layer (0: none), metallic, roughness, flags (1: own material, 2: overlay).
+    extra: [u8; 4],
 }
+const LAYOUT: [VertexAttribute; 5] = vertex_attr_array![
+    0=>Float32x3,
+    1=>Float32x3,
+    2=>Float32x2,
+    3=>Unorm8x4,
+    4=>Uint8x4
+];
 struct Packed {
     vertices: Vec<Vertex>,
     indices: Vec<u32>,
 }
+/// Planar coordinates for triangles that have none, chosen by the face normal.
+fn box_uv(p: [f32; 3], n: [f32; 3]) -> [f32; 2] {
+    let [x, y, z] = n.map(f32::abs);
+    if x >= y && x >= z {
+        [0.5 - p[2] * n[0].signum(), 0.5 - p[1]]
+    } else if y >= z {
+        [p[0] + 0.5, p[2] + 0.5]
+    } else {
+        [0.5 + p[0] * n[2].signum(), 0.5 - p[1]]
+    }
+}
 impl Packed {
     fn from_mesh(mesh: &purna_render::Mesh) -> Self {
-        let mut vertices = Vec::new();
-        let mut unique = std::collections::HashMap::new();
-        let indices = mesh
+        Self::build(mesh.positions.iter().zip(&mesh.normals).map(|(&p, &n)| Vertex {
+            p,
+            n,
+            ..Default::default()
+        }))
+    }
+    /// A mesh with imported data and/or a `SurfaceAppearance` layer on top.
+    fn styled(
+        mesh: &purna_render::Mesh,
+        asset: Option<&purna_core::asset::MeshAsset>,
+        layers: &[u8],
+        appearance: Option<(u8, bool)>,
+    ) -> Self {
+        let byte = |v: f32| (v.clamp(0., 1.) * 255.).round() as u8;
+        let mut vertices: Vec<Vertex> = mesh
             .positions
             .iter()
             .zip(&mesh.normals)
-            .map(|(&p, &n)| {
-                let key = (p.map(f32::to_bits), n.map(f32::to_bits));
+            .enumerate()
+            .map(|(i, (&p, &n))| Vertex {
+                p,
+                n,
+                uv: asset
+                    .and_then(|a| a.uvs.get(i).copied())
+                    .unwrap_or_else(|| box_uv(p, n)),
+                color: [255; 4],
+                extra: [0; 4],
+            })
+            .collect();
+        for section in asset.iter().flat_map(|a| &a.sections) {
+            let layer = section
+                .texture
+                .and_then(|t| layers.get(t as usize).copied())
+                .unwrap_or(0);
+            let end = (section.start + section.count) as usize;
+            for v in vertices
+                .get_mut(section.start as usize..end)
+                .into_iter()
+                .flatten()
+            {
+                v.color = section.color.map(byte);
+                v.extra = [layer, byte(section.metallic), byte(section.roughness), 1];
+            }
+        }
+        if let Some((layer, overlay)) = appearance.filter(|a| a.0 > 0) {
+            for v in &mut vertices {
+                v.color = [255; 4];
+                v.extra = [layer, 0, 204, if overlay { 3 } else { 1 }];
+            }
+        }
+        Self::build(vertices.into_iter())
+    }
+    fn build(source: impl Iterator<Item = Vertex>) -> Self {
+        let mut vertices = Vec::new();
+        let mut unique = std::collections::HashMap::new();
+        let indices = source
+            .map(|v| {
+                let key: [u32; 10] = bytemuck::cast(v);
                 *unique.entry(key).or_insert_with(|| {
                     let id = vertices.len() as u32;
-                    vertices.push(Vertex { p, n });
+                    vertices.push(v);
                     id
                 })
             })
@@ -160,7 +233,11 @@ pub struct Renderer {
     /// Model revision, cascades and shadow toggle that the shadow maps currently hold.
     shadow_key: Option<(u64, [Mat4; 4], bool)>,
     /// Packed imported meshes, keyed by geometry pointer. Packing hashes every vertex.
-    packed: std::collections::HashMap<usize, (purna_core::Geometry, std::sync::Arc<Packed>)>,
+    packed: std::collections::HashMap<
+        (usize, u64),
+        (Option<purna_core::Geometry>, std::sync::Arc<Packed>),
+    >,
+    textures: textures::Textures,
     prepared: Option<Prepared>,
 }
 fn views(d: &Device, cache: &mut Cache, [width, height]: [u32; 2]) -> (TextureView, TextureView) {
@@ -196,7 +273,7 @@ impl Renderer {
                     buffers: &[VertexBufferLayout {
                         array_stride: std::mem::size_of::<Vertex>() as u64,
                         step_mode: VertexStepMode::Vertex,
-                        attributes: &vertex_attr_array![0=>Float32x3,1=>Float32x3],
+                        attributes: &LAYOUT,
                     }],
                 },
                 fragment: Some(FragmentState {
@@ -258,7 +335,7 @@ impl Renderer {
                     buffers: &[VertexBufferLayout {
                         array_stride: std::mem::size_of::<Vertex>() as u64,
                         step_mode: VertexStepMode::Vertex,
-                        attributes: &vertex_attr_array![0=>Float32x3,1=>Float32x3],
+                        attributes: &LAYOUT,
                     }],
                 },
                 fragment: None,
@@ -347,6 +424,7 @@ impl Renderer {
                 },
             ],
         });
+        let textures = textures::Textures::new(d, pipeline.get_bind_group_layout(2));
         let size = [1, 1];
         let (color, depth) = views(d, &mut cache, size);
         let mut renderer = Self {
@@ -382,6 +460,7 @@ impl Renderer {
             display: Vec::new(),
             shadow_key: None,
             packed: Default::default(),
+            textures,
             prepared: None,
         };
         if x4 {
@@ -596,7 +675,10 @@ impl Renderer {
             q.write_buffer(&self.uniform, 0, bytemuck::cast_slice(&params));
             self.vertices.clear();
             for p in [[-1., -1., 1.], [3., -1., 1.], [-1., 3., 1.]] {
-                self.vertices.push(Vertex { p, n: [0.; 3] });
+                self.vertices.push(Vertex {
+                    p,
+                    ..Default::default()
+                });
             }
             let start = Instant::now();
             let mut order = if self.culler.is_some() {
@@ -620,6 +702,7 @@ impl Renderer {
             let batch_key = |i: usize| {
                 (
                     world.shapes[i],
+                    world.looks[i].key(),
                     world.geometry[i]
                         .as_ref()
                         .map_or(0, |g| std::sync::Arc::as_ptr(g) as usize),
@@ -667,36 +750,80 @@ impl Renderer {
                     }
                     if previous != Some(current) {
                         let verts = mesh_spans.entry(current).or_insert_with(|| {
-                            if let (Some(g), Some(s)) = (&world.geometry[i], &self.skin) {
-                                if std::sync::Arc::ptr_eq(g, &s.geometry) {
-                                    let base = self.vertices.len() as u32;
-                                    skin_offset = Some(
-                                        u64::from(base) * std::mem::size_of::<Vertex>() as u64,
-                                    );
-                                    let start = indices.len() as u32;
-                                    indices.extend(base..base + g.len() as u32);
-                                    self.vertices
-                                        .extend(g.iter().map(|&p| Vertex { p, n: [0.; 3] }));
-                                    return start..indices.len() as u32;
-                                }
-                            }
+                            let geometry = world.geometry[i].as_ref();
+                            let look = &world.looks[i];
+                            let key = (
+                                geometry.map_or(world.shapes[i], |g| {
+                                    std::sync::Arc::as_ptr(g) as usize
+                                }),
+                                look.key(),
+                            );
+                            let cached = self.packed.get(&key).map(|e| e.1.clone());
                             let custom;
-                            let packed: &Packed = if let Some(g) = &world.geometry[i] {
-                                custom = self
-                                    .packed
-                                    .entry(std::sync::Arc::as_ptr(g) as usize)
-                                    .or_insert_with(|| {
-                                        let mesh = mesh::flat(g.to_vec());
-                                        (g.clone(), std::sync::Arc::new(Packed::from_mesh(&mesh)))
-                                    })
-                                    .1
-                                    .clone();
+                            let packed: &Packed = if let Some(found) = cached {
+                                custom = found;
                                 &custom
+                            } else if look.is_plain() {
+                                match geometry {
+                                    Some(g) => {
+                                        let mesh = mesh::flat(g.to_vec());
+                                        custom = std::sync::Arc::new(Packed::from_mesh(&mesh));
+                                        self.packed.insert(key, (Some(g.clone()), custom.clone()));
+                                        &custom
+                                    }
+                                    None => &PACKED[world.shapes[i]],
+                                }
                             } else {
-                                &PACKED[world.shapes[i]]
+                                let layers: Vec<u8> = look
+                                    .asset
+                                    .iter()
+                                    .flat_map(|a| &a.textures)
+                                    .map(|t| self.textures.layer(d, q, t))
+                                    .collect();
+                                let appearance = look.map.as_deref().map(|path| {
+                                    let layer = self
+                                        .textures
+                                        .file(path)
+                                        .map_or(0, |bytes| self.textures.layer(d, q, &bytes));
+                                    (layer, look.overlay)
+                                });
+                                let flat;
+                                let mesh = match geometry {
+                                    Some(g) => {
+                                        flat = mesh::flat(g.to_vec());
+                                        &flat
+                                    }
+                                    None => &mesh::PRIMITIVES[world.shapes[i]],
+                                };
+                                custom = std::sync::Arc::new(Packed::styled(
+                                    mesh,
+                                    look.asset.as_deref(),
+                                    &layers,
+                                    appearance,
+                                ));
+                                self.packed
+                                    .insert(key, (geometry.cloned(), custom.clone()));
+                                &custom
                             };
                             let start = indices.len() as u32;
                             let base = self.vertices.len() as u32;
+                            if let (Some(g), Some(s)) = (geometry, &self.skin) {
+                                if std::sync::Arc::ptr_eq(g, &s.geometry) {
+                                    // Unindexed, in the compute shader's corner order.
+                                    skin_offset = Some(
+                                        u64::from(base) * std::mem::size_of::<Vertex>() as u64,
+                                    );
+                                    let corners: Vec<Vertex> = packed
+                                        .indices
+                                        .iter()
+                                        .map(|&index| packed.vertices[index as usize])
+                                        .collect();
+                                    s.prime(q, bytemuck::cast_slice(&corners));
+                                    indices.extend(base..base + corners.len() as u32);
+                                    self.vertices.extend(corners);
+                                    return start..indices.len() as u32;
+                                }
+                            }
                             self.vertices.extend_from_slice(&packed.vertices);
                             indices.extend(packed.indices.iter().map(|index| base + index));
                             start..indices.len() as u32
@@ -813,8 +940,10 @@ impl Renderer {
             // A map drawn from a transient pose must not be reused once the pose is gone.
             self.shadow_key = (!posed).then_some(shadow_key);
             // Drop packed copies of geometry nothing else holds any more.
-            self.packed
-                .retain(|_, (g, _)| std::sync::Arc::strong_count(g) > 1);
+            self.packed.retain(|_, (g, _)| {
+                g.as_ref()
+                    .is_none_or(|g| std::sync::Arc::strong_count(g) > 1)
+            });
             self.prepared = Some(Prepared {
                 skin_offset,
                 indirect,
@@ -948,6 +1077,7 @@ impl Renderer {
             });
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &self.group, &[]);
+            pass.set_bind_group(2, &self.textures.group, &[]);
             pass.set_vertex_buffer(0, buffer.slice(..));
             pass.set_bind_group(1, &prepared.object_groups[0], &[]);
             pass.set_index_buffer(prepared.indices.slice(..), IndexFormat::Uint32);
