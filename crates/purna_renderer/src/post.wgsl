@@ -7,6 +7,14 @@ struct Effects {
     tint: vec4f,
     // sun uv, intensity, spread
     rays: vec4f,
+    // focus distance, in-focus radius, near intensity, far intensity
+    focus: vec4f,
+}
+@group(0) @binding(2) var depth_map: texture_depth_2d;
+// Camera planes of `Camera::matrix`: near 0.075, far 5000.
+fn view_depth(p:vec2i) -> f32 {
+    let d=textureLoad(depth_map,p,0);
+    return 0.075*5000./max(5000.-d*(5000.-0.075),0.0001);
 }
 @group(0) @binding(1) var<uniform> fx: Effects;
 struct Screen {
@@ -33,6 +41,23 @@ fn sample_color(p:vec2i) -> vec3f {
             }
         }
         c=sum;
+    }
+    // Bound in every mode so the automatic layout keeps binding 2.
+    let distance_here=view_depth(p);
+    if (input.mode & 4u)!=0u && (fx.focus.z>0. || fx.focus.w>0.) {
+        let away=abs(distance_here-fx.focus.x)-fx.focus.y;
+        let strength=select(fx.focus.w,fx.focus.z,distance_here<fx.focus.x);
+        let amount=saturate(away/max(fx.focus.y,1.))*strength;
+        if amount>0.01 {
+            var sum=vec3f(0.);
+            for(var y=-2;y<=2;y++) {
+                for(var x=-2;x<=2;x++) {
+                    let weight=f32((3-abs(x))*(3-abs(y)))/81.;
+                    sum+=sample_color(p+vec2i(vec2f(f32(x),f32(y))*amount*5.))*weight;
+                }
+            }
+            c=sum;
+        }
     }
     if (input.mode & 1u)!=0u {
         var halo=vec3f(0.);

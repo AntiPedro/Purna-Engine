@@ -82,6 +82,7 @@ impl Editor {
             C::ModuleScript => self.model.service(C::ReplicatedStorage),
             C::LocalScript => self.model.service(C::StarterPlayer),
             C::ScreenGui => self.model.service(C::StarterGui),
+            C::Team => self.model.service(C::Teams),
             C::BillboardGui | C::SurfaceGui => self
                 .selection
                 .filter(|id| self.model.class(*id).is_some_and(|c| c.accepts_child(class)))

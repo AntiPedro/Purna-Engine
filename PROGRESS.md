@@ -336,3 +336,13 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Kalan: Sky, Clouds, DepthOfFieldEffect, HumanoidDescription, SurfaceAppearance, Teams,
   SoundService, Terrain; ardından glTF/OBJ işleri.
 - **Derlenmedi, test edilmedi.**
+
+## 3c. Class partisi (8 class + Team)
+
+- Yapıldı: Sky, Clouds, DepthOfFieldEffect (derinlik okuyan post geçişi), HumanoidDescription,
+  SurfaceAppearance, Teams, Team, SoundService. C++ ve renderer testleri eklendi.
+- `parity` sahiplik testindeki `Team.GetPlayers` olumsuz örneği `VideoFrame.Play` yapıldı
+  (`Team.GetPlayers` artık gerçekten bağlı).
+- Sınırlar: gök kutusu resimleri ve ses çıkışı yok; SurfaceAppearance çizimi doku işinde bağlanacak.
+- Kalan: Terrain; ardından glTF/OBJ işleri.
+- **Derlenmedi, test edilmedi.**

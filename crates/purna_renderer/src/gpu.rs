@@ -285,7 +285,7 @@ impl Renderer {
             min_filter: FilterMode::Linear,
             ..Default::default()
         });
-        let uniform = cache.buffer(d, "camera", 848, BufferUsages::UNIFORM);
+        let uniform = cache.buffer(d, "camera", 912, BufferUsages::UNIFORM);
         let light_matrix = ["near", "mid", "far", "horizon"]
             .map(|key| cache.buffer(d, key, 64, BufferUsages::UNIFORM));
         let light_group = std::array::from_fn(|i| {
@@ -402,7 +402,8 @@ impl Renderer {
                 sample_count: 4,
                 dimension: TextureDimension::D2,
                 format,
-                usage: TextureUsages::RENDER_ATTACHMENT,
+                // The depth buffer is also read by DepthOfFieldEffect.
+                usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
             })
             .create_view(&Default::default())
@@ -591,6 +592,7 @@ impl Renderer {
                 _ => 0.6,
             });
             params.extend(world.fog);
+            params.extend(world.sky);
             q.write_buffer(&self.uniform, 0, bytemuck::cast_slice(&params));
             self.vertices.clear();
             for p in [[-1., -1., 1.], [3., -1., 1.], [-1., 3., 1.]] {
@@ -837,7 +839,14 @@ impl Renderer {
             | (u32::from(self.grade) << 1)
             | (u32::from(active) << 2);
         if mode != 0 && self.post.is_none() {
-            self.post = Some(post::Post::new(d, &mut self.cache, self.size, COLOR));
+            self.post = Some(post::Post::new(
+                d,
+                &mut self.cache,
+                self.size,
+                COLOR,
+                &self.depth,
+                self.msaa.is_some(),
+            ));
         }
         if let Some(p) = &self.post {
             p.set(q, &effects);
@@ -926,7 +935,7 @@ impl Renderer {
                     view: &self.depth,
                     depth_ops: Some(Operations {
                         load: LoadOp::Clear(1.),
-                        store: StoreOp::Discard,
+                        store: StoreOp::Store,
                     }),
                     stencil_ops: None,
                 }),

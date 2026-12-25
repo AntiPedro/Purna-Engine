@@ -69,7 +69,9 @@ fn supported(class: &str, name: &str) -> bool {
         "Seat" | "VehicleSeat" => name == "Sit",
         "Humanoid" => matches!(
             name,
-            "EquipTool"
+            "ApplyDescription"
+                | "GetAppliedDescription"
+                | "EquipTool"
                 | "UnequipTools"
                 | "AddAccessory"
                 | "RemoveAccessories"
@@ -85,7 +87,9 @@ fn supported(class: &str, name: &str) -> bool {
         "TextBox" => matches!(name, "CaptureFocus" | "ReleaseFocus" | "IsFocused"),
         "AnimationTrack" => matches!(name, "Play" | "Stop" | "AdjustSpeed" | "AdjustWeight"),
         "Sound" => matches!(name, "Play" | "Stop" | "Pause" | "Resume"),
-        "SoundService" => name == "PlayLocalSound",
+        "SoundService" => matches!(name, "PlayLocalSound" | "SetListener" | "GetListener"),
+        "Teams" => name == "GetTeams",
+        "Team" => name == "GetPlayers",
         "ParticleEmitter" => matches!(name, "Emit" | "Clear" | "GetParticleCount"),
         "HttpService" => matches!(
             name,
@@ -144,7 +148,7 @@ fn distinguishes_class_owners() {
     let (n, methods) = inventory();
     assert!(n >= 3462);
     assert!(methods.contains(&("Players.GetPlayers".into(), true)));
-    assert!(!methods.iter().any(|m| m.0 == "Team.GetPlayers"));
+    assert!(!methods.iter().any(|m| m.0 == "VideoFrame.Play"));
     for method in [
         "Tool.Activate",
         "Tool.Deactivate",

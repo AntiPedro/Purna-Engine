@@ -41,6 +41,14 @@ const PARTIAL: &[&str] = &[
     "UIGradient",
     "BillboardGui",
     "SurfaceGui",
+    "Sky",
+    "Clouds",
+    "DepthOfFieldEffect",
+    "HumanoidDescription",
+    "SurfaceAppearance",
+    "Team",
+    "Teams",
+    "SoundService",
 ];
 /// Full means complete for the native Purna class contract, not API parity.
 pub fn support(name: &str) -> Support {

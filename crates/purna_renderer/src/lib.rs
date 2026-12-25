@@ -172,6 +172,8 @@ struct World {
     light: [f32; 4],
     /// Fog colour (rgb, unused) followed by start, end, atmosphere density (negative: none).
     fog: [f32; 8],
+    /// Horizon (rgb, star amount), zenith (rgb, sun cosine), cloud colour, cloud (edge, strength).
+    sky: [f32; 16],
     local: Vec<[f32; 12]>,
 }
 impl World {
@@ -276,6 +278,7 @@ impl World {
         let end = number(light, "FogEnd", 100_000.).max(0.);
         let density = atmosphere.map_or(-1., |id| number(id, "Density", 0.395).clamp(0., 1.));
         self.fog = [r, g, b, 0., start, end, density, 0.];
+        self.sky = effects::sky(model, self.light[1]);
     }
     fn insert(&mut self, model: &DataModel, id: InstanceId) {
         let slot = self.ids.len();
@@ -306,7 +309,12 @@ impl World {
         // Lighting and Atmosphere edits (a script animating fog) must not rebuild the world.
         if changes
             .iter()
-            .any(|&id| matches!(m.class(id), Some(C::Lighting | C::Atmosphere)))
+            .any(|&id| {
+                matches!(
+                    m.class(id),
+                    Some(C::Lighting | C::Atmosphere | C::Sky | C::Clouds)
+                )
+            })
         {
             self.environment(m);
         }

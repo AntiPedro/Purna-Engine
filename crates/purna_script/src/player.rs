@@ -49,11 +49,29 @@ impl Runtime {
                 .child(body, "Humanoid")
                 .filter(|&i| d.class(i) == Some(C::Humanoid))
                 .ok_or("missing Humanoid")?;
+            // The first auto-assignable team, if the place has teams.
+            let team = d.children(d.service(C::Teams)).iter().copied().find(|&t| {
+                d.class(t) == Some(C::Team)
+                    && d.property(t, "AutoAssignable") == Some(&Value::Bool(true))
+            });
+            let mut team_color = None;
+            if let Some(team) = team {
+                team_color = d.property(team, "TeamColor").cloned();
+                if let Some(path) = d.path_of(team) {
+                    d.set_property(player, "Team", Value::Text(path))?;
+                    d.set_property(player, "Neutral", Value::Bool(false))?;
+                }
+                if let Some(color) = team_color.clone() {
+                    d.set_property(player, "TeamColor", color)?;
+                }
+            }
             let pos = spawn
                 .or_else(|| {
                     d.children(ws).iter().find_map(|&i| {
                         if d.class(i) != Some(C::SpawnLocation)
                             || d.property(i, "Enabled") != Some(&Value::Bool(true))
+                            || (d.property(i, "Neutral") == Some(&Value::Bool(false))
+                                && d.property(i, "TeamColor") != team_color.as_ref())
                         {
                             return None;
                         }

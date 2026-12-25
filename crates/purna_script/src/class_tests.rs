@@ -541,3 +541,67 @@ fn gradient_and_world_guis_are_scriptable() {
     );
     assert_eq!(play(src, 0.1), ["90 3 true", "1 25 true"]);
 }
+
+#[test]
+fn sky_appearance_team_and_sound_service_are_scriptable() {
+    use purna_core::ClassName as K;
+    for name in [
+        "Sky",
+        "Clouds",
+        "DepthOfFieldEffect",
+        "HumanoidDescription",
+        "SurfaceAppearance",
+        "Team",
+    ] {
+        assert_ne!(
+            purna_core::schema::support(name),
+            purna_core::schema::Support::Placeholder,
+            "{name}"
+        );
+        assert!(K::INSERTABLE.iter().any(|c| c.name() == name), "{name}");
+    }
+    let src = cpp!(
+        r#"
+    auto lighting = service("Lighting");
+    auto sky = make("Sky", lighting), clouds = make("Clouds", lighting);
+    auto dof = make("DepthOfFieldEffect", lighting);
+    sky["StarCount"] = 100;
+    clouds["Cover"] = .25;
+    dof["FocusDistance"] = 40;
+    P(num(sky, "StarCount"), num(clouds, "Cover"), num(dof, "FocusDistance"));
+    auto surface = make("SurfaceAppearance", make("Part"));
+    surface["ColorMap"] = "textures/brick.png";
+    P(str(surface, "ColorMap"));
+    auto teams = service("Teams");
+    auto red = make("Team", teams);
+    red["TeamColor"] = Color3(1, 0, 0);
+    P(teams.Call("GetTeams").items.size(), red.Call("GetPlayers").items.size());
+    auto sound = service("SoundService");
+    sound["RolloffScale"] = 2;
+    sound.Call("SetListener", {1, V(1, 2, 3)});
+    P(num(sound, "RolloffScale"), sound.Call("GetListener").items.size());
+    auto rig = make("Model");
+    auto head = make("Part", rig);
+    head["Name"] = "Head";
+    head["Size"] = V(1, 1, 1);
+    auto human = make("Humanoid", rig), look = make("HumanoidDescription", rig);
+    look["HeadScale"] = 2;
+    look["HeadColor"] = Color3(0, 1, 0);
+    human.Call("ApplyDescription", {look});
+    human.Call("ApplyDescription", {look});
+    P(vec(head, "Size").x, head.Get<Color3>("Color").g);
+    P(bool(human.Call("GetAppliedDescription").As<I>()));
+"#
+    );
+    assert_eq!(
+        play(src, 0.1),
+        [
+            "100 0.25 40",
+            "textures/brick.png",
+            "1 0",
+            "2 2",
+            "2 1",
+            "true"
+        ]
+    );
+}

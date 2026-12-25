@@ -122,6 +122,14 @@ impl Api {
                     Some(obj(self.d.child(self.d.service(C::Players), "Player")))
                 }
                 ("LocalPlayer", "Backpack") => Some(obj(self.backpack())),
+                ("LocalPlayer", "Team" | "TeamColor" | "Neutral") => {
+                    let player = self.player_instance()?;
+                    let value = self.d.property(player, k)?;
+                    Some(match value {
+                        Value::Text(path) if k == "Team" => obj(self.d.resolve_path(path)),
+                        other => other.into(),
+                    })
+                }
                 ("Mouse", "Name") => Some(ScriptValue::String("Mouse".into())),
                 ("HttpService", "HttpEnabled") => Some(ScriptValue::Boolean(false)),
                 _ => None,
@@ -301,6 +309,35 @@ impl Api {
                 self.sound(x.id()?, "Play")?
             }
             ("Sound", "Play" | "Pause" | "Resume" | "Stop") => self.sound(t.id()?, k)?,
+            ("Teams", "GetTeams") => {
+                let teams = self.d.service(C::Teams);
+                return Ok(ScriptValue::List(
+                    self.d
+                        .children(teams)
+                        .iter()
+                        .copied()
+                        .filter(|&i| self.d.class(i) == Some(C::Team))
+                        .map(ScriptValue::obj)
+                        .collect(),
+                ));
+            }
+            ("Team", "GetPlayers") => return Ok(self.team_players(t.id()?)),
+            ("Humanoid", "ApplyDescription") => self.apply_description(t.id()?, x.id()?)?,
+            ("Humanoid", "GetAppliedDescription") => {
+                return Ok(ScriptValue::obj(self.applied_description(t.id()?)?))
+            }
+            ("SoundService", "SetListener") => {
+                x.num()?;
+                self.listener = vec![x.clone(), y.clone()];
+            }
+            ("SoundService", "GetListener") => {
+                return Ok(ScriptValue::List(if self.listener.is_empty() {
+                    // Enum.ListenerType.Camera
+                    vec![ScriptValue::Number(0.)]
+                } else {
+                    self.listener.clone()
+                }))
+            }
             ("TextBox", "CaptureFocus") => self.move_focus(Some(t.id()?), false),
             ("TextBox", "ReleaseFocus") => {
                 if self.focus == Some(t.id()?) {

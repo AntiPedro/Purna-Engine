@@ -67,6 +67,8 @@ struct Api {
     screen: [f32; 2],
     /// The focused `TextBox`.
     focus: Option<Id>,
+    /// Arguments of the last `SoundService:SetListener`.
+    listener: Vec<ScriptValue>,
 }
 impl Api {
     fn detector(&mut self, i: Id, k: &str) {

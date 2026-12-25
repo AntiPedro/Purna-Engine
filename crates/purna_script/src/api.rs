@@ -53,6 +53,7 @@ fn ref_targets(class: C, key: &str) -> Option<&'static str> {
             "Attachment0" | "Attachment1",
         ) => Some("Attachment"),
         (C::Sound, "SoundGroup") => Some("SoundGroup"),
+        (C::Player, "Team") => Some("Team"),
         (C::BillboardGui | C::SurfaceGui, "Adornee") => Some(""),
         _ => None,
     }
@@ -343,6 +344,12 @@ impl Api {
         if let ScriptValue::Ref(Key::Virtual(i)) = t {
             return self.virtual_set(*i, k, v);
         }
+        if matches!(t, ScriptValue::Ref(Key::Service(s)) if s == "LocalPlayer")
+            && matches!(k, "Team" | "TeamColor" | "Neutral")
+        {
+            let player = self.player_instance().ok_or("no player")?;
+            return self.set(&ScriptValue::obj(player), k, v);
+        }
         let id = t.id()?;
         let d = &mut self.d;
         let c = d.class(id).ok_or("removed instance")?;
@@ -372,7 +379,14 @@ impl Api {
             if d.property(id, k) == Some(&Value::Text(path.clone())) {
                 return Ok(());
             }
+            let previous = match d.property(id, k) {
+                Some(Value::Text(p)) => d.resolve_path(p),
+                _ => None,
+            };
             d.set_property(id, k, Value::Text(path))?;
+            if c == C::Player && k == "Team" {
+                self.joined_team(id, previous)?;
+            }
         } else if matches!(
             (c, k),
             (C::Camera, "CameraSubject") | (C::ObjectValue | C::CFrameValue, "Value")

@@ -453,6 +453,7 @@ impl ClassName {
             ClassName::Seat => SEAT_PROPS,
             ClassName::VehicleSeat => VEHICLE_SEAT_PROPS,
             ClassName::ScreenGui => SCREEN_PROPS,
+            ClassName::SpawnLocation => SPAWN_TEAM_PROPS,
             c if c.is_gui_object() => GUI_OBJECT_PROPS,
             _ => &[],
         }
@@ -781,6 +782,14 @@ impl ClassName {
             ClassName::UIScale => SCALE_PROPS,
             ClassName::UIAspectRatioConstraint => ASPECT_PROPS,
             ClassName::UIGradient => GRADIENT_PROPS,
+            ClassName::Sky => SKY_PROPS,
+            ClassName::Clouds => CLOUDS_PROPS,
+            ClassName::DepthOfFieldEffect => DEPTH_OF_FIELD_PROPS,
+            ClassName::HumanoidDescription => DESCRIPTION_PROPS,
+            ClassName::SurfaceAppearance => SURFACE_APPEARANCE_PROPS,
+            ClassName::Team => TEAM_PROPS,
+            ClassName::Player => PLAYER_PROPS,
+            ClassName::SoundService => SOUND_SERVICE_PROPS,
             ClassName::Script | ClassName::LocalScript => SCRIPT_PROPS,
             ClassName::ModuleScript => MODULE_PROPS,
             ClassName::Motor6D => &[
@@ -1497,4 +1506,78 @@ const GRADIENT_PROPS: &[PropDef] = &[
     rgb("Color0", "Appearance", [1.; 3]),
     rgb("Color1", "Appearance", [0.4; 3]),
     num("Rotation", "Appearance", 0.),
+];
+
+/// Skybox images are stored for compatibility; `HorizonColor`/`ZenithColor` (Purna) drive the sky.
+const SKY_PROPS: &[PropDef] = &[
+    text("SkyboxBk", "Appearance", ""),
+    text("SkyboxDn", "Appearance", ""),
+    text("SkyboxFt", "Appearance", ""),
+    text("SkyboxLf", "Appearance", ""),
+    text("SkyboxRt", "Appearance", ""),
+    text("SkyboxUp", "Appearance", ""),
+    rgb("HorizonColor", "Appearance", [0.89, 0.93, 0.96]),
+    rgb("ZenithColor", "Appearance", [0.39, 0.66, 0.95]),
+    num("SunAngularSize", "Appearance", 21.),
+    num("StarCount", "Appearance", 3000.),
+    flag("CelestialBodiesShown", "Appearance", true),
+];
+const CLOUDS_PROPS: &[PropDef] = &[
+    flag("Enabled", "Behavior", true),
+    num("Cover", "Appearance", 0.5),
+    num("Density", "Appearance", 0.7),
+    rgb("Color", "Appearance", [1.; 3]),
+];
+const DEPTH_OF_FIELD_PROPS: &[PropDef] = &[
+    flag("Enabled", "Behavior", true),
+    num("FarIntensity", "Data", 0.75),
+    num("NearIntensity", "Data", 0.75),
+    num("FocusDistance", "Data", 20.),
+    num("InFocusRadius", "Data", 10.),
+];
+const DESCRIPTION_PROPS: &[PropDef] = &[
+    rgb("HeadColor", "BodyColors", [0.64; 3]),
+    rgb("TorsoColor", "BodyColors", [0.64; 3]),
+    rgb("LeftArmColor", "BodyColors", [0.64; 3]),
+    rgb("RightArmColor", "BodyColors", [0.64; 3]),
+    rgb("LeftLegColor", "BodyColors", [0.64; 3]),
+    rgb("RightLegColor", "BodyColors", [0.64; 3]),
+    num("HeightScale", "Scale", 1.),
+    num("WidthScale", "Scale", 1.),
+    num("DepthScale", "Scale", 1.),
+    num("HeadScale", "Scale", 1.),
+];
+const SURFACE_APPEARANCE_PROPS: &[PropDef] = &[
+    text("ColorMap", "Appearance", ""),
+    text("NormalMap", "Appearance", ""),
+    text("MetalnessMap", "Appearance", ""),
+    text("RoughnessMap", "Appearance", ""),
+    rgb("Color", "Appearance", [1.; 3]),
+    choice("AlphaMode", "Appearance", &["Overlay", "Transparency"], 0),
+];
+const TEAM_PROPS: &[PropDef] = &[
+    rgb("TeamColor", "Data", [0.95, 0.95, 0.95]),
+    flag("AutoAssignable", "Behavior", true),
+];
+/// `Team` is the full name of a Team, like the other Instance references.
+const PLAYER_PROPS: &[PropDef] = &[
+    text("Team", "Team", ""),
+    rgb("TeamColor", "Team", [1.; 3]),
+    flag("Neutral", "Team", true),
+];
+const SPAWN_TEAM_PROPS: &[PropDef] = &[
+    flag("Neutral", "Team", true),
+    rgb("TeamColor", "Team", [0.95, 0.95, 0.95]),
+];
+const SOUND_SERVICE_PROPS: &[PropDef] = &[
+    choice(
+        "AmbientReverb",
+        "Data",
+        &["NoReverb", "GenericReverb", "Room", "Hallway", "Cave", "Arena"],
+        0,
+    ),
+    num("DistanceFactor", "Data", 3.33),
+    num("DopplerScale", "Data", 1.),
+    num("RolloffScale", "Data", 1.),
+    flag("RespectFilteringEnabled", "Behavior", true),
 ];

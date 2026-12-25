@@ -12,6 +12,7 @@
 | 7 | Configuration, HttpService | done (`partial`: HttpService is JSON/GUID/URL only, no network) |
 | 5a | TextBox, ImageButton, ScrollingFrame, UIListLayout, UIGridLayout, UICorner, UIStroke, UIPadding, UIScale, UIAspectRatioConstraint | written (`partial`), not compiled or tested |
 | 5b | UIGradient, BillboardGui, SurfaceGui | written (`partial`), not compiled or tested |
+| 9 | Sky, Clouds, DepthOfFieldEffect, HumanoidDescription, SurfaceAppearance, Teams, Team, SoundService | written (`partial`), not compiled or tested |
 | 6a | RemoteEvent, RemoteFunction (cross-VM during Play) | done (`partial`) |
 | 6b | Tool, Accessory, Seat, VehicleSeat | done (`partial`) |
 | 8 | SurfaceLight, BloomEffect, ColorCorrectionEffect, BlurEffect, SunRaysEffect, AnimationController | written (`partial`), not compiled or tested |
@@ -65,3 +66,13 @@ Rust services in `services.rs` are exercised by C++ programs in `class_tests.rs`
 - `Image` loads a PNG by project-relative path; asset ids draw a placeholder.
 - `UIGradient` uses two colors (`Color0`, `Color1`) instead of a `ColorSequence`.
 - `BillboardGui`/`SurfaceGui` are projected over the 3D image: occlusion is one ray to the anchor, not per pixel. `SurfaceGui` text is rotated with the face but not perspective-warped.
+
+## Batch 9 notes
+
+- `Sky`: `HorizonColor`/`ZenithColor` (Purna), `SunAngularSize`, `StarCount` (night only) and `CelestialBodiesShown` render. The six skybox images are stored but not drawn; there is no moon.
+- `Clouds` (under Terrain or Lighting) drive the procedural cloud layer with `Cover`, `Density`, `Color`.
+- `DepthOfFieldEffect` blurs by scene depth in the post pass.
+- `HumanoidDescription`: `Humanoid:ApplyDescription` applies six body colors and Height/Width/Depth/Head scales to part sizes; joints are not re-spaced. No accessories or clothing.
+- `Team`/`Teams`: `GetTeams`, `GetPlayers`, `Player.Team/TeamColor/Neutral`, `PlayerAdded/Removed`, auto-assign at spawn and team spawn locations.
+- `SoundService`: properties and `Set/GetListener` are stored; there is still no audio output.
+- `SurfaceAppearance`: data only until the texture pipeline lands.

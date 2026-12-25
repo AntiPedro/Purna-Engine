@@ -3,7 +3,7 @@
 @group(0) @binding(5) var repeat_uv:sampler;
 struct Light { pos:vec4f, tint:vec4f, cone:vec4f }
 @group(0) @binding(3) var<uniform> cascade:mat4x4f;
-struct Scene { vp:mat4x4f, inv:mat4x4f, eye:vec4f, light:vec4f, light_vp:array<mat4x4f,4>, lights:array<Light,8>, ambient:vec4f, fog_color:vec4f, fog:vec4f }
+struct Scene { vp:mat4x4f, inv:mat4x4f, eye:vec4f, light:vec4f, light_vp:array<mat4x4f,4>, lights:array<Light,8>, ambient:vec4f, fog_color:vec4f, fog:vec4f, horizon:vec4f, zenith:vec4f, cloud_color:vec4f, cloud:vec4f }
 @group(0) @binding(0) var<uniform> s:Scene;
 @group(0) @binding(1) var shadow_map:texture_depth_2d_array;
 @group(0) @binding(2) var shadow_sampler:sampler_comparison;
@@ -51,11 +51,14 @@ fn noise(p:vec2f)->f32 {let i=floor(p);let t=smoothstep(vec2f(0.),vec2f(1.),frac
     let footprint=max(length(dpdx(v.world)),length(dpdy(v.world)));
     let lod=log2(max(1.,footprint*16.));
     if v.tint.a<0. {
-        let sky=mix(vec3f(0.89,0.93,0.96),vec3f(0.39,0.66,0.95),pow(saturate(ray.y),0.78));
+        let sky=mix(s.horizon.rgb,s.zenith.rgb,pow(saturate(ray.y),0.78));
         let p=ray.xz*2.4/max(0.05,ray.y);
-        let clouds=smoothstep(0.41,0.8,noise(p)*0.55+noise(2.4*p)*0.3+noise(6.*p)*0.15)*smoothstep(0.,0.15,ray.y);
+        let clouds=smoothstep(s.cloud.x,s.cloud.x+0.39,noise(p)*0.55+noise(2.4*p)*0.3+noise(6.*p)*0.15)*smoothstep(0.,0.15,ray.y);
+        let star_cell=floor(ray.xz/(max(ray.y,0.)+0.35)*240.);
+        let stars=select(0.,1.,hash(star_cell)>1.-s.horizon.w*0.004)*smoothstep(0.02,0.25,ray.y)*(1.-clouds);
+        let disc=select(0.,smoothstep(s.zenith.w,s.zenith.w+(1.-s.zenith.w)*0.4,dot(ray,sun)),s.zenith.w<1.);
         let grid=select(0.,mask,ray.y<0. && plane_t>0.);
-        let clear=(1.-0.05*grid)*linear(mix(sky,vec3f(1.),max(clouds*0.15,smoothstep(0.99988,0.99993,dot(ray,sun)))));
+        let clear=(1.-0.05*grid)*linear(mix(mix(mix(sky,s.cloud_color.rgb,clouds*s.cloud.y),vec3f(1.),disc),vec3f(1.),stars));
         // The sky fogs like a surface 600 studs away at the horizon and ever nearer overhead,
         // so distant objects and the horizon end in the same colour.
         return vec4f(mix(clear,linear(s.fog_color.rgb),fog_amount(600./(1.+10.*max(ray.y,0.)))),1.);
