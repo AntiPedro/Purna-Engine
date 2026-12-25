@@ -378,3 +378,12 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Sınırlar: track'ler harmanlanmaz (en yüksek öncelik kazanır), morph target yok, çarpışma rest pose.
   Rig'li modelin projeye kaydı 4d'de.
 - **Derlenmedi, test edilmedi.**
+
+## 4d. Modelin projeyle kaydedilmesi
+
+- Yapıldı: `MeshAsset` (UV, materyal, gömülü doku, rig ve klipler) `.purna` içine nesne başına
+  kompakt RON metni olarak yazılıyor; dokular base64. 4a'daki `Arc` serde derleme hatası giderildi.
+  Roundtrip ve base64 testleri eklendi.
+- Sınırlar: aynı modelin kopyaları veriyi tekrar saklar; `SurfaceAppearance.ColorMap` dosya yolu olarak
+  kalır (gömülmez).
+- **Derlenmedi, test edilmedi.**
