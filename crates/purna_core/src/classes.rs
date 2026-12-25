@@ -456,6 +456,7 @@ impl ClassName {
             ClassName::ScreenGui => SCREEN_PROPS,
             ClassName::SpawnLocation => SPAWN_TEAM_PROPS,
             c if c.is_gui_object() => GUI_OBJECT_PROPS,
+            ClassName::MeshPart => MESH_ANIMATION_PROPS,
             _ => &[],
         }
     }
@@ -504,6 +505,7 @@ impl ClassName {
                     self,
                     Model
                         | Humanoid
+                        | MeshPart
                         | Folder
                         | ReplicatedStorage
                         | ServerStorage
@@ -516,11 +518,14 @@ impl ClassName {
             Animator => {
                 return matches!(
                     self,
-                    Model | Humanoid | Folder | ReplicatedStorage | AnimationController
+                    Model | Humanoid | MeshPart | Folder | ReplicatedStorage | AnimationController
                 )
             }
-            HumanoidDescription | AnimationController => {
+            HumanoidDescription => {
                 return matches!(self, Model | Humanoid | Folder | ReplicatedStorage)
+            }
+            AnimationController => {
+                return matches!(self, Model | Humanoid | MeshPart | Folder | ReplicatedStorage)
             }
             Sky
             | Atmosphere
@@ -1586,3 +1591,9 @@ const SOUND_SERVICE_PROPS: &[PropDef] = &[
 ];
 /// Run-length encoded cells; see [`crate::terrain`].
 const TERRAIN_PROPS: &[PropDef] = &[text("Voxels", "Data", "")];
+/// Purna: the clip of an imported rig and the moment shown; `AnimationPlaying` loops it in Play.
+const MESH_ANIMATION_PROPS: &[PropDef] = &[
+    text("AnimationClip", "Animation", ""),
+    num("AnimationTime", "Animation", 0.),
+    flag("AnimationPlaying", "Animation", false),
+];

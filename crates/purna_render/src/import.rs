@@ -1,5 +1,8 @@
 use glam::{Mat4, Vec3};
-use purna_core::asset::{MeshAsset, Section, MAX_TEXTURES, MAX_TEXTURE_BYTES};
+use purna_core::asset::{
+    Channel, Clip, Influence, Interpolation, Joint, MeshAsset, Path as AnimationPath, Rig, RigNode,
+    Section, MAX_JOINTS, MAX_TEXTURES, MAX_TEXTURE_BYTES,
+};
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
@@ -22,6 +25,8 @@ struct Soup {
     /// Source image (glTF index or OBJ path) to texture index.
     loaded: HashMap<String, u32>,
     has_uv: bool,
+    /// Present for skinned or animated files; `corners` then matches `positions`.
+    rig: Option<Rig>,
 }
 impl Soup {
     /// Extends the last section, or starts one when the material changes.
@@ -64,16 +69,11 @@ impl Soup {
         let styled = self.sections.iter().any(|s| {
             s.color != plain.color || s.texture.is_some() || s.metallic != plain.metallic
         });
-        if !styled {
-            return MeshAsset {
-                uvs: if self.has_uv { self.uvs } else { vec![] },
-                ..Default::default()
-            };
-        }
         MeshAsset {
             uvs: if self.has_uv { self.uvs } else { vec![] },
-            sections: self.sections,
-            textures: self.textures,
+            sections: if styled { self.sections } else { vec![] },
+            textures: if styled { self.textures } else { vec![] },
+            rig: self.rig,
         }
     }
 }
@@ -320,14 +320,62 @@ fn gltf_soup(bytes: &[u8], root: &Path) -> Result<Soup, String> {
             }
             let transform = parent * Mat4::from_cols_array_2d(&node.transform().matrix());
             if let Some(mesh) = node.mesh() {
-                instances.push((mesh, transform));
+                instances.push((mesh, transform, Some(node.clone())));
             }
             stack.extend(node.children().map(|child| (child, transform)));
         }
     } else {
-        instances.extend(file.meshes().map(|mesh| (mesh, Mat4::IDENTITY)));
+        instances.extend(file.meshes().map(|mesh| (mesh, Mat4::IDENTITY, None)));
     }
-    for (mesh, transform) in instances {
+    // Skinned or animated files keep a rig: rigid nodes become one joint each.
+    let animated = file.skins().next().is_some() || file.animations().next().is_some();
+    let (mut rig, remap) = if animated && file.nodes().len() <= 4096 {
+        let (rig, remap) = skeleton(&file, bytes, root)?;
+        (Some(rig), remap)
+    } else {
+        (None, vec![])
+    };
+    let mut skin_bases: HashMap<usize, (usize, usize)> = HashMap::new();
+    for (mesh, transform, node) in instances {
+        // Joint range of this instance: (first, count); count 0 means rigid on `first`.
+        let mut binding = None;
+        if let (Some(rig), Some(node)) = (rig.as_mut(), node.as_ref()) {
+            binding = Some(match node.skin() {
+                Some(skin) => match skin_bases.get(&skin.index()) {
+                    Some(&range) => range,
+                    None => {
+                        let first = rig.joints.len();
+                        let inverse: Vec<_> = skin
+                            .reader(|b| buffers.get(b.index()).map(Vec::as_slice))
+                            .read_inverse_bind_matrices()
+                            .map(Iterator::collect)
+                            .unwrap_or_default();
+                        for (i, joint) in skin.joints().enumerate() {
+                            rig.joints.push(Joint {
+                                node: remap[joint.index()],
+                                inverse_bind: inverse
+                                    .get(i)
+                                    .copied()
+                                    .unwrap_or_else(|| Mat4::IDENTITY.to_cols_array_2d()),
+                            });
+                        }
+                        let range = (first, rig.joints.len() - first);
+                        skin_bases.insert(skin.index(), range);
+                        range
+                    }
+                },
+                None => {
+                    rig.joints.push(Joint {
+                        node: remap[node.index()],
+                        inverse_bind: Mat4::IDENTITY.to_cols_array_2d(),
+                    });
+                    (rig.joints.len() - 1, 0)
+                }
+            });
+            if rig.joints.len() > MAX_JOINTS {
+                return Err("Too many joints".into());
+            }
+        }
         for prim in mesh.primitives() {
             if prim.mode() != gltf::mesh::Mode::Triangles {
                 continue;
@@ -337,9 +385,30 @@ fn gltf_soup(bytes: &[u8], root: &Path) -> Result<Soup, String> {
             if positions.len() > MAX {
                 return Err("Over 300k vertices".into());
             }
-            let positions: Vec<_> = positions
-                .map(|p| transform.transform_point3(Vec3::from_array(p)))
+            let raw: Vec<[f32; 3]> = positions.collect();
+            let positions: Vec<_> = raw
+                .iter()
+                .map(|&p| transform.transform_point3(Vec3::from_array(p)))
                 .collect();
+            let skin_data = match binding {
+                Some((first, count)) if count > 0 => {
+                    let joints: Vec<[u16; 4]> = reader
+                        .read_joints(0)
+                        .ok_or("Missing joint indices")?
+                        .into_u16()
+                        .collect();
+                    let weights: Vec<[f32; 4]> = reader
+                        .read_weights(0)
+                        .ok_or("Missing weights")?
+                        .into_f32()
+                        .collect();
+                    if joints.len() != raw.len() || weights.len() != raw.len() {
+                        return Err("Invalid vertex counts".into());
+                    }
+                    Some((first, count, joints, weights))
+                }
+                _ => None,
+            };
             let source = prim.material();
             let material = source.pbr_metallic_roughness();
             let info = material.base_color_texture();
@@ -375,6 +444,31 @@ fn gltf_soup(bytes: &[u8], root: &Path) -> Result<Soup, String> {
                 let uv = coords.as_ref().and_then(|c| c.get(*i as usize).copied());
                 soup.has_uv |= uv.is_some();
                 soup.uvs.push(uv.unwrap_or_default());
+                if let (Some(rig), Some((first, _))) = (rig.as_mut(), binding) {
+                    let i = *i as usize;
+                    let (joints, weights) = match &skin_data {
+                        Some((first, count, joints, weights)) => {
+                            let sum: f32 = weights[i].iter().sum();
+                            if !sum.is_finite()
+                                || sum <= 0.
+                                || weights[i].iter().any(|w| *w < 0.)
+                                || joints[i].iter().any(|&j| usize::from(j) >= *count)
+                            {
+                                return Err("Invalid joint influences".into());
+                            }
+                            (
+                                joints[i].map(|j| j + *first as u16),
+                                weights[i].map(|w| w / sum),
+                            )
+                        }
+                        None => ([first as u16; 4], [1., 0., 0., 0.]),
+                    };
+                    rig.corners.push(Influence {
+                        position: raw[i],
+                        joints,
+                        weights,
+                    });
+                }
             }
             if transform.determinant() < 0. {
                 for triangle in soup.positions[start..].as_chunks_mut::<3>().0 {
@@ -383,13 +477,103 @@ fn gltf_soup(bytes: &[u8], root: &Path) -> Result<Soup, String> {
                 for triangle in soup.uvs[start..].as_chunks_mut::<3>().0 {
                     triangle.swap(1, 2);
                 }
+                if let Some(rig) = rig.as_mut() {
+                    let at = rig.corners.len() - indices.len();
+                    for triangle in rig.corners[at..].as_chunks_mut::<3>().0 {
+                        triangle.swap(1, 2);
+                    }
+                }
             }
             if !indices.is_empty() {
                 soup.section(section, indices.len());
             }
         }
     }
+    if let Some(mut rig) = rig.filter(|r| r.corners.len() == soup.positions.len()) {
+        // The stored geometry is the rest pose as the joints produce it.
+        soup.positions = crate::animation::deform(&rig, None, 0., Mat4::IDENTITY);
+        rig.normalize = Mat4::IDENTITY.to_cols_array_2d();
+        soup.rig = Some(rig);
+    }
     Ok(soup)
+}
+/// Nodes (parents first) and clips; returns the glTF index to rig index map.
+fn skeleton(file: &gltf::Gltf, bytes: &[u8], root: &Path) -> Result<(Rig, Vec<u32>), String> {
+    let count = file.nodes().len();
+    let mut parents = vec![None; count];
+    for node in file.nodes() {
+        for child in node.children() {
+            if parents[child.index()].replace(node.index()).is_some() {
+                return Err("Multiple parents".into());
+            }
+        }
+    }
+    let mut remap = vec![u32::MAX; count];
+    let mut nodes = vec![];
+    let mut stack: Vec<_> = file
+        .nodes()
+        .filter(|n| parents[n.index()].is_none())
+        .collect();
+    while let Some(node) = stack.pop() {
+        let (t, r, s) = node.transform().decomposed();
+        remap[node.index()] = nodes.len() as u32;
+        nodes.push(RigNode {
+            parent: parents[node.index()].map(|p: usize| remap[p]),
+            translation: t,
+            rotation: r,
+            scale: s,
+        });
+        stack.extend(node.children());
+    }
+    if nodes.len() != count {
+        return Err("Cycle in node hierarchy".into());
+    }
+    let (_, source) = crate::clips::read(bytes, root)?;
+    let mut clips: Vec<Clip> = vec![];
+    for clip in source {
+        let mut name = clip.name.clone();
+        let mut n = 2;
+        while clips.iter().any(|c| c.name == name) {
+            name = format!("{}{n}", clip.name);
+            n += 1;
+        }
+        let channels = clip
+            .channels
+            .into_iter()
+            .filter_map(|c| {
+                use gltf::animation::{Interpolation as I, Property as P};
+                Some(Channel {
+                    node: *remap.get(c.node)?,
+                    path: match c.property {
+                        P::Translation => AnimationPath::Translation,
+                        P::Rotation => AnimationPath::Rotation,
+                        P::Scale => AnimationPath::Scale,
+                        P::MorphTargetWeights => return None,
+                    },
+                    interpolation: match c.interpolation {
+                        I::Linear => Interpolation::Linear,
+                        I::Step => Interpolation::Step,
+                        I::CubicSpline => Interpolation::CubicSpline,
+                    },
+                    times: c.times,
+                    values: c.values,
+                })
+            })
+            .collect();
+        clips.push(Clip {
+            name,
+            duration: clip.duration,
+            channels,
+        });
+    }
+    let rig = Rig {
+        nodes,
+        joints: vec![],
+        clips,
+        corners: vec![],
+        normalize: Mat4::IDENTITY.to_cols_array_2d(),
+    };
+    Ok((rig, remap))
 }
 #[cfg(test)]
 fn gltf_mesh(bytes: &[u8], root: &Path) -> Result<Vec<Vec3>, String> {
@@ -440,6 +624,10 @@ pub fn load(path: &Path) -> Result<Geometry, String> {
         .ok_or("Empty geometry")?;
     let span = (max - min).max(Vec3::splat(1e-6));
     let center = (min + max) * 0.5;
+    if let Some(rig) = soup.rig.as_mut() {
+        rig.normalize = (Mat4::from_scale(Vec3::ONE / span) * Mat4::from_translation(-center))
+            .to_cols_array_2d();
+    }
     Ok(Geometry {
         size: (span * (5. / span.max_element()))
             .max(Vec3::splat(0.05))

@@ -83,3 +83,8 @@ Rust services in `services.rs` are exercised by C++ programs in `class_tests.rs`
 - 4-stud voxels, at most 100,000, stored as run-length text in the hidden `Voxels` property.
 - C++: `FillBlock(cframe, size, material)`, `FillBall(center, radius, material)`, `FillCylinder(cframe, height, radius, material)`, `Clear()`, `CountCells()`, `ReadVoxel(position)` (Purna). Materials are names or indices; `"Air"` erases.
 - Rendered as blocky faces with the part materials; collided as one fixed trimesh. No smooth voxels, water, heightmap import or brush tools. The ribbon (Model tab) adds a slab or clears.
+
+## Imported models
+
+- OBJ (`vt`, `mtllib`: `map_Kd`, `Kd`, `d`, `Pm`, `Pr`) and glTF/GLB (base colour factor and texture, metallic/roughness factors) become one `MeshPart`.
+- Skinned and node-animated glTF files keep their rig and every clip. `AnimationClip`, `AnimationTime` and `AnimationPlaying` (Purna) pose them; an `AnimationTrack` whose `AnimationId` equals a clip name drives them. Skinning runs on the CPU; collision keeps the rest pose; no track blending or morph targets.

@@ -629,3 +629,81 @@ fn terrain_is_filled_and_read_from_cpp() {
     );
     assert_eq!(play(src, 0.1), ["2 Grass", "1 Air", "2", "0"]);
 }
+
+#[test]
+fn animation_tracks_pose_an_imported_rig() {
+    use purna_core::asset::{Channel, Clip, Influence, Interpolation, Joint, MeshAsset, Path, Rig, RigNode};
+    use purna_core::ClassName as K;
+    let identity = [
+        [1., 0., 0., 0.],
+        [0., 1., 0., 0.],
+        [0., 0., 1., 0.],
+        [0., 0., 0., 1.],
+    ];
+    let mut d = DataModel::new();
+    let part = d.create(K::MeshPart, d.service(K::Workspace)).unwrap();
+    d.set_geometry(part, vec![[0.; 3], [0.5, 0., 0.], [0., 0.5, 0.]].into())
+        .unwrap();
+    let corner = |p: [f32; 3]| Influence {
+        position: p,
+        joints: [0; 4],
+        weights: [1., 0., 0., 0.],
+    };
+    let rig = Rig {
+        nodes: vec![RigNode {
+            parent: None,
+            translation: [0.; 3],
+            rotation: [0., 0., 0., 1.],
+            scale: [1.; 3],
+        }],
+        joints: vec![Joint {
+            node: 0,
+            inverse_bind: identity,
+        }],
+        clips: vec![Clip {
+            name: "Wave".into(),
+            duration: 2.,
+            channels: vec![Channel {
+                node: 0,
+                path: Path::Translation,
+                interpolation: Interpolation::Linear,
+                times: vec![0., 2.],
+                values: vec![[0.; 4], [1., 0., 0., 0.]],
+            }],
+        }],
+        corners: vec![corner([0.; 3]), corner([0.5, 0., 0.]), corner([0., 0.5, 0.])],
+        normalize: identity,
+    };
+    d.set_asset(
+        part,
+        MeshAsset {
+            rig: Some(rig),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let src = cpp!(
+        r#"
+    auto mesh = w("MeshPart");
+    auto control = make("AnimationController", mesh), anim = make("Animation", mesh);
+    anim["AnimationId"] = "Wave";
+    auto track = control.Call("LoadAnimation", {anim}).As<I>();
+    P(num(track, "Length"));
+    track.Call("Play");
+"#
+    );
+    let mut vm = Runtime::new().unwrap();
+    let mut out = vm.run(&mut d, None, src);
+    for _ in 0..10 {
+        out.extend(vm.tick(&mut d, 0.05));
+    }
+    assert_eq!(out, [Message::Print("2".into())]);
+    assert_eq!(
+        d.property(part, "AnimationClip"),
+        Some(&Value::Text("Wave".into()))
+    );
+    assert!(matches!(
+        d.property(part, "AnimationTime"),
+        Some(Value::Number(t)) if *t > 0.3
+    ));
+}

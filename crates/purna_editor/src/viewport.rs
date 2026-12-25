@@ -5,8 +5,6 @@ pub(super) struct Viewport {
     pub camera: Camera,
     pub stats: bool,
     pub x4: bool,
-    pub animation: Option<(purna_core::Geometry, purna_render::animation::Animation)>,
-    pub preview_time: Option<f32>,
     pub bloom: bool,
     pub grade: bool,
     pub no_shadows: bool,
@@ -58,19 +56,6 @@ impl Editor {
                     *id,
                 );
             }
-            let time = v.preview_time.or_else(|| {
-                self.play
-                    .as_ref()
-                    .map(|state| state.sim.ticks as f32 / 120.)
-            });
-            scene.animate(
-                d,
-                q,
-                v.animation
-                    .as_ref()
-                    .zip(time)
-                    .map(|((g, clip), t)| (g, clip, t)),
-            )?;
             scene.bloom = v.bloom;
             scene.grade = v.grade;
             scene.shadows = !v.no_shadows;

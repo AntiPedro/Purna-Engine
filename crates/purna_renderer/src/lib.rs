@@ -150,6 +150,8 @@ fn visible(m: Mat4, half: Vec3) -> bool {
         .iter()
         .all(|p| p.w + p.truncate().abs().dot(half) >= 0.)
 }
+/// Asset address, clip name and time bits.
+type PoseKey = (usize, String, u32);
 /// How a slot's surface differs from the plain part material.
 #[derive(Clone, Default)]
 struct Look {
@@ -181,6 +183,8 @@ impl Look {
 #[derive(Default)]
 struct World {
     looks: Vec<Look>,
+    /// Last CPU-skinned geometry per slot, so an unchanged pose keeps its allocation.
+    poses: std::collections::HashMap<usize, (PoseKey, Geometry)>,
     tree: spatial::Tree,
     revision: u64,
     hierarchy: u64,
@@ -331,6 +335,39 @@ impl World {
             self.casts.push(true);
             self.normals.push(Mat4::IDENTITY);
         }
+    }
+    /// The MeshPart's vertices at its `AnimationClip`/`AnimationTime`, when it has that clip.
+    fn posed_geometry(
+        &mut self,
+        model: &DataModel,
+        id: InstanceId,
+        slot: usize,
+    ) -> Option<Geometry> {
+        let asset = model.asset(id)?;
+        let rig = asset.rig.as_ref()?;
+        let Some(Text(clip)) = model.property(id, "AnimationClip") else {
+            return None;
+        };
+        if clip.is_empty() {
+            return None;
+        }
+        let time = match model.property(id, "AnimationTime") {
+            Some(Number(t)) => *t as f32,
+            _ => 0.,
+        };
+        let key = (
+            std::sync::Arc::as_ptr(asset) as usize,
+            clip.clone(),
+            time.to_bits(),
+        );
+        if let Some((found, geometry)) = self.poses.get(&slot) {
+            if *found == key {
+                return Some(geometry.clone());
+            }
+        }
+        let geometry: Geometry = std::sync::Arc::new(purna_render::animation::pose(rig, clip, time)?);
+        self.poses.insert(slot, (key, geometry.clone()));
+        Some(geometry)
     }
     fn insert(&mut self, model: &DataModel, id: InstanceId) {
         let slot = self.ids.len();
@@ -518,7 +555,8 @@ impl World {
             Some(Enum(n)) if *n < 5 => *n,
             _ => 0,
         };
-        let geometry = model.geometry(id);
+        let posed = self.posed_geometry(model, id, slot);
+        let geometry = posed.as_ref().or_else(|| model.geometry(id));
         let same = match (&self.geometry[slot], geometry) {
             (Some(a), Some(b)) => std::sync::Arc::ptr_eq(a, b),
             (None, None) => true,

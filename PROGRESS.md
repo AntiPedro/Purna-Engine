@@ -369,3 +369,12 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
   primitive başına bölüm, renderer'da vertex üzerinden çizim.
 - Sınırlar: emissive, vertex color, normal haritası yok; yarı saydam bölümler derinliğe göre sıralanmaz.
 - **Derlenmedi, test edilmedi.**
+
+## 4c. İskelet animasyonu
+
+- Yapıldı: çoklu primitive skin ve node animasyonu içe aktarımı, tüm klipler, CPU skinning,
+  `AnimationClip/Time/Playing`, AnimationTrack bağlantısı, editörde tek "Import MeshPart" düğmesi.
+  Eski GPU preview düğmesi kaldırıldı (renderer GPU skin API'si ve testi duruyor).
+- Sınırlar: track'ler harmanlanmaz (en yüksek öncelik kazanır), morph target yok, çarpışma rest pose.
+  Rig'li modelin projeye kaydı 4d'de.
+- **Derlenmedi, test edilmedi.**
