@@ -420,3 +420,93 @@ fn effects_surface_light_and_animation_controller_are_scriptable() {
         ["1.5 -1 8 0.5", "1 24 true", "true true"]
     );
 }
+
+#[test]
+fn gui_classes_are_scriptable_and_report_absolute_geometry() {
+    use purna_core::ClassName as K;
+    for name in [
+        "TextBox",
+        "ImageButton",
+        "ScrollingFrame",
+        "UIListLayout",
+        "UIGridLayout",
+        "UICorner",
+        "UIStroke",
+        "UIPadding",
+        "UIScale",
+        "UIAspectRatioConstraint",
+    ] {
+        assert_ne!(
+            purna_core::schema::support(name),
+            purna_core::schema::Support::Placeholder,
+            "{name}"
+        );
+        assert!(K::INSERTABLE.iter().any(|c| c.name() == name), "{name}");
+    }
+    let src = cpp!(
+        r#"
+    auto screen = make("ScreenGui", service("StarterGui"));
+    auto box = make("TextBox", screen), image = make("ImageButton", screen);
+    auto scroll = make("ScrollingFrame", screen);
+    box["Size"] = UDim2::fromOffset(100, 40);
+    box["Position"] = UDim2(.5f, 0, 0, 10);
+    box["AnchorPoint"] = Vector2(.5f, 0);
+    UDim2 size = box["Size"];
+    Vector3 at = box["AbsolutePosition"], extent = box["AbsoluteSize"];
+    P(size.X.Offset, size.Y.Offset, at.x, at.y, extent.x, extent.y);
+    scroll["CanvasSize"] = UDim2::fromScale(0, 4);
+    image["Image"] = "icons/play.png";
+    P(num(scroll, "ScrollBarThickness"), str(image, "Image"));
+    auto corner = make("UICorner", box);
+    corner["CornerRadius"] = UDim(.5f, 2);
+    UDim radius = corner["CornerRadius"];
+    auto stroke = make("UIStroke", box), scale = make("UIScale", box);
+    auto aspect = make("UIAspectRatioConstraint", box), pad = make("UIPadding", scroll);
+    auto list = make("UIListLayout", scroll), grid = make("UIGridLayout", screen);
+    stroke["Thickness"] = 3;
+    scale["Scale"] = 2;
+    aspect["AspectRatio"] = 4;
+    pad["PaddingLeft"] = UDim(0, 7);
+    list["Padding"] = UDim(0, 5);
+    grid["CellSize"] = UDim2::fromOffset(20, 20);
+    P(radius.Scale, radius.Offset, num(stroke, "Thickness"), num(scale, "Scale"), num(aspect, "AspectRatio"));
+    box.Connect("Focused", [] { std::cout << "focused" << std::endl; });
+    box.Connect("FocusLost", [] { std::cout << "lost" << std::endl; });
+    box.Call("CaptureFocus");
+    P(box.Call("IsFocused").As<bool>());
+    box.Call("ReleaseFocus");
+    P(box.Call("IsFocused").As<bool>());
+"#
+    );
+    let output = play(src, 0.2);
+    assert_eq!(
+        output[..4],
+        [
+            "100 40 590 10 100 40",
+            "12 icons/play.png",
+            "0.5 2 3 2 4",
+            "true"
+        ]
+    );
+    for line in ["focused", "lost", "false"] {
+        assert!(output.iter().any(|l| l == line), "{line}: {output:?}");
+    }
+}
+
+#[test]
+fn host_gui_signals_reach_cpp_listeners() {
+    use purna_core::ClassName as K;
+    let mut vm = Runtime::new().unwrap();
+    let mut d = DataModel::new();
+    let screen = d.create(K::ScreenGui, d.service(K::StarterGui)).unwrap();
+    let button = d.create(K::TextButton, screen).unwrap();
+    let src = cpp!(
+        r#"
+    auto button = service("StarterGui").FindFirstChild("ScreenGui").FindFirstChild("TextButton");
+    button.Connect("MouseButton1Click", [] { std::cout << "clicked" << std::endl; });
+"#
+    );
+    let mut out = vm.run(&mut d, None, src);
+    out.extend(vm.gui(&mut d, button, "MouseButton1Click", None));
+    assert!(out.contains(&Message::Print("clicked".into())), "{out:?}");
+}

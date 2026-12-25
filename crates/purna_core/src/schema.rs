@@ -26,6 +26,19 @@ const NATIVE: &[&str] = &[
     "AlignPosition",
     "AlignOrientation",
 ];
+/// Classes with native behaviour that is simpler than Roblox's.
+const PARTIAL: &[&str] = &[
+    "TextBox",
+    "ImageButton",
+    "ScrollingFrame",
+    "UIListLayout",
+    "UIGridLayout",
+    "UICorner",
+    "UIStroke",
+    "UIPadding",
+    "UIScale",
+    "UIAspectRatioConstraint",
+];
 /// Full means complete for the native Purna class contract, not API parity.
 pub fn support(name: &str) -> Support {
     if matches!(
@@ -38,7 +51,8 @@ pub fn support(name: &str) -> Support {
             | "BlurEffect"
             | "SunRaysEffect"
             | "AnimationController"
-    ) {
+    ) || PARTIAL.contains(&name)
+    {
         return Support::Partial;
     }
     if NATIVE.contains(&name) {
@@ -148,5 +162,5 @@ fn reflection() {
     assert!(API.icon("Part").is_some());
     assert!(LAYOUT.hidden.iter().any(|k| k == "Source"));
     assert_eq!(support("Animator"), Support::Partial);
-    assert_eq!(support("TextBox"), Support::Placeholder);
+    assert_eq!(support("VideoFrame"), Support::Placeholder);
 }

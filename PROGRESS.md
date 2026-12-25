@@ -321,3 +321,11 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Kalan: dışa aktarılan oyuncu (`purna` CLI) GUI çizmiyor. ScreenGui `IgnoreGuiInset`/`ResetOnSpawn`
   etkisiz. `Image` yalnızca proje içi göreli PNG yolu okur. `Font`, `ScaleType` Slice/Tile/Fit/Crop yok.
 - **Derlenmedi, test edilmedi.**
+
+## 3a. GUI class partisi (10 class)
+
+- Yapıldı: TextBox, ImageButton, ScrollingFrame, UIListLayout, UIGridLayout, UICorner, UIStroke,
+  UIPadding, UIScale, UIAspectRatioConstraint `partial` oldu (Insert, Properties, kayıt, Play, C++, test).
+- `schema.rs` testindeki "placeholder örneği" TextBox yerine VideoFrame yapıldı (TextBox artık gerçek).
+- Kalan: UIGradient, BillboardGui, SurfaceGui (sonraki commit).
+- **Derlenmedi, test edilmedi.**
