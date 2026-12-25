@@ -115,8 +115,24 @@ struct Placed {
 /// Size of one object inside `area`, after `UIAspectRatioConstraint` and its own `UIScale`.
 fn size_of(m: &DataModel, id: InstanceId, area: Rect, scale: f32) -> ([f32; 2], f32) {
     let s = udim2(m, id, "Size");
-    let mut w = (s[0] * area[2] + s[1] * scale).max(0.);
-    let mut h = (s[2] * area[3] + s[3] * scale).max(0.);
+    constrained_size(
+        m,
+        id,
+        [s[0] * area[2] + s[1] * scale, s[2] * area[3] + s[3] * scale],
+        scale,
+    )
+}
+/// Font limits in layout pixels. A conflicting minimum takes precedence.
+pub fn text_limits(m: &DataModel, id: InstanceId, scale: f32) -> [f32; 2] {
+    let Some(c) = modifier(m, id, C::UITextSizeConstraint) else {
+        return [0., f32::MAX];
+    };
+    let min = number(m, c, "MinTextSize", 1.).clamp(1., 200.);
+    let max = number(m, c, "MaxTextSize", 100.).clamp(min, 200.);
+    [min * scale, max * scale]
+}
+fn constrained_size(m: &DataModel, id: InstanceId, size: [f32; 2], scale: f32) -> ([f32; 2], f32) {
+    let [mut w, mut h] = size.map(|v| v.max(0.));
     if let Some(a) = modifier(m, id, C::UIAspectRatioConstraint) {
         let ratio = number(m, a, "AspectRatio", 1.).max(0.001);
         let width_dominant = choice(m, a, "DominantAxis", 0) == 0;
@@ -132,6 +148,12 @@ fn size_of(m: &DataModel, id: InstanceId, area: Rect, scale: f32) -> ([f32; 2], 
         } else {
             h = w / ratio;
         }
+    }
+    if let Some(c) = modifier(m, id, C::UISizeConstraint) {
+        let lo = vector(m, c, "MinSize").map(|v| v.max(0.) * scale);
+        let hi = vector(m, c, "MaxSize").map(|v| v.max(0.) * scale);
+        w = w.clamp(lo[0], hi[0].max(lo[0]));
+        h = h.clamp(lo[1], hi[1].max(lo[1]));
     }
     let own = modifier(m, id, C::UIScale).map_or(1., |u| number(m, u, "Scale", 1.).max(0.));
     ([w * own, h * own], scale * own)
@@ -250,13 +272,14 @@ fn arrange(m: &DataModel, parent: InstanceId, outer: Rect, scale: f32) -> Vec<Pl
                 } else {
                     (i / per_line, i % per_line)
                 };
+                let ([width, height], scale) = constrained_size(m, id, [cw, ch], scale);
                 Placed {
                     id,
                     rect: [
                         x0 + col as f32 * (cw + px),
                         y0 + row as f32 * (ch + py),
-                        cw,
-                        ch,
+                        width,
+                        height,
                     ],
                     scale,
                 }
@@ -443,6 +466,31 @@ mod tests {
 
     fn screen_gui(m: &mut DataModel) -> InstanceId {
         m.create(C::ScreenGui, m.service(C::StarterGui)).unwrap()
+    }
+
+    #[test]
+    fn responsive_constraints_survive_save_and_drive_anchors_and_grid() {
+        let mut m = DataModel::new();
+        let root = screen_gui(&mut m);
+        let label = m.create(C::TextLabel, root).unwrap();
+        set(&mut m, label, "Size", Value::UDim2([0.5, 0., 0., 40.]));
+        set(&mut m, label, "Position", Value::UDim2([0.5, 0., 0., 0.]));
+        set(&mut m, label, "AnchorPoint", Value::Vector3([0.5, 0., 0.]));
+        let c = m.create(C::UISizeConstraint, label).unwrap();
+        set(&mut m, c, "MinSize", Value::Vector3([120., 30., 0.]));
+        set(&mut m, c, "MaxSize", Value::Vector3([300., 80., 0.]));
+        let t = m.create(C::UITextSizeConstraint, label).unwrap();
+        set(&mut m, t, "MinTextSize", Value::Number(12.));
+        set(&mut m, t, "MaxTextSize", Value::Number(24.));
+        let mut m = DataModel::from_purna(&m.to_purna().unwrap()).unwrap();
+        let item = &screen(&m, [1000., 600.])[0];
+        assert_eq!(item.rect, [350., 0., 300., 40.]);
+        assert_eq!(screen(&m, [200., 600.])[0].rect, [40., 0., 120., 40.]);
+        assert_eq!(text_limits(&m, item.id, 1.5), [18., 36.]);
+        let root = m.parent(item.id).unwrap();
+        m.create(C::UIGridLayout, root).unwrap();
+        assert_eq!(screen(&m, [800., 600.])[0].rect, [0., 0., 120., 80.]);
+        assert!(m.create(C::UITextSizeConstraint, root).is_err());
     }
 
     #[test]

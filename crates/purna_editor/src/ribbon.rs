@@ -257,6 +257,22 @@ impl Editor {
             "Script" => &[C::Script, C::LocalScript, C::ModuleScript],
             _ => &[],
         };
+        if tab == "UI" {
+            ui.menu_button("Constraints", |ui| {
+                for c in [
+                    C::UISizeConstraint,
+                    C::UITextSizeConstraint,
+                    C::UIAspectRatioConstraint,
+                    C::UIScale,
+                ] {
+                    if ui.button(c.name()).clicked() {
+                        let r = self.insert(c);
+                        self.result(r);
+                        ui.close_menu();
+                    }
+                }
+            });
+        }
         for &c in classes {
             if ribbon_button(
                 ui,

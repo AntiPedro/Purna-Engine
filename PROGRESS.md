@@ -440,3 +440,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Studio UX 5 — docs/ilk-oyunun.md yeni sahneden bağımsız oyuna kadar C++ hedef örneğini anlatıyor. Elle renk değişimi, Stop, yeniden açma, paket ve Coin Run sesini kontrol edin.
 
 - PR #17 — Ubuntu CI içinde Clippy şablon testindeki indeks döngüsünü reddetti. Aynı üç şablon ve kayıt karşılaştırması korunarak düzeltildi.
+
+- UI → Constraints ile boyut ve yazı sınırlarını deneyin. Team grubu ve tam ad araması düzeltildi. purna parity sınıf sayıları verir. Yerelde test veya derleme yapılmadı. CI ve elle ekran boyutu kontrolü bekleniyor.

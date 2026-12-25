@@ -132,6 +132,18 @@ fn inventory() -> (usize, Vec<(String, bool)>) {
 }
 
 pub fn report() {
+    use purna_core::schema::{support, Support};
+    let mut full = 0;
+    let mut partial = 0;
+    let mut placeholder = 0;
+    for class in API.classes.keys() {
+        match support(class) {
+            Support::Full => full += 1,
+            Support::Partial => partial += 1,
+            Support::Placeholder => placeholder += 1,
+        }
+    }
+    println!("Catalog classes: {}. Native contract full: {full}, partial: {partial}, placeholder: {placeholder}. Editor insertable: {}",API.classes.len(),purna_core::ClassName::INSERTABLE.len());
     let (total, methods) = inventory();
     println!(
         "Bound (including partial): {}/{total}; direct C++ test calls: {}/{}",

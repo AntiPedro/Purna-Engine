@@ -727,3 +727,27 @@ fn animation_tracks_pose_an_imported_rig() {
         Some(Value::Number(t)) if *t > 0.3
     ));
 }
+
+#[test]
+fn cpp_controls_responsive_hud_limits() {
+    let src = cpp!(
+        r#"
+ auto root=make("ScreenGui",service("StarterGui"));
+ auto label=make("TextLabel",root);
+ label["Size"]=UDim2::fromOffset(600,10);
+ auto size=make("UISizeConstraint",label);
+ size["MinSize"]=Vector2(80,30);
+ size["MaxSize"]=Vector2(320,100);
+ auto font=make("UITextSizeConstraint",label);
+ label["TextScaled"]=true;
+ font["MinTextSize"]=12;
+ font["MaxTextSize"]=24;
+ Vector3 extent=label["AbsoluteSize"];
+ P(extent.x,extent.y,num(font,"MinTextSize"),num(font,"MaxTextSize"));
+ size["MaxSize"]=Vector2(160,90);
+ Vector3 reduced=label["AbsoluteSize"];
+ P(reduced.x,reduced.y);
+ "#
+    );
+    assert_eq!(play(src, 0.2), ["320 30 12 24", "160 30"]);
+}

@@ -112,6 +112,8 @@ pub enum ClassName {
     SoundGroup,
     Configuration,
     Team,
+    UISizeConstraint,
+    UITextSizeConstraint,
 }
 
 impl ClassName {
@@ -228,6 +230,8 @@ impl ClassName {
         ClassName::SpawnLocation,
         ClassName::Camera,
         ClassName::ScreenGui,
+        ClassName::UISizeConstraint,
+        ClassName::UITextSizeConstraint,
     ];
 
     /// The class name as shown to users.
@@ -308,6 +312,8 @@ impl ClassName {
             ClassName::SoundGroup => "SoundGroup",
             ClassName::Configuration => "Configuration",
             ClassName::Team => "Team",
+            ClassName::UISizeConstraint => "UISizeConstraint",
+            ClassName::UITextSizeConstraint => "UITextSizeConstraint",
             ClassName::DataModel => "DataModel",
             ClassName::Workspace => "Workspace",
             ClassName::Players => "Players",
@@ -415,6 +421,8 @@ impl ClassName {
             | UIPadding
             | UIScale
             | UIAspectRatioConstraint
+            | UISizeConstraint
+            | UITextSizeConstraint
             | UIGradient => Some("GUI"),
             BillboardGui | SurfaceGui => Some("GUI"),
             SurfaceLight | ClickDetector | ProximityPrompt | Decal | Texture
@@ -492,6 +500,8 @@ impl ClassName {
     fn accepts_child_of(self, child: Self) -> bool {
         use ClassName::*;
         match child {
+            UISizeConstraint => return self.is_gui_object(),
+            UITextSizeConstraint => return matches!(self, TextBox | TextButton | TextLabel),
             Team => return self == Teams,
             Terrain => return self == Workspace,
             WedgePart | CornerWedgePart | TrussPart | Seat | VehicleSeat | Tool | Accessory => {
@@ -791,6 +801,8 @@ impl ClassName {
             ClassName::UIStroke => STROKE_PROPS,
             ClassName::UIScale => SCALE_PROPS,
             ClassName::UIAspectRatioConstraint => ASPECT_PROPS,
+            ClassName::UISizeConstraint => SIZE_LIMITS,
+            ClassName::UITextSizeConstraint => FONT_LIMITS,
             ClassName::UIGradient => GRADIENT_PROPS,
             ClassName::Sky => SKY_PROPS,
             ClassName::Clouds => CLOUDS_PROPS,
@@ -1505,6 +1517,14 @@ const STROKE_PROPS: &[PropDef] = &[
     rgb("Color", "Appearance", [0.; 3]),
     num("Thickness", "Appearance", 1.),
     num("Transparency", "Appearance", 0.),
+];
+const SIZE_LIMITS: &[PropDef] = &[
+    vec3("MinSize", "Data", [0.; 3]),
+    vec3("MaxSize", "Data", [1_000_000., 1_000_000., 0.]),
+];
+const FONT_LIMITS: &[PropDef] = &[
+    num("MinTextSize", "Data", 1.),
+    num("MaxTextSize", "Data", 100.),
 ];
 const SCALE_PROPS: &[PropDef] = &[num("Scale", "Data", 1.)];
 const ASPECT_PROPS: &[PropDef] = &[
