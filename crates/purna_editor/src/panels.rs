@@ -91,21 +91,40 @@ fn rename(
 fn script(c: C) -> bool {
     matches!(c, C::Script | C::LocalScript | C::ModuleScript)
 }
+fn category(c: C) -> &'static str {
+    if script(c) {
+        "Scripts"
+    } else {
+        c.data_category().unwrap_or("Other")
+    }
+}
+fn groups(choices: &[C]) -> Vec<&'static str> {
+    let mut groups = Vec::new();
+    for &c in choices {
+        let name = category(c);
+        if !groups.contains(&name) {
+            groups.push(name);
+        }
+    }
+    groups
+}
 fn options(c: C, q: &str) -> Vec<C> {
+    let query = q.trim().to_lowercase();
     let mut list: Vec<_> = C::INSERTABLE
         .iter()
         .copied()
         .filter(|&k| {
             purna_core::schema::support(k.name()) != purna_core::schema::Support::Placeholder
                 && c.accepts_child(k)
-                && k.name().to_lowercase().contains(&q.to_lowercase())
+                && k.name().to_lowercase().contains(&query)
         })
         .collect();
     list.sort_by_key(|&k| match k {
-        C::Script => (0, ""),
-        C::LocalScript => (1, ""),
-        C::ModuleScript => (2, ""),
-        _ => (3, k.name()),
+        c if c.name().eq_ignore_ascii_case(&query) => (0, ""),
+        C::Script => (1, ""),
+        C::LocalScript => (2, ""),
+        C::ModuleScript => (3, ""),
+        _ => (4, k.name()),
     });
     list
 }
@@ -176,67 +195,48 @@ impl Editor {
                         self.panes.insert = Some((parent, pos, false))
                     }
                     let choices = options(class, &self.panes.search);
+                    let q = self.panes.search.trim().to_lowercase();
+                    let show_cpp = class.accepts_child(C::Script)
+                        && ["script", "c++", "cpp", "wasm"]
+                            .iter()
+                            .any(|k| k.contains(&q));
                     if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                        selected = choices.first().copied()
+                        selected = choices.first().copied();
+                        cpp = selected.is_none() && show_cpp;
                     }
                     ScrollArea::vertical().max_height(285.).show(ui, |ui| {
-                        if choices.is_empty() {
+                        if choices.is_empty() && !show_cpp {
                             ui.weak(tr("No matching objects"));
                         }
-                        let category = |c: C| {
-                            if script(c) {
-                                "Scripts"
-                            } else {
-                                c.data_category().unwrap_or("Other")
-                            }
-                        };
-                        for label in [
-                            "Scripts",
-                            "Other",
-                            "Parts",
-                            "Character",
-                            "Lighting",
-                            "Physics",
-                            "Values",
-                            "Events",
-                            "GUI",
-                            "Effects",
-                            "Sound",
-                        ] {
-                            if choices.iter().any(|&c| category(c) == label) {
-                                kit::caption(ui, tr(label));
-                                for c in choices.iter().filter(|&&c| category(c) == label) {
-                                    if ui
-                                        .add_sized(
-                                            [ui.available_width(), 21.],
-                                            egui::Button::image_and_text(
-                                                icon(ui, c.name(), 15.),
-                                                RichText::new(c.name()),
-                                            )
-                                            .frame(false),
+                        for label in groups(&choices) {
+                            kit::caption(ui, tr(label));
+                            for c in choices.iter().filter(|&&c| category(c) == label) {
+                                if ui
+                                    .add_sized(
+                                        [ui.available_width(), 21.],
+                                        egui::Button::image_and_text(
+                                            icon(ui, c.name(), 15.),
+                                            RichText::new(c.name()),
                                         )
-                                        .on_hover_text(tr(
-                                            if purna_core::schema::support(c.name())
-                                                == purna_core::schema::Support::Full
-                                            {
-                                                "Full"
-                                            } else {
-                                                "Partial"
-                                            },
-                                        ))
-                                        .clicked()
-                                    {
-                                        selected = Some(*c)
-                                    }
+                                        .frame(false),
+                                    )
+                                    .on_hover_text(tr(
+                                        if purna_core::schema::support(c.name())
+                                            == purna_core::schema::Support::Full
+                                        {
+                                            "Full"
+                                        } else {
+                                            "Partial"
+                                        },
+                                    ))
+                                    .clicked()
+                                {
+                                    selected = Some(*c)
                                 }
                             }
                         }
-                        let q = self.panes.search.to_lowercase();
-                        if class.accepts_child(C::Script)
-                            && ["script", "c++", "cpp", "wasm"]
-                                .iter()
-                                .any(|k| k.contains(&q))
-                        {
+
+                        if show_cpp {
                             kit::caption(ui, tr("Scripts"));
                             if ui
                                 .add_sized(
@@ -404,6 +404,21 @@ fn edit_value(ui: &mut Ui, name: &str, kind: &PropKind, value: &mut Value) -> bo
             }
         }
         (PropKind::Text(_), Value::Text(s)) => ui.text_edit_singleline(s).changed(),
+        (PropKind::Vector3(_), Value::Vector3(v))
+            if matches!(name, "MinSize" | "MaxSize" | "AnchorPoint") =>
+        {
+            let mut changed = false;
+            for (axis, prefix) in v.iter_mut().zip(["X ", "Y "]) {
+                changed |= ui
+                    .add(
+                        egui::DragValue::new(axis)
+                            .speed(if name == "AnchorPoint" { 0.01 } else { 1. })
+                            .prefix(prefix),
+                    )
+                    .changed();
+            }
+            changed
+        }
         (PropKind::Vector3(_), Value::Vector3(v)) => {
             let mut changed = false;
             for axis in v.iter_mut() {
@@ -446,6 +461,16 @@ fn edit_value(ui: &mut Ui, name: &str, kind: &PropKind, value: &mut Value) -> bo
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn insert_groups_include_teams_and_exact_search_wins() {
+        assert_eq!(groups(&options(C::Teams, "Team")), ["Teams"]);
+        assert_eq!(options(C::Workspace, "Part").first(), Some(&C::Part));
+        assert_eq!(
+            options(C::TextLabel, "UITextSizeConstraint"),
+            [C::UITextSizeConstraint]
+        );
+        assert!(options(C::Frame, "UITextSizeConstraint").is_empty());
+    }
     #[test]
     fn insert_filters_and_orders() {
         assert_eq!(

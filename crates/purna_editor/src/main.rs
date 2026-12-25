@@ -85,6 +85,12 @@ impl Editor {
             C::LocalScript => self.model.service(C::StarterPlayer),
             C::ScreenGui => self.model.service(C::StarterGui),
             C::Team => self.model.service(C::Teams),
+            C::UISizeConstraint | C::UITextSizeConstraint => self
+                .selection
+                .filter(|&id| self.model.class(id).is_some_and(|c| c.accepts_child(class)))
+                .ok_or(
+                    "Select a GUI object first. Text limits require a text label, button or box.",
+                )?,
             C::BillboardGui | C::SurfaceGui => self
                 .selection
                 .filter(|id| {
@@ -711,4 +717,17 @@ void Start() { purna::workspace().Call("SetAttribute", {"score", score}); }"#
             assert!(dock.find_tab(&panel).is_some())
         }
     }
+}
+
+#[test]
+fn insert_constraints_on_selected_label() -> Result<()> {
+    let mut e = Editor::default();
+    e.insert(C::TextLabel)?;
+    let label = e.selection;
+    for class in [C::UISizeConstraint, C::UITextSizeConstraint] {
+        e.selection = label;
+        e.insert(class)?;
+        assert_eq!(e.model.parent(e.selection.unwrap()), label);
+    }
+    Ok(())
 }

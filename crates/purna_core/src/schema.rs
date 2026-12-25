@@ -39,6 +39,8 @@ const PARTIAL: &[&str] = &[
     "UIScale",
     "UIAspectRatioConstraint",
     "UIGradient",
+    "UISizeConstraint",
+    "UITextSizeConstraint",
     "BillboardGui",
     "SurfaceGui",
     "Sky",

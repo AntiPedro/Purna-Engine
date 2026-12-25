@@ -1,6 +1,6 @@
 # Roblox class coverage plan
 
-`data/schema/classes.json` holds the full Roblox class list; `purna_support` says how much of each class Purna implements (`placeholder` classes cannot be created from C++ or the AI assistant). Each batch promotes classes only together with C++ tests.
+`data/schema/classes.json` holds the full Roblox class list; `purna_support` says how much of each class Purna implements (`placeholder` classes cannot be created from C++ or the AI assistant). Native overrides in `purna_core/src/schema.rs` supersede the imported support flags. Run `purna parity` for current counts. Full means the Purna contract, not Roblox API parity. Each batch promotes classes only together with C++ tests.
 
 | Batch | Classes | State |
 |---|---|---|
@@ -11,6 +11,7 @@
 | 4 | Animator, Animation, AnimationTrack; ParticleEmitter, Beam, Trail, Fire, Smoke, Sparkles | done (`partial`: no bone poses, no particle drawing) |
 | 7 | Configuration, HttpService | done (`partial`: HttpService is JSON/GUID/URL only, no network) |
 | 5a | TextBox, ImageButton, ScrollingFrame, UIListLayout, UIGridLayout, UICorner, UIStroke, UIPadding, UIScale, UIAspectRatioConstraint | written (`partial`), not compiled or tested |
+| 5c | UISizeConstraint, UITextSizeConstraint | partial, awaiting CI. UI → Constraints. X/Y bounds apply after aspect sizing, before local scale. Grid spacing stays fixed. Font limits also apply to fixed-size text. |
 | 5b | UIGradient, BillboardGui, SurfaceGui | written (`partial`), not compiled or tested |
 | 9 | Sky, Clouds, DepthOfFieldEffect, HumanoidDescription, SurfaceAppearance, Teams, Team, SoundService | written (`partial`), not compiled or tested |
 | 10 | Terrain | written (`partial`), not compiled or tested |

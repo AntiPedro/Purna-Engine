@@ -381,6 +381,40 @@ fn draw_item(
     }
 }
 
+fn font_size(m: &DataModel, item: &Item, text: &str, zoom: f32) -> f32 {
+    let id = item.id;
+    let mut size = gui::number(m, id, "TextSize", 14.) * item.scale;
+    if gui::flag(m, id, "TextScaled", false) {
+        let chars = text
+            .lines()
+            .map(|line| line.chars().count())
+            .max()
+            .unwrap_or(1)
+            .max(1) as f32;
+        let lines = text.lines().count().max(1) as f32;
+        size = (item.rect[3] * 0.8 / lines).min(item.rect[2] / (chars * 0.55));
+    }
+    let [min, max] = gui::text_limits(m, id, item.scale);
+    (size.max(min).min(max) * zoom).clamp(1., 200.)
+}
+/// Match the focused Studio field to its painted text, including world projection.
+pub fn field_font(
+    m: &DataModel,
+    layers: &[Layer],
+    id: InstanceId,
+    text: &str,
+) -> Option<egui::FontId> {
+    layers.iter().find_map(|layer| {
+        let item = layer.items.iter().find(|i| i.id == id)?;
+        let center = rect_of(item.rect).center();
+        let zoom = layer
+            .map
+            .to_screen(center + vec2(0., 1.))
+            .distance(layer.map.to_screen(center))
+            .clamp(0.01, 20.);
+        Some(egui::FontId::proportional(font_size(m, item, text, zoom)))
+    })
+}
 fn draw_text(m: &DataModel, painter: &egui::Painter, map: &Map, item: &Item) {
     let id = item.id;
     let r = rect_of(item.rect);
@@ -393,17 +427,12 @@ fn draw_text(m: &DataModel, painter: &egui::Painter, map: &Map, item: &Item) {
     if text.is_empty() || transparency >= 1. {
         return;
     }
-    let mut size = gui::number(m, id, "TextSize", 14.) * item.scale;
-    if gui::flag(m, id, "TextScaled", false) {
-        let chars = text.chars().count().max(1) as f32;
-        size = (r.height() * 0.8).min(r.width() / (chars * 0.55));
-    }
     // Scale glyphs with a projected face; identity for screen layers.
     let origin = map.to_screen(r.center());
     let x_axis = map.to_screen(r.center() + vec2(1., 0.)) - origin;
     let y_axis = map.to_screen(r.center() + vec2(0., 1.)) - origin;
     let zoom = y_axis.length().clamp(0.01, 20.);
-    let font = (size * zoom).clamp(1., 200.);
+    let font = font_size(m, item, &text, zoom);
     let wrap = if gui::flag(m, id, "TextWrapped", false) {
         r.width() * zoom
     } else {
@@ -699,4 +728,23 @@ mod tests {
         assert!(text, "the label text was not painted");
         assert!(!ctx.tessellate(out.shapes, 1.).is_empty());
     }
+}
+
+#[test]
+fn scaled_hud_text_respects_limits_in_both_directions() {
+    let mut m = DataModel::new();
+    let screen = m.create(C::ScreenGui, m.service(C::StarterGui)).unwrap();
+    let label = m.create(C::TextLabel, screen).unwrap();
+    m.set_property(label, "TextScaled", Value::Bool(true))
+        .unwrap();
+    m.set_property(label, "Size", Value::UDim2([0., 200., 0., 100.]))
+        .unwrap();
+    let limit = m.create(C::UITextSizeConstraint, label).unwrap();
+    m.set_property(limit, "MinTextSize", Value::Number(12.))
+        .unwrap();
+    m.set_property(limit, "MaxTextSize", Value::Number(22.))
+        .unwrap();
+    let item = &gui::screen(&m, [640., 480.])[0];
+    assert_eq!(font_size(&m, item, "Go", 1.), 22.);
+    assert_eq!(font_size(&m, item, &"x".repeat(200), 1.), 12.);
 }

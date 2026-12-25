@@ -80,11 +80,17 @@ impl Editor {
         );
         if let (Some(id), Some(area)) = (state.sim.focus(), field) {
             let mut text = text_of(&self.model, id, "Text");
+            let font = purna_hud::field_font(&self.model, &layers, id, &text);
             let multiline = gui::flag(&self.model, id, "MultiLine", false);
             let edit = if multiline {
                 egui::TextEdit::multiline(&mut text)
             } else {
                 egui::TextEdit::singleline(&mut text)
+            };
+            let edit = if let Some(font) = font {
+                edit.font(font)
+            } else {
+                edit
             };
             let out = ui.put(area, edit.id_salt(("gui-textbox", id)).char_limit(4096));
             if out.changed() {
