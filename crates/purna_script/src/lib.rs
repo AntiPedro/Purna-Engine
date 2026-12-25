@@ -5,6 +5,7 @@ mod cpp;
 mod error_text;
 mod number_format;
 mod remote;
+mod sdk;
 mod services;
 pub use cpp::{
     compile as compile_cpp, cpp_sources, find_sdk as find_wasi_sdk, is_cpp,
@@ -17,6 +18,10 @@ use mlua::{
 };
 use purna_core::{ClassName as C, DataModel, InstanceId, Value};
 pub use remote::{Packet, Wire};
+pub use sdk::{
+    allow_download as allow_sdk_download, download_allowed as sdk_download_allowed,
+    ensure as ensure_wasi_sdk, status as sdk_status,
+};
 use std::time::{Duration, Instant};
 
 #[derive(Debug, PartialEq)]

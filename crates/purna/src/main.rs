@@ -71,6 +71,15 @@ fn main() -> Result<()> {
     let exe = env::current_exe()?;
     let data = fs::read(&exe)?;
     let args: Vec<_> = env::args_os().skip(1).collect();
+    // Packaged games ship compiled modules and must never fetch a toolchain.
+    if project(&data)?.is_none() {
+        purna_script::allow_sdk_download();
+    }
+    if args.first().is_some_and(|a| a == "sdk") {
+        let dir = purna_script::ensure_wasi_sdk()?;
+        println!("wasi-sdk: {}", dir.display());
+        return Ok(());
+    }
     let scene = if let Some(text) = project(&data)? {
         load_modules(&data)?;
         text.to_owned()
@@ -169,7 +178,7 @@ fn main() -> Result<()> {
         return Ok(());
     } else {
         fs::read_to_string(args.first().ok_or(
-            "purna game.purna | parity | run game.purna [frames] | stats game.purna | build game.purna [output] | example 0..5 output.purna",
+            "purna game.purna | parity | run game.purna [frames] | stats game.purna | build game.purna [output] | sdk | example 0..5 output.purna",
         )?)?
     };
     drop(data);

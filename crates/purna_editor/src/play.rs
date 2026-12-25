@@ -73,7 +73,9 @@ impl Editor {
         }
         let mut sources = purna_script::cpp_sources(&self.model);
         sources.retain(|(_, source)| !purna_script::is_cpp_ready(source));
-        if sources.is_empty() || purna_script::find_wasi_sdk().is_none() {
+        if sources.is_empty()
+            || (purna_script::find_wasi_sdk().is_none() && !purna_script::sdk_download_allowed())
+        {
             return false;
         }
         self.panes
@@ -95,6 +97,10 @@ impl Editor {
             return Ok(());
         };
         worker.join().map_err(|_| "C++ build thread failed")?;
+        // Without an SDK, restarting Play would only start the same download again.
+        if purna_script::find_wasi_sdk().is_none() {
+            return Err(purna_script::sdk_status().into());
+        }
         self.control(&label)
     }
     /// ClickDetectors: hover and click under the cursor while the scene is playing.
@@ -126,6 +132,15 @@ impl Editor {
         }
     }
     pub(super) fn simulate(&mut self, ctx: &egui::Context) {
+        let sdk = purna_script::sdk_status();
+        if sdk != self.sdk_shown {
+            self.panes.info(&sdk);
+            self.sdk_shown = sdk;
+        }
+        if purna_script::sdk_download_allowed() && purna_script::find_wasi_sdk().is_none() {
+            // Keep progress moving while nothing else asks for a repaint.
+            ctx.request_repaint_after(std::time::Duration::from_secs(1));
+        }
         if self.compiling.is_some() {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
             if let Err(e) = self.poll_compile() {

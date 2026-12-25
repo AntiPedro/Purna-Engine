@@ -203,9 +203,19 @@ impl Play {
         *d = self.snapshot;
     }
 }
+#[cfg(test)]
+fn clear_starter_script(d: &mut DataModel) {
+    let scripts = d.service(purna_core::ClassName::ServerScriptService);
+    for id in d.children(scripts).to_vec() {
+        d.set_property(id, "Source", Value::Text(String::new()))
+            .expect("starter script");
+    }
+}
 #[test]
 fn simulation_pause_and_restore() -> Result<(), Box<dyn std::error::Error>> {
     let mut d = DataModel::new();
+    // The starter script is C++; this test is about the simulation, not the compiler.
+    clear_starter_script(&mut d);
     let before = d.to_purna()?;
     let mut s = Play::start(&mut d, Mode::Test)?;
     let root = s.root(&d).ok_or("missing root")?;
@@ -257,11 +267,15 @@ fn six_templates_boot_with_real_character() -> Result<(), Box<dyn std::error::Er
             assert!(d.child(body, name).is_some(), "{name}");
         }
         game.advance(&mut d, 0.05, &Input::default());
+        // The example games are C++ and need wasi-sdk (required in CI).
+        let compiler = purna_script::find_wasi_sdk().is_some()
+            || std::env::var_os("PURNA_REQUIRE_WASI").is_some();
         assert!(
-            !game
-                .output
-                .iter()
-                .any(|(_, m)| matches!(m, Message::Error(_))),
+            !compiler
+                || !game
+                    .output
+                    .iter()
+                    .any(|(_, m)| matches!(m, Message::Error(_))),
             "{i} {:?}",
             game.output
         );
@@ -312,6 +326,7 @@ fn remote_events_and_prompts_cross_the_server_client_boundary(
     d.set_property(button, "Position", Value::Vector3([0., 3., 0.]))?;
     d.set_property(button, "Anchored", Value::Bool(true))?;
     d.create(C::ClickDetector, button)?;
+    clear_starter_script(&mut d);
     let server = d.create(C::Script, d.service(C::ServerScriptService))?;
     d.set_property(
         server,
@@ -389,3 +404,5 @@ fn play_cost() -> Result<(), Box<dyn std::error::Error>> {
     }
     Ok(())
 }
+#[cfg(test)]
+mod example_tests;

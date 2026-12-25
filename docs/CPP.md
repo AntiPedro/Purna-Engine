@@ -3,13 +3,19 @@
 Game code can be written in real C++20. The engine stays Rust; a C++ script is compiled with
 [wasi-sdk](https://github.com/WebAssembly/wasi-sdk) (clang) to a `wasm32-wasi` module and executed by
 the [`wasmi`](https://crates.io/crates/wasmi) interpreter inside the same Play session as Luau.
-Luau scripts keep working unchanged and are not removed.
+Luau scripts still run; removing Luau is tracked in [LUAU.md](LUAU.md). The six example games are C++.
 
 ## Using it
 
-1. Install wasi-sdk (tested with 27.0) and point `WASI_SDK_PATH` at it. The engine also looks in
-   `<executable dir>/wasi-sdk`, `/opt/wasi-sdk`, `/usr/local/wasi-sdk` and `~/wasi-sdk`.
-2. **Insert Object → Script (C++)** (or **Script → C++ Script** in the ribbon) adds a `Script` whose
+1. Nothing to install. On first launch the editor downloads wasi-sdk **27.0** from the official
+   GitHub release in the background, checks its SHA-256 against the value pinned in
+   `crates/purna_script/src/sdk.rs`, and unpacks it into the per-user data folder
+   (`%LOCALAPPDATA%\Purna`, `~/Library/Application Support/Purna`, `~/.local/share/purna`;
+   override with `PURNA_DATA_DIR`). About 540 MB to download on Windows, 125 MB on Linux/macOS.
+   `purna sdk` does the same from a terminal. An SDK named by `WASI_SDK_PATH` or placed next to the
+   executable is used instead; `PURNA_NO_SDK_DOWNLOAD=1` disables downloading.
+2. New `Script`/`LocalScript` objects are C++ by default (`ModuleScript` stays Luau: C++ has no
+   `require`). **Insert Object → Script (C++)** (or **Script → C++ Script** in the ribbon) adds a `Script` whose
    `Source` is the C++ starter. Any script with an `#include`/`#pragma` line, or whose first line is
    `// C++`, is treated as C++; everything else is Luau.
 3. Press Play. The source is compiled once per content change (cache: `$TMP/purna-wasm-cache`,
@@ -36,13 +42,27 @@ void Update(float dt) { /* every frame */ }
 - Property reads/writes and method calls run through the same Luau object layer as Luau scripts, so
   every class that works from Luau (physics, constraints, values, remotes, prompts, ...) works from C++.
 
+## Waiting and events
+
+```cpp
+purna::Task door(Instance part) {
+    co_await purna::task::wait(1.0);                    // task.wait(1)
+    Args hit = co_await purna::NextEvent(part, "Touched"); // part.Touched:Wait()
+    purna::task::delay(2.0, [part] { part.Destroy(); }); // returns an id for task::cancel
+}
+```
+
+Timers advance with frame time just before `Update`, inside that entry's instruction budget.
+`Instance::Once` connects for a single delivery. Remote events work through `Call("FireServer")` and
+`Connect("OnServerEvent", ...)`; see [LUAU.md](LUAU.md) for what is still missing.
+
 ## Behaviour and limits
 
 - Runs: `Start()` once, `Update(dt)` each frame, signal callbacks after the current entry (events are
   queued, not re-entrant). Each entry has an instruction budget (20M wasm instructions) and 64 MB memory;
   a trap or budget overrun reports an error and stops that script.
 - No C++ exceptions (`-fno-exceptions`), no threads, no file/network access (WASI is stubbed:
-  stdout/stderr, clock, random only). Callbacks cannot yield; there is no `task.wait`.
+  stdout/stderr, clock, random only). Plain callbacks cannot yield; use a `purna::Task` coroutine.
 - Only `Instance`, `CFrame`, `Vector3`, `Color3`, `Enum`, `math` statics are reachable.
 - `purna build` compiles every C++ `Script`/`LocalScript` and stores the modules in the package, so
   players need no wasi-sdk. The `.purna` file itself holds only source.
@@ -51,7 +71,8 @@ void Update(float dt) { /* every frame */ }
 - `wasmi` measured on a 2-core Linux sandbox (release): a float loop runs about 6x slower than native,
   and a property get + set pair costs about 6 us (it still goes through the Luau object layer). See
   [PERFORMANCE.md](PERFORMANCE.md).
-- Not verified: Windows, macOS, other wasi-sdk versions.
+- Not verified: Windows, macOS, other wasi-sdk versions. The download/verify/unpack path was run
+  on Linux x86_64 only.
 
 ## Tests
 

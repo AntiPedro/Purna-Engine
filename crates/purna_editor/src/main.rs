@@ -62,6 +62,8 @@ struct Editor {
     play: Option<play::Running>,
     /// Background C++ build that Play is waiting for.
     compiling: Option<(std::thread::JoinHandle<()>, String)>,
+    /// Last wasi-sdk install message copied to Output.
+    sdk_shown: String,
     history: interaction::History,
     viewport: viewport::Viewport,
     session: Session,
@@ -492,6 +494,14 @@ fn main() -> Result<()> {
             &args.next().ok_or("Expected PNG path")?,
             args.next().as_deref().unwrap_or("home"),
         );
+    }
+    // First launch: fetch the pinned C++ toolchain in the background so Play finds it ready.
+    purna_script::allow_sdk_download();
+    if purna_script::sdk_download_allowed() && purna_script::find_wasi_sdk().is_none() {
+        std::thread::spawn(|| {
+            // Progress and failures are recorded in `sdk_status` and shown in Output.
+            let _ = purna_script::ensure_wasi_sdk();
+        });
     }
     purna_gfx::run::<Studio>("Purna Engine Studio")
 }

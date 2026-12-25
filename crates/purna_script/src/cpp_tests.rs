@@ -274,3 +274,123 @@ fn interpreter_speed() {
         start.elapsed().as_secs_f64() * 50.
     );
 }
+
+/// New Scripts are C++ by default, and that default must compile.
+#[test]
+fn default_script_source_is_compilable_cpp() {
+    let mut d = DataModel::new();
+    let id = d
+        .create(C::Script, d.service(C::ServerScriptService))
+        .unwrap();
+    let Some(purna_core::Value::Text(source)) = d.property(id, "Source").cloned() else {
+        panic!("Source");
+    };
+    assert!(cpp::is_cpp(&source));
+    let module = d
+        .create(C::ModuleScript, d.service(C::ReplicatedStorage))
+        .unwrap();
+    let Some(purna_core::Value::Text(body)) = d.property(module, "Source") else {
+        panic!("Source");
+    };
+    assert!(!cpp::is_cpp(body), "ModuleScript has no C++ require yet");
+    compile("DefaultScript", &source);
+}
+
+fn run_frames(source: &str, name: &str, frames: u32) -> Option<Vec<String>> {
+    let wasm = compile(name, source)?;
+    let mut d = DataModel::new();
+    let mut runtime = Runtime::new().unwrap();
+    let mut logs = runtime.run_wasm(&mut d, None, name, &wasm);
+    for _ in 0..frames {
+        logs.extend(runtime.tick(&mut d, 0.1));
+    }
+    Some(prints(&logs))
+}
+
+#[test]
+fn task_wait_delay_cancel_and_events() {
+    let source = r#"#include <Purna.hpp>
+using purna::task::wait;
+static Instance bell;
+purna::Task sequence() {
+    std::cout << "a" << std::endl;
+    double waited = co_await wait(0.35);
+    std::cout << "b " << (waited > 0.34 && waited < 0.45) << std::endl;
+    Args args = co_await purna::NextEvent(bell, "Event");
+    std::cout << "rang " << args[0].As<std::string>() << std::endl;
+}
+void Start() {
+    bell = Instance::New("BindableEvent", purna::workspace());
+    purna::task::delay(0.2, [] { std::cout << "second" << std::endl; });
+    purna::task::delay(0.1, [] { std::cout << "first" << std::endl; });
+    uint32_t never = purna::task::delay(0.1, [] { std::cout << "never" << std::endl; });
+    std::cout << purna::task::cancel(never) << std::endl;
+    purna::task::delay(0.8, [] { bell.Call("Fire", {"one"}); });
+    purna::task::delay(0.9, [] { bell.Call("Fire", {"two"}); });
+    sequence();
+}
+"#;
+    let Some(out) = run_frames(source, "Tasks", 12) else {
+        return;
+    };
+    assert_eq!(out, ["1", "a", "first", "second", "b 1", "rang one"]);
+}
+
+/// More one-shot waits than the live connection limit: slots are released on disconnect.
+#[test]
+fn disconnected_slots_are_reused() {
+    let source = r#"#include <Purna.hpp>
+static int heard = 0, total = 0;
+static Instance bell;
+void Start() { bell = Instance::New("BindableEvent", purna::workspace()); }
+void Update(float) {
+    if (total >= 4500) return;
+    for (int i = 0; i < 100; ++i, ++total) {
+        Connection c = bell.Connect("Event", [] { ++heard; });
+        c.Disconnect();
+        c.Disconnect();
+    }
+    if (total < 4500) return;
+    bell.Once("Event", [] { std::cout << "once " << heard << std::endl; });
+    bell.Call("Fire", {});
+    bell.Call("Fire", {});
+}
+"#;
+    let Some(out) = run_frames(source, "Slots", 47) else {
+        return;
+    };
+    assert_eq!(out, ["once 0"]);
+}
+
+/// RemoteEvent from a C++ LocalScript to a C++ Script across the two Play VMs.
+#[test]
+fn cpp_remote_event_crosses_server_and_client() {
+    let server = r#"#include <Purna.hpp>
+void Start() {
+    purna::workspace().FindFirstChild("Hello").Connect("OnServerEvent", [](const Args& a) {
+        std::cout << "heard " << a[1].As<std::string>() << std::endl;
+    });
+}
+"#;
+    let client = r#"#include <Purna.hpp>
+void Start() { purna::workspace().FindFirstChild("Hello").Call("FireServer", {"hi"}); }
+"#;
+    let (Some(server), Some(client)) = (
+        compile("RemoteServer", server),
+        compile("RemoteClient", client),
+    ) else {
+        return;
+    };
+    let mut d = DataModel::new();
+    let remote = d.create(C::RemoteEvent, d.service(C::Workspace)).unwrap();
+    d.set_name(remote, "Hello").unwrap();
+    let (mut sv, mut cl) = (Runtime::new().unwrap(), Runtime::new().unwrap());
+    sv.bridge().unwrap();
+    cl.bridge().unwrap();
+    let mut logs = sv.run_wasm(&mut d, None, "Server", &server);
+    logs.extend(cl.run_wasm(&mut d, None, "Client", &client));
+    let packets = cl.take_outbox();
+    logs.extend(sv.deliver(&mut d, &packets));
+    logs.extend(sv.tick(&mut d, 0.1));
+    assert_eq!(prints(&logs), ["heard hi"]);
+}
