@@ -188,10 +188,20 @@ pub fn expand(d: &DataModel, source: &str) -> Result<String, String> {
                     }
                     stack.pop();
                 }
-                let label = stack.last().and_then(|&id| d.name(id)).unwrap_or("Script");
+                // The including script's own name is only known to `compile`.
+                let label = stack
+                    .last()
+                    .and_then(|&id| d.name(id))
+                    .unwrap_or("__main__");
                 let label: String = label
                     .chars()
-                    .map(|ch| if ch.is_alphanumeric() { ch } else { '_' })
+                    .map(|ch| {
+                        if ch.is_alphanumeric() || ch == '_' {
+                            ch
+                        } else {
+                            '_'
+                        }
+                    })
                     .collect();
                 out.push_str(&format!("#line {} \"{label}.cpp\"\n", line_index + 2));
             } else {
@@ -235,6 +245,16 @@ pub fn cpp_sources(d: &DataModel) -> Result<Vec<(String, String)>, String> {
 
 /// Compile one C++ script to a WebAssembly module (cached by content hash).
 pub fn compile(name: &str, source: &str) -> std::result::Result<Vec<u8>, String> {
+    compile_cached(name, source)
+        .map_err(|e| e.replace("__main__.cpp", &format!("{}.cpp", file_name(name))))
+}
+/// The file name a script is compiled as, and therefore the one diagnostics mention.
+pub fn file_name(name: &str) -> String {
+    name.chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect()
+}
+fn compile_cached(name: &str, source: &str) -> std::result::Result<Vec<u8>, String> {
     let key = module_key(source);
     if let Some(known) = memo().get(&key) {
         return known.clone();
@@ -251,10 +271,7 @@ pub fn compile(name: &str, source: &str) -> std::result::Result<Vec<u8>, String>
         COUNTER.fetch_add(1, Ordering::Relaxed)
     ));
     std::fs::create_dir_all(work.join("include")).map_err(|e| e.to_string())?;
-    let file: String = name
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
-        .collect();
+    let file = file_name(name);
     let src = work.join(format!("{file}.cpp"));
     let out = work.join("out.wasm");
     let result = (|| {

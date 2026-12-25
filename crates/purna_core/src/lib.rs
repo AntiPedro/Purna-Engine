@@ -10,6 +10,8 @@ pub mod asset;
 pub mod games;
 pub mod gui;
 mod project;
+mod refs;
+pub use refs::Refs;
 pub mod schema;
 mod starter;
 pub mod templates;

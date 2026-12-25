@@ -9,6 +9,7 @@ mod player;
 mod sdk;
 mod services;
 use api::*;
+pub use cpp::file_name as script_file_name;
 pub use cpp::{
     compile as compile_cpp, cpp_sources, expand as expand_cpp, find_sdk as find_wasi_sdk, is_cpp,
     is_ready as is_cpp_ready, module_key, preload as preload_cpp, HEADER as CPP_HEADER,
@@ -521,6 +522,7 @@ impl Runtime {
     }
 }
 mod diagnostics;
+pub use diagnostics::{diagnostics, explain, Diagnostic};
 pub use diagnostics::{syntax_error, validate};
 #[cfg(test)]
 macro_rules! cpp {
