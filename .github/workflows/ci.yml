@@ -74,3 +74,22 @@ jobs:
             git push -q origin ci-logs && break
             git pull -q --rebase origin ci-logs || true
           done
+  bench:
+    # Release benchmarks, on demand only. Software Vulkan: compare runs, not absolute GPU times.
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+          shared-key: purna-bench
+      - name: Linux system deps
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev mesa-vulkan-drivers
+      - name: Benchmarks
+        run: |
+          cargo test --release -p purna_core terrain_cost -- --ignored --nocapture
+          cargo test --release -p purna_script tick_cost -- --ignored --nocapture
+          cargo test --release -p purna_runtime play_cost -- --ignored --nocapture
+          cargo test --release -p purna_renderer frame_cost -- --ignored --nocapture --test-threads=1

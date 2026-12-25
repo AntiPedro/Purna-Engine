@@ -307,6 +307,29 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "benchmark"]
+    fn terrain_cost() {
+        let mut v = Voxels::default();
+        v.fill_block([0.; 3], AXES, [200., 40., 200.], Some(4))
+            .unwrap();
+        let mut m = DataModel::new();
+        let id = find(&m).expect("terrain");
+        m.set_property(id, "Voxels", Value::Text(v.encode()))
+            .unwrap();
+        let start = std::time::Instant::now();
+        let mut hits = 0;
+        for i in 0..1000 {
+            let at = [(i % 40) as f32 * 4. - 80., 1., 1.];
+            hits += usize::from(read(&m, id).material_at(at).is_some());
+        }
+        println!(
+            "terrain: {} voxels, 1000 ReadVoxel = {:.2} ms ({hits} hits)",
+            v.len(),
+            start.elapsed().as_secs_f64() * 1000.
+        );
+    }
+
+    #[test]
     fn faces_point_outwards() {
         let mut v = Voxels::default();
         v.fill_ball([2., 2., 2.], 1., Some(0)).unwrap();
