@@ -436,3 +436,26 @@ fn animator_step_and_fade_are_owned_by_the_animator() {
     );
     assert_eq!(run_frames(src, "Tracks", 1).unwrap(), ["done"]);
 }
+
+/// Engine work of one fixed step in a large place without any script.
+#[test]
+#[ignore = "benchmark"]
+fn tick_cost() {
+    for count in [1000, 10000] {
+        let mut d = DataModel::new();
+        let ws = d.service(C::Workspace);
+        for _ in 0..count {
+            d.create(C::Part, ws).unwrap();
+        }
+        let mut vm = Runtime::new().unwrap();
+        let start = std::time::Instant::now();
+        for _ in 0..240 {
+            vm.pre_simulation(&mut d, 1. / 120.);
+            vm.post_simulation(&mut d, 1. / 120.);
+        }
+        println!(
+            "script step: {count} parts = {:.3} ms",
+            start.elapsed().as_secs_f64() * 1000. / 240.
+        );
+    }
+}

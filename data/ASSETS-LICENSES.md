@@ -15,3 +15,5 @@ The stored material atlas and its prior attribution are unchanged. This entry do
 
 The palette, corner radii, scroll-bar and chat styling in `crates/purna_editor/src/theme.rs` and `assistant.rs` follow the Sentez design (same author, same repository owner); no code was copied verbatim beyond the colour values.
 - `assets/brand/logo.svg`, `logo.png`, `icons/Purna.svg`: original Purna artwork drawn for this project (MIT).
+
+- `examples/coin_run/*.wav`: sine tones generated for this repository, CC0.

@@ -500,11 +500,8 @@ impl Api {
                 Some(Value::Vector3(v)) => Vec3::from_array(*v),
                 _ => self.vector(part, "Size"),
             };
-            self.d.set_attribute(
-                part,
-                "PurnaBaseSize",
-                Some(Value::Vector3(base.to_array())),
-            )?;
+            self.d
+                .set_attribute(part, "PurnaBaseSize", Some(Value::Vector3(base.to_array())))?;
             let factor = if name == "Head" {
                 Vec3::splat(head)
             } else {

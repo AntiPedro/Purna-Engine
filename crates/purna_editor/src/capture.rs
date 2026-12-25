@@ -51,8 +51,7 @@ fn render(
     eprintln!("Capture adapter: {:?}", adapter.get_info());
     let (device, queue) = pollster::block_on(adapter.request_device(
         &DeviceDescriptor {
-            required_features: adapter.features()
-                & (Features::TIMESTAMP_QUERY | Features::INDIRECT_FIRST_INSTANCE),
+            required_features: purna_gfx::device_features(&adapter),
             ..Default::default()
         },
         None,
@@ -165,7 +164,7 @@ fn render(
         editor.viewport.camera.frame(&editor.model, id);
         editor
             .model
-            .set_property(id, "AnimationTime", Value::Number(f64::from(t)))?;
+            .set_property(id, "AnimationTime", Value::Number(t))?;
         editor.selection = None;
     }
     editor.viewport.stats = stats;

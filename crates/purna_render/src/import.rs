@@ -66,9 +66,10 @@ impl Soup {
     }
     fn asset(self) -> MeshAsset {
         let plain = Section::default();
-        let styled = self.sections.iter().any(|s| {
-            s.color != plain.color || s.texture.is_some() || s.metallic != plain.metallic
-        });
+        let styled = self
+            .sections
+            .iter()
+            .any(|s| s.color != plain.color || s.texture.is_some() || s.metallic != plain.metallic);
         MeshAsset {
             uvs: if self.has_uv { self.uvs } else { vec![] },
             sections: if styled { self.sections } else { vec![] },
@@ -125,7 +126,10 @@ fn mtl(text: &str, soup: &mut Soup, root: &Path, materials: &mut HashMap<String,
                 }
             }
             "d" | "Tr" | "Pm" | "Pr" => {
-                let value = rest.split_whitespace().next().and_then(|v| v.parse::<f32>().ok());
+                let value = rest
+                    .split_whitespace()
+                    .next()
+                    .and_then(|v| v.parse::<f32>().ok());
                 if let (Some(m), Some(v)) = (materials.get_mut(&name), value) {
                     let v = v.clamp(0., 1.);
                     match key {
@@ -213,8 +217,7 @@ fn obj_soup(text: &str, root: Option<&Path>) -> Result<Soup, String> {
                             }
                         })
                     };
-                    let index =
-                        resolve(parts.next(), vertices.len()).ok_or("Invalid OBJ index")?;
+                    let index = resolve(parts.next(), vertices.len()).ok_or("Invalid OBJ index")?;
                     let vertex = *vertices.get(index as usize).ok_or("Missing OBJ vertex")?;
                     let uv = resolve(parts.next(), coords.len())
                         .and_then(|i| coords.get(i as usize).copied());

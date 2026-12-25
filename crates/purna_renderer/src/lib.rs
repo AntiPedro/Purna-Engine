@@ -365,7 +365,8 @@ impl World {
                 return Some(geometry.clone());
             }
         }
-        let geometry: Geometry = std::sync::Arc::new(purna_render::animation::pose(rig, clip, time)?);
+        let geometry: Geometry =
+            std::sync::Arc::new(purna_render::animation::pose(rig, clip, time)?);
         self.poses.insert(slot, (key, geometry.clone()));
         Some(geometry)
     }
@@ -397,15 +398,12 @@ impl World {
         let ws = m.service(C::Workspace);
         // Only direct leaf Parts can change membership on this fast path.
         // Lighting and Atmosphere edits (a script animating fog) must not rebuild the world.
-        if changes
-            .iter()
-            .any(|&id| {
-                matches!(
-                    m.class(id),
-                    Some(C::Lighting | C::Atmosphere | C::Sky | C::Clouds)
-                )
-            })
-        {
+        if changes.iter().any(|&id| {
+            matches!(
+                m.class(id),
+                Some(C::Lighting | C::Atmosphere | C::Sky | C::Clouds)
+            )
+        }) {
             self.environment(m);
         }
         if changes.iter().any(|&id| {
@@ -418,8 +416,7 @@ impl World {
                         | C::Terrain
                         | C::SurfaceAppearance
                 )
-            )
-                || self.light_owners.contains(&id)
+            ) || self.light_owners.contains(&id)
                 || (structural
                     && id != ws
                     && !matches!(m.class(id), Some(C::Lighting))

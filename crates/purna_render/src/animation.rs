@@ -71,9 +71,7 @@ fn joint_matrices(rig: &Rig, clip: Option<&Clip>, seconds: f32, normalize: Mat4)
     }
     rig.joints
         .iter()
-        .map(|j| {
-            normalize * world[j.node as usize] * Mat4::from_cols_array_2d(&j.inverse_bind)
-        })
+        .map(|j| normalize * world[j.node as usize] * Mat4::from_cols_array_2d(&j.inverse_bind))
         .collect()
 }
 

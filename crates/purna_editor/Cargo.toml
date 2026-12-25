@@ -12,6 +12,7 @@ purna_physics = {path="../purna_physics"}
 purna_script = {path="../purna_script"}
 purna_core = { path = "../purna_core" }
 purna_gfx = {path="../purna_gfx"}
+purna_hud = {path="../purna_hud"}
 egui="0.31"
 egui-winit="0.31"
 egui-wgpu="0.31"

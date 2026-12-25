@@ -318,11 +318,11 @@ impl Api {
             }
             ("Terrain", "CountCells") => {
                 return Ok(ScriptValue::Number(
-                    purna_core::terrain::read(&self.d, t.id()?).len() as f64,
+                    purna_core::terrain::shared(&self.d, t.id()?).len() as f64,
                 ))
             }
             ("Terrain", "ReadVoxel") => {
-                return Ok(purna_core::terrain::read(&self.d, t.id()?)
+                return Ok(purna_core::terrain::shared(&self.d, t.id()?)
                     .material_at(x.vec()?)
                     .map_or(ScriptValue::String("Air".into()), |m| {
                         ScriptValue::String(purna_core::MATERIALS[usize::from(m)].into())
@@ -355,7 +355,7 @@ impl Api {
                     vec![ScriptValue::Number(0.)]
                 } else {
                     self.listener.clone()
-                }))
+                }));
             }
             ("TextBox", "CaptureFocus") => self.move_focus(Some(t.id()?), false),
             ("TextBox", "ReleaseFocus") => {
@@ -470,8 +470,16 @@ impl Api {
     fn sound(&mut self, i: Id, k: &str) -> ApiResult<()> {
         let playing = matches!(k, "Play" | "Resume");
         let active = self.systems.sounds.contains(&i);
-        if playing && active || k == "Pause" && !active {
+        if k == "Pause" && !active {
             return Ok(());
+        }
+        // `active` alone is not enough: the other VM may have ended the sound already.
+        if playing && active && self.flag(i, "Playing") {
+            if k == "Resume" {
+                return Ok(());
+            }
+            // As in Roblox, `Play` on a playing sound starts it again.
+            self.d.set_property(i, "TimePosition", Value::Number(0.))?;
         }
         let k = if playing {
             if self.systems.paused.contains(&i) {
@@ -907,12 +915,7 @@ impl Api {
     /// `MeshPart.AnimationPlaying`: advance the clip without a track.
     fn loop_rigs(&mut self, dt: f64) -> ApiResult<()> {
         let revision = self.d.tree_revision();
-        if self
-            .systems
-            .rigged
-            .as_ref()
-            .is_none_or(|r| r.0 != revision)
-        {
+        if self.systems.rigged.as_ref().is_none_or(|r| r.0 != revision) {
             let parts = descendants(&self.d, self.d.service(C::Workspace), true)
                 .into_iter()
                 .filter(|&i| self.has_rig(i))

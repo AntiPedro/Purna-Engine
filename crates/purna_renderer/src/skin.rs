@@ -47,7 +47,10 @@ impl Skin {
             })
         };
         let palette = alloc(256 * 64, BufferUsages::COPY_DST);
-        let output = alloc(geometry.len() as u64 * 40, BufferUsages::COPY_SRC | BufferUsages::COPY_DST);
+        let output = alloc(
+            geometry.len() as u64 * 40,
+            BufferUsages::COPY_SRC | BufferUsages::COPY_DST,
+        );
         let entries = [&corners, &palette, &output]
             .into_iter()
             .enumerate()

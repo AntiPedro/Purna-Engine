@@ -39,9 +39,7 @@ impl Graphics {
         let (device, queue) = adapter
             .request_device(
                 &wgpu::DeviceDescriptor {
-                    required_features: adapter.features()
-                        & (wgpu::Features::TIMESTAMP_QUERY
-                            | wgpu::Features::INDIRECT_FIRST_INSTANCE),
+                    required_features: device_features(&adapter),
                     ..Default::default()
                 },
                 None,
@@ -209,4 +207,15 @@ pub fn run<C: Client>(title: &str) -> Result<()> {
     };
     EventLoop::new()?.run_app(&mut host)?;
     host.error.map_or(Ok(()), Err)
+}
+
+/// Optional features to request from `adapter`.
+pub fn device_features(adapter: &wgpu::Adapter) -> wgpu::Features {
+    let mut wanted = wgpu::Features::TIMESTAMP_QUERY;
+    // wgpu 24 on DX12 does not add `first_instance` of indirect draws to `instance_index`, so
+    // GPU-culled batches would all read the wrong objects. Those adapters cull on the CPU.
+    if adapter.get_info().backend != wgpu::Backend::Dx12 {
+        wanted |= wgpu::Features::INDIRECT_FIRST_INSTANCE;
+    }
+    adapter.features() & wanted
 }

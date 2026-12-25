@@ -1,10 +1,12 @@
-//! Native standalone host and single-file packager. No Studio or egui dependency.
+//! Native standalone host and single-file packager. No Studio dependency.
+mod audio;
+mod hud;
 mod parity;
 use purna_core::{ClassName as C, DataModel, Value};
 use purna_gfx::{
     wgpu,
     winit::{
-        event::{MouseButton, WindowEvent},
+        event::{MouseButton, MouseScrollDelta, WindowEvent},
         keyboard::{KeyCode, PhysicalKey},
     },
     Client, Graphics, Result,
@@ -67,6 +69,36 @@ fn project(data: &[u8]) -> Result<Option<&str>> {
     };
     Ok(Some(std::str::from_utf8(take(data)?.1)?))
 }
+/// A `.purna` project, or a folder of `*.server.cpp` / `*.client.cpp` files.
+fn load(path: &std::path::Path) -> Result<String> {
+    if path.is_dir() {
+        let model = purna_core::games::from_cpp_dir(path).map_err(|e| e.to_string())?;
+        Ok(model.to_purna()?)
+    } else {
+        Ok(fs::read_to_string(path)?)
+    }
+}
+/// Copy the images and sounds of a game folder next to its package, never overwriting.
+fn copy_assets(from: &std::path::Path, out: &std::path::Path) -> Result<()> {
+    let to = match out.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent,
+        _ => std::path::Path::new("."),
+    };
+    for entry in fs::read_dir(from)? {
+        let path = entry?.path();
+        let asset = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| matches!(e, "png" | "jpg" | "jpeg" | "wav" | "ogg"));
+        let Some(name) = path.file_name().filter(|_| asset) else {
+            continue;
+        };
+        if !to.join(name).exists() {
+            fs::copy(&path, to.join(name))?;
+        }
+    }
+    Ok(())
+}
 fn main() -> Result<()> {
     let exe = env::current_exe()?;
     let data = fs::read(&exe)?;
@@ -89,7 +121,7 @@ fn main() -> Result<()> {
         let path = args.get(1).ok_or(
             "purna stats project.purna | run project.purna [frames] | --check project.purna",
         )?;
-        let mut model = DataModel::from_purna(&fs::read_to_string(path)?)?;
+        let mut model = DataModel::from_purna(&load(path.as_ref())?)?;
         if command == "stats" {
             let mut stack = vec![model.root()];
             let mut counts = std::collections::BTreeMap::new();
@@ -133,7 +165,11 @@ fn main() -> Result<()> {
         parity::report();
         return Ok(());
     } else if args.first().is_some_and(|a| a == "build") {
-        let text = fs::read_to_string(args.get(1).ok_or("purna build project.purna [output]")?)?;
+        let source = std::path::PathBuf::from(
+            args.get(1)
+                .ok_or("purna build project.purna|folder [output]")?,
+        );
+        let text = load(&source)?;
         // Compile now so the player never needs wasi-sdk.
         let model = DataModel::from_purna(&text)?;
         let modules = purna_script::cpp_sources(&model)?
@@ -159,6 +195,9 @@ fn main() -> Result<()> {
         file.write_all(&package(&text, &modules))?;
         file.sync_all()?;
         fs::set_permissions(&out, fs::metadata(exe)?.permissions())?;
+        if source.is_dir() {
+            copy_assets(&source, out.as_ref())?;
+        }
         return Ok(());
     } else if args.first().is_some_and(|a| a == "example") {
         let index = args
@@ -177,12 +216,31 @@ fn main() -> Result<()> {
         file.write_all(text.as_bytes())?;
         return Ok(());
     } else {
-        fs::read_to_string(args.first().ok_or(
-            "purna game.purna | parity | run game.purna [frames] | stats game.purna | build game.purna [output] | sdk | example 0..5 output.purna",
-        )?)?
+        load(
+            args.first()
+                .ok_or(
+                    "purna game.purna|folder | parity | run game [frames] | stats game | build game [output] | sdk | example 0..5 output.purna",
+                )?
+                .as_ref(),
+        )?
+    };
+    // `Image` and `SoundId` paths are relative to the game: beside the package or the project.
+    let base = if project(&data)?.is_some() {
+        exe.parent().map(std::path::Path::to_path_buf)
+    } else {
+        args.first().map(std::path::Path::new).and_then(|p| {
+            if p.is_dir() {
+                Some(p.to_path_buf())
+            } else {
+                p.parent().map(std::path::Path::to_path_buf)
+            }
+        })
     };
     drop(data);
     DataModel::from_purna(&scene)?;
+    if let Some(base) = base.filter(|b| !b.as_os_str().is_empty()) {
+        env::set_current_dir(base)?;
+    }
     PROJECT.set(scene).map_err(|_| "already loaded")?;
     purna_gfx::run::<Game>("Purna")
 }
@@ -197,7 +255,13 @@ struct Game {
     mouse: [f32; 2],
     cursor: Option<[f32; 2]>,
     looking: bool,
+    /// Left button held (Tool activation).
+    held: bool,
     frames_left: Option<u8>,
+    hud: hud::Hud,
+    audio: audio::Audio,
+    pointer: hud::Mouse,
+    typed: Vec<String>,
 }
 impl Client for Game {
     fn srgb() -> bool {
@@ -215,19 +279,33 @@ impl Client for Game {
             last: Instant::now(),
             keys: HashSet::new(),
             mouse: [0.; 2],
+            hud: hud::Hud::new(g),
+            audio: audio::Audio::new(),
+            pointer: Default::default(),
+            typed: Vec::new(),
             cursor: None,
             looking: false,
+            held: false,
             frames_left: env::args_os().nth(1).filter(|s| s == "--smoke").map(|_| 3),
         })
     }
     fn finished(&self) -> bool {
         self.frames_left == Some(0)
     }
-    fn event(&mut self, _: &Graphics, e: &WindowEvent) {
+    fn event(&mut self, g: &Graphics, e: &WindowEvent) {
         match e {
             WindowEvent::KeyboardInput { event, .. } => {
                 if let PhysicalKey::Code(k) = event.physical_key {
                     if event.state.is_pressed() {
+                        if self.play.focus().is_some() {
+                            let piece = match k {
+                                KeyCode::Backspace => Some("\u{8}"),
+                                KeyCode::Escape => Some("\u{1b}"),
+                                KeyCode::Enter | KeyCode::NumpadEnter => Some("\r"),
+                                _ => event.text.as_deref(),
+                            };
+                            self.typed.extend(piece.map(str::to_owned));
+                        }
                         self.keys.insert(k);
                     } else {
                         self.keys.remove(&k);
@@ -237,14 +315,47 @@ impl Client for Game {
             WindowEvent::Focused(false) => {
                 self.keys.clear();
                 self.looking = false;
+                self.held = false;
             }
+            WindowEvent::MouseInput {
+                button: MouseButton::Left,
+                state,
+                ..
+            } => {
+                if state.is_pressed() {
+                    self.pointer.pressed = true;
+                    self.held = true;
+                } else {
+                    self.pointer.released = true;
+                    self.held = false;
+                }
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                let [x, y] = match delta {
+                    MouseScrollDelta::LineDelta(x, y) => [x * 40., y * 40.],
+                    MouseScrollDelta::PixelDelta(p) => {
+                        let p = p.to_logical::<f32>(g.window.scale_factor());
+                        [p.x, p.y]
+                    }
+                };
+                self.pointer.wheel[0] += x;
+                self.pointer.wheel[1] += y;
+            }
+            WindowEvent::CursorLeft { .. } => self.pointer.at = None,
             WindowEvent::MouseInput {
                 button: MouseButton::Right,
                 state,
                 ..
-            } => self.looking = state.is_pressed(),
+            } => {
+                self.looking = state.is_pressed();
+                if !state.is_pressed() {
+                    self.pointer.secondary = true;
+                }
+            }
             WindowEvent::CursorMoved { position, .. } => {
                 let p = [position.x as f32, position.y as f32];
+                let logical = position.to_logical::<f32>(g.window.scale_factor());
+                self.pointer.at = Some([logical.x, logical.y]);
                 if let Some(old) = self.cursor.replace(p).filter(|_| self.looking) {
                     for j in 0..2 {
                         self.mouse[j] += p[j] - old[j];
@@ -256,7 +367,8 @@ impl Client for Game {
     }
     fn draw(&mut self, g: &Graphics, target: &wgpu::TextureView) -> Result<()> {
         use KeyCode::*;
-        let input = Input {
+        let typing = hud::type_text(&mut self.play, &mut self.model, &mut self.typed);
+        let mut input = Input {
             keys: [
                 (KeyW, "W"),
                 (KeyA, "A"),
@@ -269,12 +381,30 @@ impl Client for Game {
                 (ArrowRight, "Right"),
                 (ShiftLeft, "LeftShift"),
                 (ControlLeft, "LeftControl"),
+                (KeyE, "E"),
+                (KeyF, "F"),
+                (KeyR, "R"),
+                (Digit1, "1"),
+                (Digit2, "2"),
+                (Digit3, "3"),
+                (Digit4, "4"),
+                (Digit5, "5"),
+                (Digit6, "6"),
+                (Digit7, "7"),
+                (Digit8, "8"),
+                (Digit9, "9"),
+                (Backspace, "Backspace"),
             ]
             .into_iter()
             .filter_map(|(key, name)| self.keys.contains(&key).then_some(name))
             .collect(),
             mouse: std::mem::take(&mut self.mouse),
         };
+        if typing {
+            input.keys.clear();
+        } else if self.held {
+            input.keys.push("MouseButton1");
+        }
         let now = Instant::now();
         self.play.advance(
             &mut self.model,
@@ -292,6 +422,7 @@ impl Client for Game {
         {
             g.window.set_title(text);
         }
+        self.audio.sync(&self.model);
         self.camera.follow(&self.model);
         let size = g.window.inner_size();
         self.scene.resize(&g.device, [size.width, size.height]);
@@ -301,6 +432,14 @@ impl Client for Game {
         self.blit
             .copy(&g.device, &mut enc, self.scene.view(), target);
         g.queue.submit([enc.finish()]);
+        self.hud.frame(
+            g,
+            target,
+            &mut self.play,
+            &mut self.model,
+            self.camera,
+            &mut self.pointer,
+        );
         if let Some(remaining) = &mut self.frames_left {
             *remaining = remaining.saturating_sub(1);
         }

@@ -525,7 +525,10 @@ impl ClassName {
                 return matches!(self, Model | Humanoid | Folder | ReplicatedStorage)
             }
             AnimationController => {
-                return matches!(self, Model | Humanoid | MeshPart | Folder | ReplicatedStorage)
+                return matches!(
+                    self,
+                    Model | Humanoid | MeshPart | Folder | ReplicatedStorage
+                )
             }
             Sky
             | Atmosphere
@@ -1452,7 +1455,12 @@ const SCROLL_PROPS: &[PropDef] = &[
     num("ScrollBarThickness", "Scrolling", 12.),
     flag("ScrollingEnabled", "Scrolling", true),
     choice("ScrollingDirection", "Scrolling", &["X", "Y", "XY"], 2),
-    choice("AutomaticCanvasSize", "Scrolling", &["None", "X", "Y", "XY"], 0),
+    choice(
+        "AutomaticCanvasSize",
+        "Scrolling",
+        &["None", "X", "Y", "XY"],
+        0,
+    ),
 ];
 const BILLBOARD_PROPS: &[PropDef] = &[
     flag("Enabled", "Behavior", true),
@@ -1581,7 +1589,14 @@ const SOUND_SERVICE_PROPS: &[PropDef] = &[
     choice(
         "AmbientReverb",
         "Data",
-        &["NoReverb", "GenericReverb", "Room", "Hallway", "Cave", "Arena"],
+        &[
+            "NoReverb",
+            "GenericReverb",
+            "Room",
+            "Hallway",
+            "Cave",
+            "Arena",
+        ],
         0,
     ),
     num("DistanceFactor", "Data", 3.33),

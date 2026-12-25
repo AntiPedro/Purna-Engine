@@ -142,9 +142,8 @@ impl Voxels {
         material: Option<u8>,
     ) -> Result<(), &'static str> {
         let half = size.map(|v| v.abs() * 0.5);
-        let extent = std::array::from_fn(|i| {
-            (0..3).map(|a| axes[a][i].abs() * half[a]).sum::<f32>()
-        });
+        let extent =
+            std::array::from_fn(|i| (0..3).map(|a| axes[a][i].abs() * half[a]).sum::<f32>());
         self.fill(center, extent, material, |d| {
             (0..3).all(|a| {
                 let along: f32 = (0..3).map(|i| d[i] * axes[a][i]).sum();
@@ -258,6 +257,24 @@ pub fn read(m: &DataModel, id: InstanceId) -> Voxels {
     }
 }
 
+/// Like [`read`] for callers that only look: the last decoded grid is reused while the stored text
+/// is unchanged, so `ReadVoxel` does not parse the whole terrain on every call.
+pub fn shared(m: &DataModel, id: InstanceId) -> Arc<Voxels> {
+    static LAST: Mutex<Option<(String, Arc<Voxels>)>> = Mutex::new(None);
+    let Some(Value::Text(text)) = m.property(id, "Voxels") else {
+        return Default::default();
+    };
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((key, voxels)) = last.as_ref() {
+        if key == text {
+            return voxels.clone();
+        }
+    }
+    let voxels = Arc::new(Voxels::decode(text));
+    *last = Some((text.clone(), voxels.clone()));
+    voxels
+}
+
 /// Meshes of the terrain, one per material, shared by the renderer and physics.
 pub type Meshes = Arc<Vec<(u8, crate::Geometry)>>;
 
@@ -303,10 +320,44 @@ mod tests {
         assert_eq!(v.material_at([5., 1., 1.]), Some(4));
         v.fill_ball([2., 2., 2.], 1., None).unwrap();
         assert_eq!(v.len(), 1);
-        assert!(v
-            .fill_block([0.; 3], AXES, [1e6; 3], Some(4))
-            .is_err());
+        assert!(v.fill_block([0.; 3], AXES, [1e6; 3], Some(4)).is_err());
         assert!(Voxels::decode("junk;1 2;0 0 0 1 999;").is_empty());
+    }
+
+    #[test]
+    #[ignore = "benchmark"]
+    fn terrain_cost() {
+        let mut v = Voxels::default();
+        v.fill_block([0.; 3], AXES, [200., 40., 200.], Some(4))
+            .unwrap();
+        let mut m = DataModel::new();
+        let id = find(&m).expect("terrain");
+        m.set_property(id, "Voxels", Value::Text(v.encode()))
+            .unwrap();
+        let start = std::time::Instant::now();
+        let mut hits = 0;
+        for i in 0..1000 {
+            let at = [(i % 40) as f32 * 4. - 80., 1., 1.];
+            hits += usize::from(shared(&m, id).material_at(at).is_some());
+        }
+        println!(
+            "terrain: {} voxels, 1000 ReadVoxel = {:.2} ms ({hits} hits)",
+            v.len(),
+            start.elapsed().as_secs_f64() * 1000.
+        );
+    }
+
+    #[test]
+    fn shared_grid_follows_edits() {
+        let mut m = DataModel::new();
+        let id = find(&m).expect("terrain");
+        assert!(shared(&m, id).is_empty());
+        for (text, filled) in [("0 0 0 1 4;", 1), ("0 0 0 3 4;", 3)] {
+            m.set_property(id, "Voxels", Value::Text(text.into()))
+                .unwrap();
+            assert_eq!(shared(&m, id).len(), filled);
+            assert_eq!(*shared(&m, id), read(&m, id));
+        }
     }
 
     #[test]

@@ -72,6 +72,23 @@ fn sound_plays_pauses_resumes_loops_and_ends() {
 }
 
 #[test]
+fn play_restarts_a_playing_sound() {
+    let src = cpp!(
+        r#"
+    auto s = make("Sound");
+    s["TimeLength"] = 1;
+    s.Call("Play");
+    co_await task::wait(.6);
+    s.Call("Play");
+    P(flag(s, "IsPlaying"), num(s, "TimePosition") < .1);
+    co_await task::wait(.6);
+    P(flag(s, "IsPlaying"));
+"#
+    );
+    assert_eq!(play(src, 2.), ["true true", "true"]);
+}
+
+#[test]
 fn playing_property_and_sound_service_drive_a_sound() {
     let src = cpp!(
         r#"
@@ -415,10 +432,7 @@ fn effects_surface_light_and_animation_controller_are_scriptable() {
     P(bool(control.FindFirstChildOfClass("Animator")), flag(track, "IsPlaying"));
 "#
     );
-    assert_eq!(
-        play(src, 0.2),
-        ["1.5 -1 8 0.5", "1 24 true", "true true"]
-    );
+    assert_eq!(play(src, 0.2), ["1.5 -1 8 0.5", "1 24 true", "true true"]);
 }
 
 #[test]
@@ -632,7 +646,9 @@ fn terrain_is_filled_and_read_from_cpp() {
 
 #[test]
 fn animation_tracks_pose_an_imported_rig() {
-    use purna_core::asset::{Channel, Clip, Influence, Interpolation, Joint, MeshAsset, Path, Rig, RigNode};
+    use purna_core::asset::{
+        Channel, Clip, Influence, Interpolation, Joint, MeshAsset, Path, Rig, RigNode,
+    };
     use purna_core::ClassName as K;
     let identity = [
         [1., 0., 0., 0.],
@@ -671,7 +687,11 @@ fn animation_tracks_pose_an_imported_rig() {
                 values: vec![[0.; 4], [1., 0., 0., 0.]],
             }],
         }],
-        corners: vec![corner([0.; 3]), corner([0.5, 0., 0.]), corner([0., 0.5, 0.])],
+        corners: vec![
+            corner([0.; 3]),
+            corner([0.5, 0., 0.]),
+            corner([0., 0.5, 0.]),
+        ],
         normalize: identity,
     };
     d.set_asset(

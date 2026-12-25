@@ -144,13 +144,10 @@ impl Rig {
                 .enumerate()
                 .all(|(i, n)| n.parent.is_none_or(|p| (p as usize) < i))
             && self.joints.iter().all(|j| {
-                (j.node as usize) < nodes
-                    && j.inverse_bind.iter().flatten().all(|v| v.is_finite())
+                (j.node as usize) < nodes && j.inverse_bind.iter().flatten().all(|v| v.is_finite())
             })
             && self.corners.iter().all(|c| {
-                c.joints
-                    .iter()
-                    .all(|&j| usize::from(j) < self.joints.len())
+                c.joints.iter().all(|&j| usize::from(j) < self.joints.len())
                     && c.position.iter().chain(&c.weights).all(|v| v.is_finite())
             })
             && self.clips.len() <= 256
@@ -168,8 +165,7 @@ impl MeshAsset {
             (s.start as usize)
                 .checked_add(s.count as usize)
                 .is_some_and(|end| end <= vertices)
-                && s.texture
-                    .is_none_or(|t| (t as usize) < self.textures.len())
+                && s.texture.is_none_or(|t| (t as usize) < self.textures.len())
                 && s.color
                     .iter()
                     .chain([&s.metallic, &s.roughness])

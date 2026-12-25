@@ -538,8 +538,7 @@ impl World {
                 _ => default,
             };
             let terrain = d.class(id) == Some(C::Terrain);
-            let fixed =
-                terrain || d.class(id) == Some(C::SpawnLocation) || flag("Anchored", false);
+            let fixed = terrain || d.class(id) == Some(C::SpawnLocation) || flag("Anchored", false);
             if fixed {
                 self.mobile.remove(&id);
             } else {
