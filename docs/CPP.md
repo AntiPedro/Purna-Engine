@@ -71,10 +71,24 @@ Timers advance with frame time just before `Update`, inside that entry's instruc
 - `wasmi` measured on a 2-core Linux sandbox (release): a float loop runs about 6x slower than native,
   and a property get + set pair costs about 6 us (it still goes through the Luau object layer). See
   [PERFORMANCE.md](PERFORMANCE.md).
-- Not verified: Windows, macOS, other wasi-sdk versions. The download/verify/unpack path was run
-  on Linux x86_64 only.
+- Download, checksum verification and extraction of wasi-sdk 27.0 were tested on Linux x86_64
+  and Windows 11 x86_64 (Rust GNU, MinGW-w64 GCC 15.2). The Windows run covered the editor's
+  Play controls in tests and the CLI. Interactive rendering, MSVC, macOS and other SDK versions
+  remain unverified.
 
 ## Tests
 
 `crates/purna_script/src/cpp_tests.rs` (host ABI from hand-written wasm needs no SDK; the C++ tests need
 wasi-sdk and fail instead of skipping when `PURNA_REQUIRE_WASI=1`).
+
+To repeat the Windows check in PowerShell with the GNU Rust toolchain and MinGW-w64 on PATH,
+run these commands from the repository root. The toolchain selection lasts for this shell only.
+
+```powershell
+$env:RUSTUP_TOOLCHAIN = "stable-x86_64-pc-windows-gnu"
+cargo build --workspace --locked
+cargo run --locked -p purna -- sdk
+$env:PURNA_REQUIRE_WASI = "1"
+cargo test -p purna_editor cpp_script_is_inserted_saved_and_played
+cargo test --workspace
+```

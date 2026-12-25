@@ -282,3 +282,10 @@ Remaining: exact draw-call telemetry, interactive GPU and desktop QA, complete c
 ## Doğrulama
 
 Linux: `cargo test -p purna_core -p purna_physics -p purna_script` — 11 çekirdek, 15 fizik, 12 Luau testi geçti. Bu sonuç editör, GPU veya Windows testi değildir. Windows EXE ve etkileşimli masaüstü doğrulaması yapılmadı. Push yapılmadı.
+
+## Aşama 1 — Windows ve C++ Play
+
+- Windows 11 Pro x64, i5-11400H, Rust stable GNU / MinGW-w64 GCC 15.2. MSVC için Windows SDK kitaplıkları eksikti. Yerel dev derlemesinde `CARGO_PROFILE_DEV_OPT_LEVEL=0` ve `CARGO_PROFILE_DEV_DEBUG=0` kullanıldı.
+- `purna sdk` wasi-sdk 27.0'ı indirip doğruladı ve kurdu. Kayıtlı örnek 0 CLI'da 120 kare / 240 adım çalıştı. Editör testi kayıt sonrası derleme, Start, Update ve Stop'u denetliyor.
+- Derleme, fmt, Clippy ve `PURNA_REQUIRE_WASI=1` ile 186 test geçti. Dört benchmark atlandı. Altı örnek kazanıldı. Etkileşimli pencere elle denenmedi. C++ Script ekle, kaydet, yeniden aç, Play'de mavi CppPart hareketini ve Stop'ta kaybolduğunu kontrol et.
+- Sıradaki aşama 2. `docs/LUAU.md` sırasını izle.
