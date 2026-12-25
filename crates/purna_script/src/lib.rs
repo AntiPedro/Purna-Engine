@@ -63,6 +63,10 @@ struct Api {
     player: Option<player::Controller>,
     systems: services::Systems,
     gameplay: gameplay::Gameplay,
+    /// Viewport size in pixels, for `AbsolutePosition` and `AbsoluteSize`.
+    screen: [f32; 2],
+    /// The focused `TextBox`.
+    focus: Option<Id>,
 }
 impl Api {
     fn detector(&mut self, i: Id, k: &str) {
@@ -111,6 +115,20 @@ impl Api {
             },
         );
         Ok(self.serial)
+    }
+    fn move_focus(&mut self, next: Option<Id>, enter: bool) {
+        if self.focus == next {
+            return;
+        }
+        if let Some(old) = self.focus.take() {
+            if self.d.class(old).is_some() {
+                self.mirror(old, "FocusLost", &[ScriptValue::Boolean(enter)])
+            }
+        }
+        self.focus = next;
+        if let Some(new) = next {
+            self.mirror(new, "Focused", &[])
+        }
     }
     fn has_listener(&self, target: &Key, event: &str) -> bool {
         self.listeners
@@ -248,6 +266,40 @@ impl Runtime {
         });
     }
 
+    /// Delivers a GUI signal raised by the host (click, hover, scroll ...).
+    pub fn gui(
+        &mut self,
+        d: &mut DataModel,
+        id: Id,
+        event: &str,
+        point: Option<[f32; 2]>,
+    ) -> Vec<Message> {
+        self.enter(d);
+        {
+            let mut a = self.api.lock().unwrap();
+            if a.d.class(id).is_some() {
+                let args: Vec<_> = point
+                    .into_iter()
+                    .flat_map(|[x, y]| [ScriptValue::Number(x.into()), ScriptValue::Number(y.into())])
+                    .collect();
+                a.mirror(id, event, &args)
+            }
+        }
+        self.finish(d)
+    }
+    /// The focused `TextBox`, if any.
+    pub fn focus(&self) -> Option<Id> {
+        self.api.lock().unwrap().focus
+    }
+    /// Moves keyboard focus, raising `FocusLost(enterPressed)` and `Focused`.
+    pub fn set_focus(&mut self, d: &mut DataModel, next: Option<Id>, enter: bool) -> Vec<Message> {
+        self.enter(d);
+        self.api.lock().unwrap().move_focus(next, enter);
+        self.finish(d)
+    }
+    pub fn set_screen(&mut self, size: [f32; 2]) {
+        self.api.lock().unwrap().screen = size;
+    }
     pub fn set_character(&mut self, id: Id) -> ApiResult<()> {
         self.api.lock().unwrap().character = Some(id);
         Ok(())

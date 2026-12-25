@@ -47,6 +47,19 @@ impl Api {
     pub fn game_member(&self, i: Id, k: &str) -> Option<ScriptValue> {
         let seat = self.gameplay.seat;
         match (self.d.class(i)?, k) {
+            (class, "AbsoluteSize" | "AbsolutePosition") if class.is_gui_object() => {
+                let size = if self.screen[0] > 0. {
+                    self.screen
+                } else {
+                    [1280., 720.]
+                };
+                let rect = purna_core::gui::screen(&self.d, size)
+                    .into_iter()
+                    .find(|item| item.id == i)
+                    .map_or([0.; 4], |item| item.rect);
+                let at = if k == "AbsoluteSize" { 2 } else { 0 };
+                Some(ScriptValue::Vector([rect[at], rect[at + 1], 0.]))
+            }
             (C::Seat | C::VehicleSeat, "Occupant") => {
                 Some(obj(seat.filter(|s| s.0 == i).map(|s| s.1)))
             }

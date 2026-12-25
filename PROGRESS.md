@@ -304,3 +304,20 @@ Linux: `cargo test -p purna_core -p purna_physics -p purna_script` — 11 çekir
 - Kalan boş class'lar: Sky, Clouds, DepthOfFieldEffect, HumanoidDescription, SurfaceAppearance, Teams, SoundService, Terrain.
 - GUI class'larına (TextBox, ImageButton, ScrollingFrame, UI*, BillboardGui, SurfaceGui) dokunulmadı: yerel `feat/gui-batch` işi GitHub'da yok.
 - Aşama 4 başlamadı.
+
+---
+
+# feat/gui-batch oturumu (derlenmedi, test edilmedi)
+
+Not: `feat/gui-batch` remote'ta yoktu; dal `main`'den açıldı. Başka bir makinede commit edilmemiş
+GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla karşılaştırın.
+
+## 1. GUI entegrasyonu
+
+- Yapıldı: `Value::UDim2`, GUI property tabloları, `purna_core::gui` layout'u (liste, ızgara, dolgu,
+  ölçek, en-boy, kırpma, kaydırma), editörde ScreenGui/BillboardGui/SurfaceGui çizimi, Play'de
+  tıklama/hover/TextBox/kaydırma sinyalleri, C++ `UDim2`/`UDim`/`Vector2`, `AbsoluteSize`,
+  `TextBox:CaptureFocus/ReleaseFocus/IsFocused`.
+- Kalan: dışa aktarılan oyuncu (`purna` CLI) GUI çizmiyor. ScreenGui `IgnoreGuiInset`/`ResetOnSpawn`
+  etkisiz. `Image` yalnızca proje içi göreli PNG yolu okur. `Font`, `ScaleType` Slice/Tile/Fit/Crop yok.
+- **Derlenmedi, test edilmedi.**

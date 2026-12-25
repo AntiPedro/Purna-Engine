@@ -11,6 +11,7 @@ mod mesh;
 mod post;
 mod skin;
 mod spatial;
+pub use glam;
 pub use glam::Vec3;
 use glam::{EulerRot, Mat4, Quat};
 pub use gpu::Renderer;

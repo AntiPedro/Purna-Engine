@@ -301,6 +301,15 @@ impl Api {
                 self.sound(x.id()?, "Play")?
             }
             ("Sound", "Play" | "Pause" | "Resume" | "Stop") => self.sound(t.id()?, k)?,
+            ("TextBox", "CaptureFocus") => self.move_focus(Some(t.id()?), false),
+            ("TextBox", "ReleaseFocus") => {
+                if self.focus == Some(t.id()?) {
+                    self.move_focus(None, false)
+                }
+            }
+            ("TextBox", "IsFocused") => {
+                return Ok(ScriptValue::Boolean(self.focus == Some(t.id()?)))
+            }
             ("ParticleEmitter", "Emit" | "Clear" | "GetParticleCount") => {
                 let i = t.id()?;
                 let life = self.num(i, "Lifetime");

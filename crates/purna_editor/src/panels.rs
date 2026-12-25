@@ -419,9 +419,26 @@ fn edit_value(ui: &mut Ui, name: &str, kind: &PropKind, value: &mut Value) -> bo
             changed
         }
         (PropKind::Color3(_), Value::Color3(c)) => ui.color_edit_button_rgb(c).changed(),
+        (PropKind::UDim2(_) | PropKind::UDim(_), Value::UDim2(v)) => {
+            let shown = if matches!(kind, PropKind::UDim(_)) {
+                2
+            } else {
+                4
+            };
+            let mut changed = false;
+            ui.horizontal_wrapped(|ui| {
+                for (i, part) in v.iter_mut().take(shown).enumerate() {
+                    let drag = egui::DragValue::new(part)
+                        .speed(if i % 2 == 0 { 0.01 } else { 1. })
+                        .prefix(["XS ", "XO ", "YS ", "YO "][i]);
+                    changed |= ui.add(drag).changed();
+                }
+            });
+            changed
+        }
         (PropKind::Enum(options, _), Value::Enum(i)) => {
             let mut changed = false;
-            egui::ComboBox::from_id_salt(options.as_ptr())
+            egui::ComboBox::from_id_salt(name)
                 .selected_text(options.get(*i).copied().unwrap_or("?"))
                 .show_ui(ui, |ui| {
                     for (idx, opt) in options.iter().enumerate() {

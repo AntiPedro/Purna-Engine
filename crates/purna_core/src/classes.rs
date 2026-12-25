@@ -111,6 +111,7 @@ pub enum ClassName {
     Sound,
     SoundGroup,
     Configuration,
+    Team,
 }
 
 impl ClassName {
@@ -123,7 +124,11 @@ impl ClassName {
             ),
             p("Archivable", "Behavior", PropKind::Bool(true)),
         ];
-        COMMON.iter().chain(self.schema()).chain(self.extra())
+        COMMON
+            .iter()
+            .chain(self.schema())
+            .chain(self.extra())
+            .chain(self.detail())
     }
     /// Classes users can insert from the Explorer context menu.
     pub const INSERTABLE: &'static [ClassName] = &[
@@ -203,6 +208,7 @@ impl ClassName {
         ClassName::Sound,
         ClassName::SoundGroup,
         ClassName::Configuration,
+        ClassName::Team,
         ClassName::Attachment,
         ClassName::Constraint,
         ClassName::Vehicle,
@@ -300,6 +306,7 @@ impl ClassName {
             ClassName::Sound => "Sound",
             ClassName::SoundGroup => "SoundGroup",
             ClassName::Configuration => "Configuration",
+            ClassName::Team => "Team",
             ClassName::DataModel => "DataModel",
             ClassName::Workspace => "Workspace",
             ClassName::Players => "Players",
@@ -414,8 +421,17 @@ impl ClassName {
                 Some("Effects")
             }
             Sound | SoundGroup => Some("Sound"),
+            Team => Some("Teams"),
             _ => None,
         }
+    }
+    /// GUI classes that occupy a rectangle on screen.
+    pub fn is_gui_object(self) -> bool {
+        use ClassName::*;
+        matches!(
+            self,
+            Frame | TextLabel | TextButton | ImageLabel | ImageButton | TextBox | ScrollingFrame
+        )
     }
     /// Classes with a physical body (position, size, collision): rendered, simulated and weldable.
     pub fn is_base_part(self) -> bool {
@@ -436,6 +452,20 @@ impl ClassName {
         match self {
             ClassName::Seat => SEAT_PROPS,
             ClassName::VehicleSeat => VEHICLE_SEAT_PROPS,
+            ClassName::ScreenGui => SCREEN_PROPS,
+            c if c.is_gui_object() => GUI_OBJECT_PROPS,
+            _ => &[],
+        }
+    }
+    /// Properties specific to text, image and scrolling GUI objects.
+    fn detail(self) -> &'static [PropDef] {
+        match self {
+            ClassName::TextLabel => TEXT_PROPS,
+            ClassName::TextButton => TEXT_BUTTON_PROPS,
+            ClassName::TextBox => TEXT_BOX_PROPS,
+            ClassName::ImageLabel => IMAGE_PROPS,
+            ClassName::ImageButton => IMAGE_BUTTON_PROPS,
+            ClassName::ScrollingFrame => SCROLL_PROPS,
             _ => &[],
         }
     }
@@ -459,6 +489,7 @@ impl ClassName {
     fn accepts_child_of(self, child: Self) -> bool {
         use ClassName::*;
         match child {
+            Team => return self == Teams,
             WedgePart | CornerWedgePart | TrussPart | Seat | VehicleSeat | Tool | Accessory => {
                 return matches!(
                     self,
@@ -736,7 +767,20 @@ impl ClassName {
             | ClassName::Frame
             | ClassName::TextLabel
             | ClassName::TextButton
-            | ClassName::ImageLabel => GUI_PROPS,
+            | ClassName::ImageLabel
+            | ClassName::TextBox
+            | ClassName::ImageButton
+            | ClassName::ScrollingFrame => GUI_PROPS,
+            ClassName::BillboardGui => BILLBOARD_PROPS,
+            ClassName::SurfaceGui => SURFACE_GUI_PROPS,
+            ClassName::UIListLayout => LIST_LAYOUT_PROPS,
+            ClassName::UIGridLayout => GRID_LAYOUT_PROPS,
+            ClassName::UIPadding => PADDING_PROPS,
+            ClassName::UICorner => CORNER_PROPS,
+            ClassName::UIStroke => STROKE_PROPS,
+            ClassName::UIScale => SCALE_PROPS,
+            ClassName::UIAspectRatioConstraint => ASPECT_PROPS,
+            ClassName::UIGradient => GRADIENT_PROPS,
             ClassName::Script | ClassName::LocalScript => SCRIPT_PROPS,
             ClassName::ModuleScript => MODULE_PROPS,
             ClassName::Motor6D => &[
@@ -804,6 +848,10 @@ pub enum PropKind {
     Text(&'static str),
     Vector3([f32; 3]),
     Color3([f32; 3]),
+    /// `[scale x, offset x, scale y, offset y]`.
+    UDim2([f32; 4]),
+    /// `[scale, offset]`, stored as a [`Value::UDim2`] with zero Y.
+    UDim([f32; 2]),
     /// Options and the default option index.
     Enum(&'static [&'static str], usize),
 }
@@ -825,6 +873,8 @@ impl PropDef {
             PropKind::Text(s) => Value::Text(s.to_owned()),
             PropKind::Vector3(v) => Value::Vector3(v),
             PropKind::Color3(c) => Value::Color3(c),
+            PropKind::UDim2(u) => Value::UDim2(u),
+            PropKind::UDim([s, o]) => Value::UDim2([s, o, 0., 0.]),
             PropKind::Enum(_, i) => Value::Enum(i),
         }
     }
@@ -835,6 +885,7 @@ impl PropDef {
             Value::Vector3(a) | Value::Color3(a) if !a.iter().all(|n| n.is_finite()) => {
                 return false
             }
+            Value::UDim2(a) if !a.iter().all(|n| n.is_finite()) => return false,
             _ => (),
         }
         match (&self.kind, v) {
@@ -842,7 +893,8 @@ impl PropDef {
             | (PropKind::Number(_), Value::Number(_))
             | (PropKind::Text(_), Value::Text(_))
             | (PropKind::Vector3(_), Value::Vector3(_))
-            | (PropKind::Color3(_), Value::Color3(_)) => true,
+            | (PropKind::Color3(_), Value::Color3(_))
+            | (PropKind::UDim2(_) | PropKind::UDim(_), Value::UDim2(_)) => true,
             (PropKind::Enum(opts, _), Value::Enum(i)) => *i < opts.len(),
             _ => false,
         }
@@ -857,6 +909,8 @@ pub enum Value {
     Text(String),
     Vector3([f32; 3]),
     Color3([f32; 3]),
+    /// `[scale x, offset x, scale y, offset y]` (also holds a `UDim` in the X pair).
+    UDim2([f32; 4]),
     /// Index into the property's option list.
     Enum(usize),
 }
@@ -1280,4 +1334,167 @@ const ATMOSPHERE_PROPS: &[PropDef] = &[
         "Appearance",
         PropKind::Color3([0.7843, 0.6667, 0.4235]),
     ),
+];
+
+const fn flag(name: &'static str, category: &'static str, default: bool) -> PropDef {
+    p(name, category, PropKind::Bool(default))
+}
+const fn num(name: &'static str, category: &'static str, default: f64) -> PropDef {
+    p(name, category, PropKind::Number(default))
+}
+const fn text(name: &'static str, category: &'static str, default: &'static str) -> PropDef {
+    p(name, category, PropKind::Text(default))
+}
+const fn rgb(name: &'static str, category: &'static str, default: [f32; 3]) -> PropDef {
+    p(name, category, PropKind::Color3(default))
+}
+const fn vec3(name: &'static str, category: &'static str, default: [f32; 3]) -> PropDef {
+    p(name, category, PropKind::Vector3(default))
+}
+const fn choice(
+    name: &'static str,
+    category: &'static str,
+    options: &'static [&'static str],
+    default: usize,
+) -> PropDef {
+    p(name, category, PropKind::Enum(options, default))
+}
+const fn udim(name: &'static str, category: &'static str, scale: f32, offset: f32) -> PropDef {
+    p(name, category, PropKind::UDim([scale, offset]))
+}
+const fn udim2(name: &'static str, category: &'static str, value: [f32; 4]) -> PropDef {
+    p(name, category, PropKind::UDim2(value))
+}
+
+const X_ALIGN: &[&str] = &["Left", "Center", "Right"];
+const Y_ALIGN: &[&str] = &["Top", "Center", "Bottom"];
+const SCALE_TYPE: &[&str] = &["Stretch", "Slice", "Tile", "Fit", "Crop"];
+const FILL: &[&str] = &["Horizontal", "Vertical"];
+const SORT: &[&str] = &["Name", "Custom", "LayoutOrder"];
+
+const SCREEN_PROPS: &[PropDef] = &[
+    num("DisplayOrder", "Data", 0.),
+    flag("IgnoreGuiInset", "Data", false),
+    flag("ResetOnSpawn", "Behavior", true),
+];
+const GUI_OBJECT_PROPS: &[PropDef] = &[
+    flag("Visible", "Appearance", true),
+    udim2("Position", "Transform", [0.; 4]),
+    udim2("Size", "Transform", [0., 200., 0., 50.]),
+    vec3("AnchorPoint", "Transform", [0.; 3]),
+    rgb("BackgroundColor3", "Appearance", [0.64, 0.635, 0.647]),
+    num("BackgroundTransparency", "Appearance", 0.),
+    rgb("BorderColor3", "Appearance", [0.1, 0.16, 0.2]),
+    num("BorderSizePixel", "Appearance", 0.),
+    num("ZIndex", "Appearance", 1.),
+    num("LayoutOrder", "Data", 0.),
+    flag("ClipsDescendants", "Appearance", false),
+];
+macro_rules! text_props {
+    ($($extra:expr),*) => {
+        &[
+            rgb("TextColor3", "Text", [0.11, 0.11, 0.13]),
+            num("TextSize", "Text", 14.),
+            num("TextTransparency", "Text", 0.),
+            choice("TextXAlignment", "Text", X_ALIGN, 1),
+            choice("TextYAlignment", "Text", Y_ALIGN, 1),
+            flag("TextWrapped", "Text", false),
+            flag("TextScaled", "Text", false),
+            $($extra),*
+        ]
+    };
+}
+const TEXT_PROPS: &[PropDef] = text_props!();
+const TEXT_BUTTON_PROPS: &[PropDef] = text_props!(
+    flag("AutoButtonColor", "Behavior", true),
+    flag("Active", "Behavior", true)
+);
+const TEXT_BOX_PROPS: &[PropDef] = text_props!(
+    text("PlaceholderText", "Text", ""),
+    flag("ClearTextOnFocus", "Behavior", true),
+    flag("TextEditable", "Behavior", true),
+    flag("MultiLine", "Behavior", false)
+);
+const IMAGE_PROPS: &[PropDef] = &[
+    text("Image", "Image", ""),
+    rgb("ImageColor3", "Image", [1.; 3]),
+    num("ImageTransparency", "Image", 0.),
+    choice("ScaleType", "Image", SCALE_TYPE, 0),
+];
+const IMAGE_BUTTON_PROPS: &[PropDef] = &[
+    text("Image", "Image", ""),
+    rgb("ImageColor3", "Image", [1.; 3]),
+    num("ImageTransparency", "Image", 0.),
+    choice("ScaleType", "Image", SCALE_TYPE, 0),
+    flag("AutoButtonColor", "Behavior", true),
+    flag("Active", "Behavior", true),
+];
+const SCROLL_PROPS: &[PropDef] = &[
+    udim2("CanvasSize", "Scrolling", [0., 0., 2., 0.]),
+    vec3("CanvasPosition", "Scrolling", [0.; 3]),
+    num("ScrollBarThickness", "Scrolling", 12.),
+    flag("ScrollingEnabled", "Scrolling", true),
+    choice("ScrollingDirection", "Scrolling", &["X", "Y", "XY"], 2),
+    choice("AutomaticCanvasSize", "Scrolling", &["None", "X", "Y", "XY"], 0),
+];
+const BILLBOARD_PROPS: &[PropDef] = &[
+    flag("Enabled", "Behavior", true),
+    udim2("Size", "Transform", [0., 200., 0., 50.]),
+    vec3("StudsOffset", "Transform", [0.; 3]),
+    flag("AlwaysOnTop", "Appearance", false),
+    num("MaxDistance", "Behavior", 1000.),
+    text("Adornee", "Data", ""),
+];
+const SURFACE_GUI_PROPS: &[PropDef] = &[
+    flag("Enabled", "Behavior", true),
+    choice("Face", "Data", FACES, 5),
+    num("PixelsPerStud", "Data", 50.),
+    flag("AlwaysOnTop", "Appearance", false),
+    text("Adornee", "Data", ""),
+];
+const LIST_LAYOUT_PROPS: &[PropDef] = &[
+    choice("FillDirection", "Layout", FILL, 1),
+    udim("Padding", "Layout", 0., 0.),
+    choice("HorizontalAlignment", "Layout", X_ALIGN, 0),
+    choice("VerticalAlignment", "Layout", Y_ALIGN, 0),
+    choice("SortOrder", "Layout", SORT, 2),
+];
+const GRID_LAYOUT_PROPS: &[PropDef] = &[
+    udim2("CellSize", "Layout", [0., 100., 0., 100.]),
+    udim2("CellPadding", "Layout", [0., 5., 0., 5.]),
+    choice("FillDirection", "Layout", FILL, 0),
+    num("FillDirectionMaxCells", "Layout", 0.),
+    choice("HorizontalAlignment", "Layout", X_ALIGN, 0),
+    choice("VerticalAlignment", "Layout", Y_ALIGN, 0),
+    choice("SortOrder", "Layout", SORT, 2),
+];
+const PADDING_PROPS: &[PropDef] = &[
+    udim("PaddingLeft", "Layout", 0., 0.),
+    udim("PaddingRight", "Layout", 0., 0.),
+    udim("PaddingTop", "Layout", 0., 0.),
+    udim("PaddingBottom", "Layout", 0., 0.),
+];
+const CORNER_PROPS: &[PropDef] = &[udim("CornerRadius", "Appearance", 0., 8.)];
+const STROKE_PROPS: &[PropDef] = &[
+    flag("Enabled", "Behavior", true),
+    rgb("Color", "Appearance", [0.; 3]),
+    num("Thickness", "Appearance", 1.),
+    num("Transparency", "Appearance", 0.),
+];
+const SCALE_PROPS: &[PropDef] = &[num("Scale", "Data", 1.)];
+const ASPECT_PROPS: &[PropDef] = &[
+    num("AspectRatio", "Data", 1.),
+    choice(
+        "AspectType",
+        "Data",
+        &["FitWithinMaxSize", "ScaleWithParentSize"],
+        0,
+    ),
+    choice("DominantAxis", "Data", &["Width", "Height"], 0),
+];
+const GRADIENT_PROPS: &[PropDef] = &[
+    flag("Enabled", "Behavior", true),
+    rgb("Color0", "Appearance", [1.; 3]),
+    rgb("Color1", "Appearance", [0.4; 3]),
+    num("Rotation", "Appearance", 0.),
 ];

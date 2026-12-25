@@ -82,6 +82,7 @@ fn supported(class: &str, name: &str) -> bool {
             "LoadAnimation" | "GetPlayingAnimationTracks" | "StepAnimations"
         ),
         "AnimationController" => name == "LoadAnimation",
+        "TextBox" => matches!(name, "CaptureFocus" | "ReleaseFocus" | "IsFocused"),
         "AnimationTrack" => matches!(name, "Play" | "Stop" | "AdjustSpeed" | "AdjustWeight"),
         "Sound" => matches!(name, "Play" | "Stop" | "Pause" | "Resume"),
         "SoundService" => name == "PlayLocalSound",

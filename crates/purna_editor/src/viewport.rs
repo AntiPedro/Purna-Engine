@@ -17,6 +17,8 @@ pub(super) struct Viewport {
     pub parts: usize,
     pub tree: u64,
     pub markers: Vec<InstanceId>,
+    /// GUI images loaded from project files.
+    pub images: std::collections::HashMap<String, Option<egui::TextureHandle>>,
 }
 impl Viewport {
     pub fn pick(&mut self, model: &DataModel, eye: Vec3, dir: Vec3) -> Option<(InstanceId, f32)> {
@@ -88,6 +90,7 @@ impl Editor {
     pub(super) fn document(&mut self, ui: &mut Ui) {
         let v = &mut self.viewport;
         let Some((scene, id)) = &v.scene else { return };
+
         let (rect, response) =
             ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
         if rect.width() < 1. || rect.height() < 1. {
@@ -200,10 +203,19 @@ impl Editor {
             );
             painter.galley(card.min + egui::vec2(12., 9.), galley, p.fg);
         }
+        let taken = self.gui_overlay(ui, rect, &response);
         if self.play.is_none() {
-            self.interact_scene(ui, rect, &response);
+            if !taken {
+                self.interact_scene(ui, rect, &response);
+            }
         } else {
-            self.play_pointer(rect, &response);
+            if taken {
+                if let Some(state) = self.play.as_mut() {
+                    state.pointer_down = false;
+                }
+            } else {
+                self.play_pointer(rect, &response);
+            }
             if let Some(Value::Text(text)) = self
                 .model
                 .child(self.model.service(C::StarterGui), "HUD")

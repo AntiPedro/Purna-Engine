@@ -190,6 +190,26 @@ impl Play {
         self.log("Client", logs);
         self.pump(d);
     }
+    /// A GUI signal from the host; `point` is passed for mouse signals.
+    pub fn gui(&mut self, d: &mut DataModel, id: InstanceId, event: &str, point: Option<[f32; 2]>) {
+        let logs = self.client.gui(d, id, event, point);
+        self.log("Client", logs);
+        self.pump(d);
+    }
+    /// The focused `TextBox`.
+    pub fn focus(&self) -> Option<InstanceId> {
+        self.client.focus()
+    }
+    pub fn set_focus(&mut self, d: &mut DataModel, id: Option<InstanceId>, enter: bool) {
+        let logs = self.client.set_focus(d, id, enter);
+        self.log("Client", logs);
+        self.pump(d);
+    }
+    /// Viewport size used by `AbsoluteSize`.
+    pub fn set_screen(&mut self, size: [f32; 2]) {
+        self.client.set_screen(size);
+        self.server.set_screen(size);
+    }
     /// Fractional display sample; paused views use the exact committed pose.
     pub fn presentation(&self) -> impl Iterator<Item = (InstanceId, [f32; 3], [f32; 4])> + '_ {
         self.physics.presentation(if self.paused {

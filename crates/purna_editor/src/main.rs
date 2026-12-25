@@ -4,6 +4,7 @@ mod i18n;
 use i18n::tr;
 mod capture;
 mod code;
+mod gui_view;
 mod icons;
 mod interaction;
 mod kit;
@@ -81,7 +82,11 @@ impl Editor {
             C::ModuleScript => self.model.service(C::ReplicatedStorage),
             C::LocalScript => self.model.service(C::StarterPlayer),
             C::ScreenGui => self.model.service(C::StarterGui),
-            C::Frame | C::TextButton | C::TextLabel | C::ImageLabel => {
+            C::BillboardGui | C::SurfaceGui => self
+                .selection
+                .filter(|id| self.model.class(*id).is_some_and(|c| c.accepts_child(class)))
+                .unwrap_or_else(|| self.model.service(C::StarterGui)),
+            c if c.is_gui_object() || c.data_category() == Some("GUI") && !matches!(c, C::BillboardGui | C::SurfaceGui) => {
                 if let Some(id) = self.selection.filter(|id| {
                     self.model
                         .class(*id)

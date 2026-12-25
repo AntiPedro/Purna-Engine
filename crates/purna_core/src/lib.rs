@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use thiserror::Error;
 pub mod games;
+pub mod gui;
 mod project;
 pub mod schema;
 mod starter;

@@ -147,6 +147,17 @@ impl ScriptValue {
             }
             Self::Number(_) => Value::Number(self.num()?),
             Self::String(s) if s.len() <= 4096 => Value::Text(s.clone()),
+            // `UDim2` and `UDim` cross the ABI as arrays of four or two numbers.
+            Self::List(items) if matches!(old, Some(Value::UDim2(_))) => {
+                if !matches!(items.len(), 2 | 4) {
+                    return Err("expected UDim2 or UDim".into());
+                }
+                let mut v = [0.; 4];
+                for (slot, item) in v.iter_mut().zip(items) {
+                    *slot = item.num()? as f32;
+                }
+                Value::UDim2(v)
+            }
             Self::Vector(_) if matches!(old, Some(Value::Color3(_))) => Value::Color3(self.vec()?),
             Self::Vector(_) => Value::Vector3(self.vec()?),
             _ => return Err("invalid property value".into()),
@@ -168,6 +179,7 @@ impl From<&Value> for ScriptValue {
             Value::Number(n) => Self::Number(*n),
             Value::Enum(i) => Self::Number(*i as f64),
             Value::Vector3(a) | Value::Color3(a) => Self::Vector(*a),
+            Value::UDim2(a) => Self::List(a.iter().map(|&n| Self::Number(n.into())).collect()),
         }
     }
 }
