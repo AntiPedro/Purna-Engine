@@ -57,12 +57,12 @@ impl Voxels {
                 Some((start, length, m))
                     if m == material && start[0] == y && start[1] == z && start[2] + length == x
             );
-            match &mut run {
-                Some(current) if extends => current.1 += 1,
-                _ => {
-                    let done = run.replace(([y, z, x], 1, material));
-                    flush(done);
+            if extends {
+                if let Some(current) = run.as_mut() {
+                    current.1 += 1;
                 }
+            } else {
+                flush(run.replace(([y, z, x], 1, material)));
             }
         }
         flush(run);

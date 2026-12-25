@@ -40,6 +40,15 @@ fn array(d: &Device, layers: u32) -> Texture {
     })
 }
 
+fn level_of(texture: &Texture, mip: u32) -> TexelCopyTextureInfo<'_> {
+    TexelCopyTextureInfo {
+        texture,
+        mip_level: mip,
+        origin: Origin3d::ZERO,
+        aspect: TextureAspect::All,
+    }
+}
+
 fn bind(d: &Device, layout: &BindGroupLayout, texture: &Texture, sampler: &Sampler) -> BindGroup {
     let view = texture.create_view(&TextureViewDescriptor {
         dimension: Some(TextureViewDimension::D2Array),
@@ -170,15 +179,9 @@ impl Textures {
         let mut encoder = d.create_command_encoder(&Default::default());
         for mip in 0..LEVELS {
             let side = (SIDE >> mip).max(1);
-            let at = |texture| TexelCopyTextureInfo {
-                texture,
-                mip_level: mip,
-                origin: Origin3d::ZERO,
-                aspect: TextureAspect::All,
-            };
             encoder.copy_texture_to_texture(
-                at(&self.texture),
-                at(&next),
+                level_of(&self.texture, mip),
+                level_of(&next, mip),
                 Extent3d {
                     width: side,
                     height: side,
