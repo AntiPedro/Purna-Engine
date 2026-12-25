@@ -436,3 +436,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Studio UX 3 — Çoklu seçimde ortak özellikler tek işlemde değişir. Output bağlantıları benzersiz C++ adıyla satıra gider. İki test eklendi. PR #17 üzerinde CI bekleniyor.
 
 - Studio UX 4 — Üç şablon, Coin Run WAV kayıtları ve Play ses çıkışı bağlandı. C++ hata durumunda Play durur. Yeni testler CI için eklendi. Ses aygıtında dinlenmedi.
+
+- Studio UX 5 — docs/ilk-oyunun.md yeni sahneden bağımsız oyuna kadar C++ hedef örneğini anlatıyor. Elle renk değişimi, Stop, yeniden açma, paket ve Coin Run sesini kontrol edin.
