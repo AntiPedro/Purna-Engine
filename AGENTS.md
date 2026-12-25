@@ -1,8 +1,50 @@
-# Working on Purna
+# Purna Engine: agent guide
 
-- Start a topic branch from main. Keep one concern per Conventional Commit; never rewrite shared history.
-- Work from public specifications and independently authored code. Preserve existing file headers, credits and licenses. Record source and permission for new assets in `data/ASSETS-LICENSES.md`.
-- `purna_core` owns scene mutations; `purna_script` lends a model to Luau; `purna_runtime` drives Play. Keep renderer and runtime independent of editor panels. Never reorder persisted material/class IDs.
-- Add Luau assertions in `crates/purna_script/src/tests.rs` for every new script method. Check receiver ownership in `crates/purna/src/parity.rs`. A registration or source hit is not conformance.
-- Before **each** commit: `cargo fmt --all`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo test --workspace`. Stop on failure. Check `git diff --cached --check` and inspect staged files.
-- `cargo run --locked -p purna -- parity` is offline. `cargo run --locked -p purna_editor -- --bench --catch-up` needs an adapter. Distinguish offscreen, CPU-only, and presented-frame measurements. Report platform, hardware, settings and untested paths. See `docs/STATUS.md`.
+Roblox Studio-style game engine in Rust. Game code is moving from Luau to real C++20.
+Read this first and open other files only when the task needs them.
+
+## Map (`crates/`)
+| Crate | Job |
+|---|---|
+| `purna_core` | DataModel tree, classes and properties (`classes.rs`, `schema.rs`), projects, templates, example games (`games/*.cpp`), Luau player controller (`starter.rs`) |
+| `purna_script` | Scripting: C++ to wasm (`cpp.rs`, `sdk.rs`, `include/Purna.hpp`), Luau VM (`lib.rs`, `object.rs`, `services.rs`) |
+| `purna_runtime` | Fixed-step Play loop; editor independent |
+| `purna_physics` | Rapier world, joints and movers (`bindings.rs`), queries |
+| `purna_renderer` | Scene renderer: culling (`cull.rs`, `cull.wgsl`, `spatial.rs`), `scene.wgsl`, skinning, post |
+| `purna_render` | Model import, animation |
+| `purna_gfx` | Native graphics host |
+| `purna_editor` | Studio UI (`panels.rs`, `ribbon.rs`, `viewport.rs`, `play.rs`) |
+| `purna` | CLI: run, build/package, `sdk`, `parity` |
+| `purna_ai` | AI assistant transport |
+
+## State (check the code before relying on it)
+- C++ is the default for new Scripts and LocalScripts. wasi-sdk 27.0 downloads automatically.
+- Luau (`mlua`) is still required: C++ property and method access goes through it, and the
+  player controller and `ModuleScript` are Luau. Removal plan: `docs/LUAU.md`.
+- Windows is not verified for the latest code.
+
+## Read only when relevant
+C++ API: `docs/CPP.md` · Luau removal: `docs/LUAU.md` · classes: `docs/CLASSES.md` ·
+performance: `docs/PERFORMANCE.md` · design: `docs/architecture.md`.
+`PROGRESS.md` is long: read only its end.
+
+## Saving tokens
+- Search with `rg` first, then read only the matching line ranges.
+- Skip `target/`, `Cargo.lock`, images, `*.json` bench files and the `ci-logs` branch.
+- Show only errors and summary lines from build and test output.
+- Test the changed crate while working (`cargo test -p <crate>`).
+
+## Rules
+- Topic branch from main, one concern per Conventional Commit; never rewrite shared history.
+- Use public specifications and independently written code. Keep file headers, credits and
+  licenses. Record new assets in `data/ASSETS-LICENSES.md`.
+- `purna_core` owns scene changes. Keep renderer and runtime independent of editor panels.
+  Never reorder persisted material or class IDs.
+- New script method: add a test in `purna_script` (`tests.rs` for Luau, `cpp_tests.rs` for C++)
+  and check receiver ownership in `crates/purna/src/parity.rs`. Registration alone is not support.
+- Before each commit: `cargo fmt --all`,
+  `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo test --workspace`.
+  Stop on failure. Run `git diff --cached --check` and inspect staged files.
+- `purna parity` runs offline. The editor benchmark (`--bench --catch-up`) needs a GPU adapter.
+  Say what platform and hardware you measured, and what you did not test (see `docs/STATUS.md`).
+- At the end of a session, add a short handoff note to `PROGRESS.md`.
