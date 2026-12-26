@@ -163,6 +163,9 @@ pub enum ClassName {
     RigidConstraint,
     CylindricalConstraint,
     PlaneConstraint,
+    BlockMesh,
+    CylinderMesh,
+    SpecialMesh,
 }
 
 impl ClassName {
@@ -330,6 +333,9 @@ impl ClassName {
         ClassName::RigidConstraint,
         ClassName::CylindricalConstraint,
         ClassName::PlaneConstraint,
+        ClassName::BlockMesh,
+        ClassName::CylinderMesh,
+        ClassName::SpecialMesh,
     ];
 
     /// The class name as shown to users.
@@ -455,6 +461,9 @@ impl ClassName {
             ClassName::RigidConstraint => "RigidConstraint",
             ClassName::CylindricalConstraint => "CylindricalConstraint",
             ClassName::PlaneConstraint => "PlaneConstraint",
+            ClassName::BlockMesh => "BlockMesh",
+            ClassName::CylinderMesh => "CylinderMesh",
+            ClassName::SpecialMesh => "SpecialMesh",
 
             ClassName::BodyForce => "BodyForce",
             ClassName::BodyVelocity => "BodyVelocity",
@@ -615,6 +624,7 @@ impl ClassName {
             c if c.is_sound_effect() => Some("Sound"),
             BodyThrust | BodyGyro => Some("Physics"),
             BodyColors | ForceField => Some("Character"),
+            c if c.is_visual_mesh() => Some("Effects"),
             c if c.is_part_marker() => Some("Effects"),
             Explosion | Highlight => Some("Effects"),
             Team => Some("Teams"),
@@ -627,6 +637,12 @@ impl ClassName {
         matches!(
             self,
             Frame | TextLabel | TextButton | ImageLabel | ImageButton | TextBox | ScrollingFrame
+        )
+    }
+    pub fn is_visual_mesh(self) -> bool {
+        matches!(
+            self,
+            Self::BlockMesh | Self::CylinderMesh | Self::SpecialMesh
         )
     }
     pub fn is_sound_effect(self) -> bool {
@@ -693,6 +709,7 @@ impl ClassName {
                     SOUND_SWITCH
                 }
             }
+            c if c.is_visual_mesh() => VISUAL_MESH_PROPS,
             c if c.is_part_marker() => MARKER_PROPS,
             ClassName::Seat => SEAT_PROPS,
             ClassName::VehicleSeat => VEHICLE_SEAT_PROPS,
@@ -744,6 +761,7 @@ impl ClassName {
             BodyColors | ForceField => return self == Model,
             Explosion => return self == Workspace,
             c if c.is_sound_effect() => return matches!(self, Sound | SoundGroup),
+            c if c.is_visual_mesh() => return self.is_base_part() && self != MeshPart,
             c if c.is_part_marker() => return self.is_base_part(),
             Highlight => return self == Model || self.is_base_part(),
             Team => return self == Teams,
@@ -1012,6 +1030,10 @@ impl ClassName {
                     num("Value", "Data", 0.),
                 ];
                 RANGE
+            }
+            Self::SpecialMesh => {
+                const PROPS: &[PropDef] = &[choice("MeshType", "Appearance", SHAPES, 1)];
+                PROPS
             }
             ClassName::NumberValue => {
                 const PROPS: &[PropDef] = &[p("Value", "Data", PropKind::Number(0.))];
@@ -1714,6 +1736,12 @@ const IMAGE_HANDLE_ADORNMENT_PROPS: &[PropDef] = &[
     text("Image", "Data", ""),
     num("Width", "Data", 2.),
     num("Height", "Data", 2.),
+];
+const VISUAL_MESH_PROPS: &[PropDef] = &[
+    flag("Enabled", "Behavior", true),
+    vec3("Scale", "Appearance", [1.; 3]),
+    vec3("Offset", "Appearance", [0.; 3]),
+    rgb("VertexColor", "Appearance", [1.; 3]),
 ];
 const MARKER_PROPS: &[PropDef] = &[
     flag("Visible", "Appearance", true),

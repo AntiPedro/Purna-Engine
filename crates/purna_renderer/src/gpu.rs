@@ -570,7 +570,11 @@ impl Renderer {
             let m = self.world.transforms[slot];
             let scale = Vec3::new(m.x_axis.length(), m.y_axis.length(), m.z_axis.length());
             let q = Quat::from_array(rot);
-            let transform = Mat4::from_scale_rotation_translation(scale, q, Vec3::from(pos));
+            let offset = super::visual_mesh(model, id).map_or(Vec3::ZERO, |child| {
+                Vec3::from(purna_core::gui::vector(model, child, "Offset"))
+            });
+            let transform =
+                Mat4::from_scale_rotation_translation(scale, q, Vec3::from(pos) + q * offset);
             let normal = Mat4::from_scale_rotation_translation(scale.recip(), q, Vec3::ZERO);
             self.display[slot] = Some((transform, normal));
             // The broad phase must hold both the committed and the drawn pose.

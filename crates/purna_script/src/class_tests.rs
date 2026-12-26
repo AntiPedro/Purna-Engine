@@ -1068,3 +1068,17 @@ fn cpp_mounts_legacy_and_axis_joints() {
     );
     assert_eq!(play(src, 0.1), ["7"]);
 }
+
+#[test]
+fn visual_mesh_switches_from_cpp() {
+    let src = cpp!(
+        r#"
+ for(S n:{"BlockMesh","CylinderMesh","SpecialMesh"}){
+ auto child=make(n,make("Part"));
+ child["Enabled"]=false;
+ P(flag(child,"Enabled"));
+ }
+ "#
+    );
+    assert_eq!(play(src, 0.1), ["false", "false", "false"]);
+}
