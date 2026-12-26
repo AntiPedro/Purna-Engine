@@ -112,6 +112,26 @@ fn main() -> Result<()> {
         println!("wasi-sdk: {}", dir.display());
         return Ok(());
     }
+    // Headless multiplayer: `serve [addr] [project.purna] [seconds]` and `join [addr]`.
+    if let Some(command @ ("serve" | "join")) = args.first().and_then(|a| a.to_str()) {
+        let addr = args
+            .get(1)
+            .and_then(|a| a.to_str())
+            .unwrap_or("127.0.0.1:7777");
+        if command == "join" {
+            return purna_runtime::net::join(addr);
+        }
+        let model = match args
+            .get(2)
+            .map(std::path::Path::new)
+            .filter(|p| p.as_os_str() != "demo")
+        {
+            Some(path) => DataModel::from_purna(&load(path)?)?,
+            None => purna_runtime::net::demo_scene()?,
+        };
+        let seconds = args.get(3).and_then(|a| a.to_str()?.parse().ok());
+        return purna_runtime::net::serve(addr, model, seconds.unwrap_or(f32::MAX));
+    }
     let scene = if let Some(text) = project(&data)? {
         load_modules(&data)?;
         text.to_owned()
@@ -426,6 +446,11 @@ impl Client for Game {
         self.camera.follow(&self.model);
         let size = g.window.inner_size();
         self.scene.resize(&g.device, [size.width, size.height]);
+        self.scene.sprites = purna_hud::particle_sprites(
+            &self.model,
+            &purna_hud::EffectSource::Play(&self.play),
+            self.camera,
+        );
         self.scene
             .draw(&g.device, &g.queue, &self.model, self.camera, false, false)?;
         let mut enc = g.device.create_command_encoder(&Default::default());

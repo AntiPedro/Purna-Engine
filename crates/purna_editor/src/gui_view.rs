@@ -149,10 +149,12 @@ impl Editor {
                     purna_hud::EffectSource::Preview(id, ui.input(|i| i.time))
                 })
         };
-        if let Some((scene, _)) = &self.viewport.scene {
+        let source = source.unwrap_or(purna_hud::EffectSource::Scene);
+        if let Some((scene, _)) = &mut self.viewport.scene {
+            scene.sprites = purna_hud::particle_sprites(&self.model, &source, camera);
             purna_hud::paint_world(
                 &self.model,
-                source.unwrap_or(purna_hud::EffectSource::Scene),
+                source,
                 scene,
                 camera,
                 view,
@@ -184,7 +186,10 @@ impl Editor {
             if self.designer_panel(ui, view, &layers) {
                 return true;
             }
-            if self.resize_gui(&layers, response, ui) || self.drag_gui(&layers, response, ui) {
+            if self.resize_gui(&layers, response, ui)
+                || self.marquee_gui(&layers, response, ui)
+                || self.drag_gui(&layers, response, ui)
+            {
                 return true;
             }
             if response.clicked() {

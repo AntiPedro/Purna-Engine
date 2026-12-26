@@ -13,6 +13,8 @@ pub struct Agent {
     pub height: f32,
     /// Highest ledge it walks up.
     pub step: f32,
+    /// Highest ledge it jumps onto; zero keeps paths walkable without jumping.
+    pub jump: f32,
     /// Highest ledge it walks off.
     pub drop: f32,
     pub max_slope: f32,
@@ -23,6 +25,7 @@ impl Default for Agent {
             radius: 1.,
             height: 5.,
             step: 1.,
+            jump: 0.,
             drop: 8.,
             max_slope: 45f32.to_radians(),
         }
@@ -57,11 +60,27 @@ impl World {
             return None;
         }
         let ground = top - hit.time_of_impact;
+        self.clear(x, z, ground, agent, ignore).then_some(ground)
+    }
+
+    /// Whether an agent fits above `ground` in this column.
+    fn clear(
+        &self,
+        x: f32,
+        z: f32,
+        ground: f32,
+        agent: &Agent,
+        ignore: &BTreeSet<InstanceId>,
+    ) -> bool {
+        let accept = |h: ColliderHandle, _: &Collider| !ignore.contains(&self.ids[&h]);
+        let filter = QueryFilter::only_fixed()
+            .exclude_sensors()
+            .predicate(&accept);
         let half = ((agent.height - agent.step) * 0.5).max(0.1);
         let body = Cuboid::new(Vector::new(agent.radius, half, agent.radius));
         let at = Pose::from_translation(Vector::new(x, ground + agent.step + half, z));
-        let blocked = self.sim.intersect_shape(at, &body, filter).next().is_some();
-        (!blocked).then_some(ground)
+        let hit = self.sim.intersect_shape(at, &body, filter).next();
+        hit.is_none()
     }
 
     /// Floor points from `start` to `goal` (both may be above the ground). Empty when there is
@@ -125,7 +144,7 @@ impl World {
             let mut step_to = |dx: i32, dz: i32| -> Option<(Node, f32)> {
                 let (x, z) = (node.0 + dx, node.1 + dz);
                 let ground = *floors.entry((x, z, node.2)).or_insert_with(|| {
-                    let bounds = (y + agent.step + 0.1, y - agent.drop);
+                    let bounds = (y + agent.step.max(agent.jump) + 0.1, y - agent.drop);
                     self.floor(x as f32 * cell, z as f32 * cell, bounds, agent, ignore)
                 });
                 ground.map(|g| ((x, z, level(g)), g))
@@ -142,8 +161,37 @@ impl World {
                     }
                 }
             }
+            // The cells beside a ledge are too tight to stand in, so a jump spans them.
+            if agent.jump > 0. {
+                for (side, (dx, dz)) in [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().enumerate() {
+                    if sides[side].is_some() {
+                        continue;
+                    }
+                    for k in 2..=3 {
+                        let Some((n, g)) = step_to(dx * k, dz * k) else {
+                            continue;
+                        };
+                        // Only onto or off a ledge, never through a wall on level ground.
+                        let top = g.max(y);
+                        let open = (1..k).all(|i| {
+                            let (x, z) = (node.0 + dx * i, node.1 + dz * i);
+                            self.clear(x as f32 * cell, z as f32 * cell, top, agent, ignore)
+                        });
+                        if (g - y).abs() > agent.step && open {
+                            next.push((n, g, cell * k as f32));
+                            break;
+                        }
+                    }
+                }
+            }
             for (n, g, length) in next {
-                let total = cost + length + (g - y).abs();
+                // Prefer walking around over jumping when the detour is short.
+                let hop = if g - y > agent.step + 0.01 {
+                    cell * 2.
+                } else {
+                    0.
+                };
+                let total = cost + length + (g - y).abs() + hop;
                 if seen.get(&n).is_none_or(|old| total < old.0 - 1e-4) {
                     seen.insert(n, (total, node, g));
                     let priority = ((total + estimate(n.0, n.1)) * 1000.) as u64;

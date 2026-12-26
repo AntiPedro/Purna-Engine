@@ -278,6 +278,105 @@ impl Editor {
             });
         });
     }
+    /// Writes a preview-only animation property; Play clears these again.
+    fn preview_text(&mut self, id: InstanceId, key: &str, value: String) {
+        if !self.panes.previews.contains(&id) {
+            self.panes.previews.push(id);
+        }
+        let r = self.model.set_property(id, key, Value::Text(value));
+        self.changed(r);
+    }
+    fn blend_controls(
+        &mut self,
+        ui: &mut Ui,
+        id: InstanceId,
+        rig: &purna_core::asset::Rig,
+        base: &str,
+        time: f32,
+        moved: bool,
+    ) {
+        let layers = match self.model.property(id, "AnimationLayers") {
+            Some(Value::Text(text)) => purna_core::anim::parse_layers(text),
+            _ => vec![],
+        };
+        let (mut other, mut mix) = layers
+            .get(1)
+            .map_or((String::new(), 0.5), |l| (l.clip.clone(), l.weight));
+        let mut changed = moved && !layers.is_empty();
+        egui::ComboBox::from_id_salt(("blend clip", id))
+            .selected_text(if other.is_empty() {
+                "No blend"
+            } else {
+                other.as_str()
+            })
+            .show_ui(ui, |ui| {
+                changed |= ui
+                    .selectable_value(&mut other, String::new(), "No blend")
+                    .changed();
+                for clip in &rig.clips {
+                    changed |= ui
+                        .selectable_value(&mut other, clip.name.clone(), &clip.name)
+                        .changed();
+                }
+            });
+        if !other.is_empty() {
+            changed |= ui
+                .add(egui::Slider::new(&mut mix, 0.0..=1.0).text("Blend weight"))
+                .changed();
+        }
+        if changed {
+            let layers = purna_core::anim::preview_blend(base, &other, mix, time);
+            let text = purna_core::anim::format_layers(&layers);
+            self.preview_text(id, "AnimationLayers", text);
+        }
+    }
+    fn ik_controls(&mut self, ui: &mut Ui, id: InstanceId, rig: &purna_core::asset::Rig) {
+        let current = match self.model.property(id, "AnimationIK") {
+            Some(Value::Text(text)) => purna_core::anim::parse_ik(text).into_iter().next(),
+            _ => None,
+        };
+        let mut enabled = current.is_some();
+        let mut changed = ui.checkbox(&mut enabled, "IK preview").changed();
+        let mut goal = current.unwrap_or_else(|| {
+            let target = match self.model.property(id, "Position") {
+                Some(Value::Vector3(p)) => *p,
+                _ => [0.; 3],
+            };
+            purna_core::anim::IkGoal {
+                bone: rig
+                    .nodes
+                    .last()
+                    .map_or_else(String::new, |n| n.name.clone()),
+                target,
+                weight: 1.,
+            }
+        });
+        if enabled {
+            egui::ComboBox::from_id_salt(("ik bone", id))
+                .selected_text(goal.bone.as_str())
+                .show_ui(ui, |ui| {
+                    for node in rig.nodes.iter().filter(|n| !n.name.is_empty()) {
+                        changed |= ui
+                            .selectable_value(&mut goal.bone, node.name.clone(), &node.name)
+                            .changed();
+                    }
+                });
+            ui.horizontal(|ui| {
+                ui.weak("Target");
+                for axis in &mut goal.target {
+                    changed |= ui.add(egui::DragValue::new(axis).speed(0.05)).changed();
+                }
+            });
+            changed |= ui
+                .add(egui::Slider::new(&mut goal.weight, 0.0..=1.0).text("IK weight"))
+                .changed();
+        }
+        if changed {
+            let goals: Vec<_> = enabled.then_some(goal).into_iter().collect();
+            let text = purna_core::anim::format_ik(&goals);
+            self.preview_text(id, "AnimationIK", text);
+        }
+    }
     fn clip_controls(&mut self, ui: &mut Ui, id: InstanceId) {
         let Some(asset) = self.model.asset(id).cloned() else {
             return;
@@ -347,6 +446,12 @@ impl Editor {
                     .set_property(id, "AnimationTime", Value::Number(time));
                 self.changed(r);
             }
+            if !name.is_empty() {
+                self.blend_controls(ui, id, rig, &name, time as f32, changed);
+            } else if changed {
+                self.preview_text(id, "AnimationLayers", String::new());
+            }
+            self.ik_controls(ui, id, rig);
         });
     }
     pub(crate) fn properties(&mut self, ui: &mut Ui) {

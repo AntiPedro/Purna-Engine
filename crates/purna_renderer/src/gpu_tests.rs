@@ -459,3 +459,87 @@ fn exposure_and_mapper_change_the_same_surface() {
     m.set_property(fx, "Enabled", Value::Bool(false)).unwrap();
     assert_eq!(sample(&mut r, &m), before);
 }
+
+/// Particles respect the depth buffer: a wall in front hides them, one behind does not.
+#[test]
+fn particles_are_depth_tested_against_the_scene() {
+    let Some(g) = gpu() else { return };
+    let camera = test_camera();
+    let size = [160, 90];
+    let centre = 45 * 160 + 80;
+    let mut m = empty_scene();
+    let wall = red_part(&mut m, C::Part, [0., 0., 50.], [20., 20., 1.]);
+    let mut r = Renderer::new(&g.d);
+    let towards = (Vec3::new(0., 0., 50.) - camera.eye).normalize();
+    let sprite = |distance: f32| Sprite {
+        position: (camera.eye + towards * distance).to_array(),
+        radius: distance * 0.1,
+        color: [0, 255, 0, 255],
+        rotation: 0.,
+        shape: crate::DISC,
+        glow: 0.,
+        texture: None,
+    };
+    let reach = camera.eye.distance(Vec3::new(0., 0., 50.));
+    let green = |p: [u8; 4]| p[1] > 200 && p[0] < 60;
+    r.sprites = vec![sprite(reach * 0.5)];
+    let image = render(&g, &mut r, &m, camera, size);
+    assert!(green(image[centre]), "{:?}", image[centre]);
+    r.sprites = vec![sprite(reach * 1.5)];
+    let image = render(&g, &mut r, &m, camera, size);
+    assert!(red(image[centre]), "{:?}", image[centre]);
+    // Against the open sky the far sprite is still there.
+    m.destroy(wall).unwrap();
+    let image = render(&g, &mut r, &m, camera, size);
+    assert!(green(image[centre]), "{:?}", image[centre]);
+}
+
+/// Each graphics switch changes the picture on its own, and only where it should.
+#[test]
+fn graphics_options_change_the_picture() {
+    let Some(g) = gpu() else { return };
+    let camera = test_camera();
+    let size = [160, 90];
+    let centre = 45 * 160 + 80;
+    let mut m = empty_scene();
+    let part = red_part(&mut m, C::Part, [0., 0., 50.], [20., 20., 1.]);
+    m.set_property(part, "Color", Value::Color3([0.5, 0.5, 0.5]))
+        .unwrap();
+    let light = m.service(C::Lighting);
+    m.set_property(light, "FogColor", Value::Color3([0., 1., 0.]))
+        .unwrap();
+    m.set_property(light, "FogStart", Value::Number(0.))
+        .unwrap();
+    m.set_property(light, "FogEnd", Value::Number(10.)).unwrap();
+    let mut r = Renderer::new(&g.d);
+    let fogged = render(&g, &mut r, &m, camera, size)[centre];
+    m.set_property(light, "FogEnabled", Value::Bool(false))
+        .unwrap();
+    let clear = render(&g, &mut r, &m, camera, size)[centre];
+    assert!(fogged[1] > 200 && clear != fogged, "{fogged:?} {clear:?}");
+    m.set_property(light, "IndirectLighting", Value::Bool(true))
+        .unwrap();
+    let bounced = render(&g, &mut r, &m, camera, size)[centre];
+    let sum = |p: [u8; 4]| u32::from(p[0]) + u32::from(p[1]) + u32::from(p[2]);
+    assert!(sum(bounced) > sum(clear), "{clear:?} {bounced:?}");
+    // A flat wall facing the camera has no creases for occlusion to darken.
+    m.set_property(light, "AmbientOcclusion", Value::Bool(true))
+        .unwrap();
+    let flat = render(&g, &mut r, &m, camera, size)[centre];
+    assert!(
+        sum(flat).abs_diff(sum(bounced)) <= 3,
+        "{bounced:?} {flat:?}"
+    );
+    // A block standing in front of the wall gets a darker seam around it.
+    red_part(&mut m, C::Part, [0., 0., 49.], [3., 3., 1.]);
+    let with = render(&g, &mut r, &m, camera, size);
+    m.set_property(light, "AmbientOcclusion", Value::Bool(false))
+        .unwrap();
+    let without = render(&g, &mut r, &m, camera, size);
+    let darker = with
+        .iter()
+        .zip(&without)
+        .filter(|(a, b)| sum(**a) + 8 < sum(**b))
+        .count();
+    assert!(darker > 0, "no pixel was occluded");
+}

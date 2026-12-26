@@ -1,5 +1,6 @@
 //! Shared projected game effects. The simulation owns particle birth and lifetime.
 use super::*;
+use purna_renderer::{Sprite, CROSS, DISC};
 
 fn random(seed: u32) -> f32 {
     let mut n = seed.wrapping_mul(0x9e3779b9);
@@ -33,26 +34,14 @@ pub enum EffectSource<'a> {
     Play(&'a Play),
     Preview(InstanceId, f64),
 }
-pub fn paint_world(
-    m: &DataModel,
-    source: EffectSource<'_>,
-    scene: &purna_renderer::Renderer,
-    camera: Camera,
-    view: Rect,
-    painter: &egui::Painter,
-    images: &mut Images,
-) {
-    if !view.is_positive() {
-        return;
-    }
-    let painter = painter.with_clip_rect(view.intersect(painter.clip_rect()));
-    let vp = camera.matrix(view.aspect_ratio());
-    draw_markers(m, &painter, view, camera, scene, images);
+/// Live particles for the renderer, which depth tests them against the scene.
+pub fn particle_sprites(m: &DataModel, source: &EffectSource<'_>, camera: Camera) -> Vec<Sprite> {
+    let mut out = vec![];
     let mut remaining = 4096;
-    let (batches, seat) = match source {
-        EffectSource::Scene => return,
-        EffectSource::Play(play) => (play.particle_batches(m), play.occupied_seat()),
-        EffectSource::Preview(id, t) => (purna_runtime::ParticleBatch::preview(m, id, t), None),
+    let batches = match *source {
+        EffectSource::Scene => return out,
+        EffectSource::Play(play) => play.particle_batches(m),
+        EffectSource::Preview(id, t) => purna_runtime::ParticleBatch::preview(m, id, t),
     };
     for batch in batches {
         if remaining == 0 {
@@ -146,7 +135,7 @@ pub fn paint_world(
         let acceleration = Vec3::from_array(gui::vector(m, id, "Acceleration"));
         let drag = n("Drag", 0.).clamp(0., 1000.);
         let image = match m.property(id, "Texture") {
-            Some(Value::Text(path)) if !path.is_empty() => texture(images, painter.ctx(), path),
+            Some(Value::Text(path)) if !path.is_empty() => Some(path.clone()),
             _ => None,
         };
         let count = batch.count.min(remaining);
@@ -164,16 +153,7 @@ pub fn paint_world(
             let world = Vec3::from_array(origin) + displacement(dir * speed, acceleration, drag, t);
             let world = world
                 + (camera.eye - world).normalize_or_zero() * n("ZOffset", 0.).clamp(-100., 100.);
-            let clip = vp * world.extend(1.);
-            if clip.w <= 0. || clip.z < 0. || clip.z > clip.w || !clip.is_finite() {
-                continue;
-            }
-            let center = view.center()
-                + vec2(clip.x * view.width(), -clip.y * view.height()) * (0.5 / clip.w);
-            let radius =
-                (size * vp.y_axis.y.abs() * view.height() / (4. * clip.w)).clamp(0.5, 180.);
-            let rect = Rect::from_center_size(center, egui::Vec2::splat(radius * 2.));
-            if !rect.intersects(view) || scene.occludes(camera.eye, world) {
+            if !world.is_finite() {
                 continue;
             }
             let emission = match class {
@@ -181,31 +161,42 @@ pub fn paint_world(
                 _ => n("LightEmission", 0.).clamp(0., 1.),
             };
             let tint = additive(color(rgb, 1. - opacity), emission);
-            if let Some(tex) = image {
-                let mut sprite = egui::Mesh::with_texture(tex);
-                sprite.add_rect_with_uv(rect, Rect::from_min_max(pos2(0., 0.), pos2(1., 1.)), tint);
-                let angle = (n("Rotation", 0.) + n("RotSpeed", 0.) * t).to_radians();
-                sprite.rotate(egui::emath::Rot2::from_angle(angle), center);
-                painter.add(egui::Shape::mesh(sprite));
-            } else if class == C::Sparkles {
-                for delta in [vec2(radius, 0.), vec2(0., radius)] {
-                    painter.line_segment(
-                        [center - delta, center + delta],
-                        egui::Stroke::new(1.6_f32, tint),
-                    );
-                }
-            } else {
-                let glow = if class == C::Fire {
-                    1.
-                } else {
-                    n("LightEmission", 0.).clamp(0., 1.)
-                };
-                painter.circle_filled(center, radius * (1. + glow), tint.gamma_multiply(0.15));
-                painter.circle_filled(center, radius * 0.72, tint.gamma_multiply(0.42));
-                painter.circle_filled(center, radius * 0.42, tint);
-            }
+            let turn = (n("Rotation", 0.) + n("RotSpeed", 0.) * t).to_radians();
+            out.push(Sprite {
+                position: world.to_array(),
+                radius: size * 0.5,
+                color: [tint.r(), tint.g(), tint.b(), tint.a()],
+                rotation: if image.is_some() { turn } else { 0. },
+                shape: if class == C::Sparkles { CROSS } else { DISC },
+                glow: match class {
+                    C::Fire => 1.,
+                    _ => n("LightEmission", 0.).clamp(0., 1.),
+                },
+                texture: image.clone(),
+            });
         }
     }
+    out
+}
+pub fn paint_world(
+    m: &DataModel,
+    source: EffectSource<'_>,
+    scene: &purna_renderer::Renderer,
+    camera: Camera,
+    view: Rect,
+    painter: &egui::Painter,
+    images: &mut Images,
+) {
+    if !view.is_positive() {
+        return;
+    }
+    let painter = painter.with_clip_rect(view.intersect(painter.clip_rect()));
+    draw_markers(m, &painter, view, camera, scene, images);
+    let seat = match source {
+        EffectSource::Scene => return,
+        EffectSource::Play(play) => play.occupied_seat(),
+        EffectSource::Preview(..) => None,
+    };
     if let Some(seat) = seat.filter(|&id| {
         m.class(id) == Some(C::VehicleSeat) && gui::flag(m, id, "HeadsUpDisplay", true)
     }) {
@@ -394,4 +385,23 @@ fn highlight_bounds_follow_moving_children() {
         let (min, max) = marker_bounds(&d, model).unwrap();
         assert_eq!((min.x, max.x), (x - 1., x + 1.));
     }
+}
+
+#[test]
+fn emitter_preview_becomes_world_space_sprites() {
+    let mut m = DataModel::new();
+    let ws = m.service(C::Workspace);
+    let part = m.create(C::Part, ws).unwrap();
+    m.set_property(part, "Position", Value::Vector3([5., 3., 0.]))
+        .unwrap();
+    let emitter = m.create(C::ParticleEmitter, part).unwrap();
+    m.set_property(emitter, "LightEmission", Value::Number(1.))
+        .unwrap();
+    let sprites = particle_sprites(&m, &EffectSource::Preview(emitter, 2.), Camera::default());
+    assert!(!sprites.is_empty());
+    for s in &sprites {
+        assert!(Vec3::from_array(s.position).distance(Vec3::new(5., 3., 0.)) < 20.);
+        assert_eq!(s.color[3], 0, "fully emissive particles are additive");
+    }
+    assert!(particle_sprites(&m, &EffectSource::Scene, Camera::default()).is_empty());
 }

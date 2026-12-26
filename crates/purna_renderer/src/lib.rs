@@ -10,6 +10,8 @@ mod materials;
 mod mesh;
 mod post;
 mod skin;
+mod sprites;
+pub use sprites::{Sprite, CROSS, DISC};
 mod spatial;
 mod textures;
 pub use glam;
@@ -285,6 +287,13 @@ impl World {
     }
     /// Sun and fog: cheap to refresh, independent of the number of parts.
     fn environment(&mut self, model: &DataModel) {
+        self.environment_values(model);
+        if model.property(model.service(C::Lighting), "FogEnabled") == Some(&Bool(false)) {
+            // Start and end beyond the far plane, and no atmosphere density.
+            self.fog[4..8].copy_from_slice(&[1e9, 2e9, -1., 0.]);
+        }
+    }
+    fn environment_values(&mut self, model: &DataModel) {
         let number = |id, key, def| match model.property(id, key) {
             Some(Number(x)) => *x as f32,
             _ => def,

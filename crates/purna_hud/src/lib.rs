@@ -3,7 +3,7 @@
 //! Shared by the Studio viewport and the exported player, so both show and click the same GUI.
 mod effects;
 mod markers;
-pub use effects::{paint_world, EffectSource};
+pub use effects::{paint_world, particle_sprites, EffectSource};
 pub use egui;
 use egui::{pos2, vec2, Color32, Pos2, Rect};
 use purna_core::gui::{self, Item};

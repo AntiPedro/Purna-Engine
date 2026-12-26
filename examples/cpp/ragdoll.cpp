@@ -22,8 +22,8 @@ void Start() {
 
     auto hinge = Instance::New("HingeConstraint", post);
     hinge.Set("Name", "DoorHinge");
-    hinge.Set("Attachment0", "Workspace.Post.Frame");
-    hinge.Set("Attachment1", "Workspace.Door.Side");
+    hinge.Set("Attachment0", frame);
+    hinge.Set("Attachment1", side);
     hinge.Set("Axis", Vector3(0, 1, 0));
     hinge.Set("LimitsEnabled", true);
     hinge.Set("LowerAngle", -90.0f);

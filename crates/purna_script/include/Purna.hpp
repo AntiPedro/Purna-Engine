@@ -647,6 +647,34 @@ inline std::vector<Vector3> FindPath(Vector3 start, Vector3 goal, Instance ignor
     for (const Value& point : result.items) path.push_back(point.As<Vector3>());
     return path;
 }
+// Path that may include jumps onto ledges up to `jump` studs high.
+inline std::vector<Vector3> FindJumpPath(Vector3 start, Vector3 goal, Instance ignore = Instance(),
+                                         float jump = 5) {
+    Value agent = Value::Dictionary({{"Ignore", Value(ignore)}, {"AgentJumpHeight", Value(jump)}});
+    Value result = game().GetService("PathfindingService").Call("FindPath", {start, goal, agent});
+    std::vector<Vector3> path;
+    for (const Value& point : result.items) path.push_back(point.As<Vector3>());
+    return path;
+}
+// Walks a character (a Model with a Humanoid) there, jumping over what blocks it.
+inline void MoveTo(Instance humanoid, Vector3 position) { humanoid.Call("MoveTo", {position}); }
+inline bool IsMoving(Instance humanoid) { return humanoid.Get<bool>("Moving"); }
+// Graphics switches, stored on Lighting. shadows: 0 off, 1 low, 2 high.
+struct Graphics {
+    int shadows = 2;
+    bool ambientOcclusion = false;
+    bool fog = true;
+    bool reflections = true;
+    bool indirectLighting = false;
+};
+inline void SetGraphics(const Graphics& g) {
+    auto lighting = game().GetService("Lighting");
+    lighting.Set("ShadowQuality", g.shadows);
+    lighting.Set("AmbientOcclusion", g.ambientOcclusion);
+    lighting.Set("FogEnabled", g.fog);
+    lighting.Set("ReflectionsEnabled", g.reflections);
+    lighting.Set("IndirectLighting", g.indirectLighting);
+}
 inline bool CanSee(Instance eye, Instance target, float range = 60, float fov = 120) {
     return game().GetService("PathfindingService")
         .Call("CanSee", {Value(eye), Value(target), range, fov}).As<bool>();

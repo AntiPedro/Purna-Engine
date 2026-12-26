@@ -13,6 +13,7 @@ mod queries;
 mod ragdoll;
 mod vehicle;
 pub use nav::Agent;
+pub use npc::CharacterState;
 pub use queries::{Search, Volume};
 pub const STEP_HZ: u16 = 240;
 pub const MAX_SUBSTEPS: u32 = 8;
@@ -35,6 +36,8 @@ pub enum Touch {
 pub struct Attachment {
     pub part: InstanceId,
     pub offset: [f32; 3],
+    /// XYZ Euler degrees, relative to the part. Turns the joint axis with the attachment.
+    pub rotation: [f32; 3],
 }
 impl Attachment {
     pub fn from_model(d: &DataModel, id: InstanceId) -> Option<Self> {
@@ -44,6 +47,7 @@ impl Attachment {
         Some(Self {
             part: d.parent(id)?,
             offset: vector(d, id, "Position"),
+            rotation: vector(d, id, "Rotation"),
         })
     }
 }
@@ -185,6 +189,7 @@ struct Link {
     touch: bool,
 }
 mod bindings;
+mod npc;
 pub struct World {
     groups: policy::Groups,
     cursor: u64,
@@ -207,6 +212,10 @@ pub struct World {
     pub climb_axis: f32,
 
     vehicles: BTreeMap<InstanceId, DynamicRayCastVehicleController>,
+    /// Tyre and spoke parts created for each chassis.
+    wheel_parts: BTreeMap<InstanceId, [(InstanceId, InstanceId); 4]>,
+    /// Characters in the middle of a `Humanoid:MoveTo`.
+    npcs: BTreeMap<InstanceId, npc::Npc>,
     jump: bool,
     respawn: [f32; 3],
     player: Option<InstanceId>,
@@ -245,6 +254,8 @@ impl Default for World {
             climb_axis: 0.,
 
             vehicles: BTreeMap::new(),
+            wheel_parts: BTreeMap::new(),
+            npcs: BTreeMap::new(),
             jump: false,
             respawn: [0.; 3],
             player: None,
@@ -339,9 +350,24 @@ impl World {
         let y = self.links.get(&b.part)?.body;
         let u = Vector::from_array(a.offset);
         let v = Vector::from_array(b.offset);
-        if x == y || !u.is_finite() || !v.is_finite() {
+        let turn = |r: [f32; 3]| {
+            let [x, y, z] = r.map(f32::to_radians);
+            Rotation::from_euler(EulerRot::XYZ, x, y, z)
+        };
+        let finite = a.rotation.iter().chain(&b.rotation).all(|n| n.is_finite());
+        if x == y || !u.is_finite() || !v.is_finite() || !finite {
             return None;
         }
+        let (qa, qb) = (turn(a.rotation), turn(b.rotation));
+        // Joint frames whose X axis is `axis` as seen by each attachment.
+        let frames = |axis: Vector| {
+            let arc = Rotation::from_rotation_arc(Vector::X, axis);
+            let mut one = Pose::from_translation(u);
+            one.rotation = qa * arc;
+            let mut two = Pose::from_translation(v);
+            two.rotation = qb * arc;
+            (one, two)
+        };
         let valid = |n: f32| n.is_finite() && n >= 0.;
         let joint: GenericJoint = match kind {
             Joint::Weld => FixedJointBuilder::new()
@@ -364,15 +390,10 @@ impl World {
                 let axis = Vector::from_array(options.axis)
                     .try_normalize()
                     .unwrap_or(Vector::X);
-                let rotation = Rotation::from_rotation_arc(Vector::X, axis);
-                let frame = |anchor| {
-                    let mut pose = Pose::from_translation(anchor);
-                    pose.rotation = rotation;
-                    pose
-                };
+                let (one, two) = frames(axis);
                 let mut joint = GenericJointBuilder::new(JointAxesMask::LOCKED_SPHERICAL_AXES)
-                    .local_frame1(frame(u))
-                    .local_frame2(frame(v))
+                    .local_frame1(one)
+                    .local_frame2(two)
                     .contacts_enabled(options.collide);
                 if let Some([_, cone]) = options.limits {
                     let cone = cone.abs().min(3.1);
@@ -386,24 +407,26 @@ impl World {
                 joint.build()
             }
             Joint::Hinge(axis) => {
-                let mut joint =
-                    RevoluteJointBuilder::new(Vector::from_array(axis).try_normalize()?)
-                        .local_anchor1(u)
-                        .local_anchor2(v)
-                        .contacts_enabled(options.collide);
+                let (one, two) = frames(Vector::from_array(axis).try_normalize()?);
+                let mut joint = GenericJointBuilder::new(JointAxesMask::LOCKED_REVOLUTE_AXES)
+                    .local_frame1(one)
+                    .local_frame2(two)
+                    .contacts_enabled(options.collide);
                 if let Some([lo, hi]) = options.limits {
-                    joint = joint.limits([lo.min(hi).max(-3.1), lo.max(hi).min(3.1)]);
+                    let range = [lo.min(hi).max(-3.1), lo.max(hi).min(3.1)];
+                    joint = joint.limits(JointAxis::AngX, range);
                 }
-                joint.into()
+                joint.build()
             }
             Joint::Prismatic(axis) => {
-                PrismaticJointBuilder::new(Vector::from_array(axis).try_normalize()?)
-                    .local_anchor1(u)
-                    .local_anchor2(v)
-                    .into()
+                let (one, two) = frames(Vector::from_array(axis).try_normalize()?);
+                GenericJointBuilder::new(JointAxesMask::LOCKED_PRISMATIC_AXES)
+                    .local_frame1(one)
+                    .local_frame2(two)
+                    .build()
             }
             Joint::Cylindrical(axis) | Joint::Planar(axis) => {
-                let x = Vector::from_array(axis).try_normalize()?;
+                let (one, two) = frames(Vector::from_array(axis).try_normalize()?);
                 let mask = if matches!(kind, Joint::Cylindrical(_)) {
                     JointAxesMask::LIN_Y
                         | JointAxesMask::LIN_Z
@@ -413,10 +436,8 @@ impl World {
                     JointAxesMask::LIN_X | JointAxesMask::ANG_Y | JointAxesMask::ANG_Z
                 };
                 GenericJointBuilder::new(mask)
-                    .local_axis1(x)
-                    .local_axis2(x)
-                    .local_anchor1(u)
-                    .local_anchor2(v)
+                    .local_frame1(one)
+                    .local_frame2(two)
                     .build()
             }
             Joint::Motor6D {
@@ -1100,6 +1121,7 @@ impl World {
                     );
                 }
             }
+            self.walk_npcs(d, player);
             self.animate_motors();
             self.apply_movers(d);
             self.control_vehicles(d);
@@ -1140,6 +1162,7 @@ impl World {
             }
             l.last = Some(state);
         }
+        self.show_wheels(d);
         // Do not feed simulation output back into Rapier as external edits.
         self.cursor = d.revision();
     }

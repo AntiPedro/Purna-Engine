@@ -26,19 +26,3 @@ inline void Pose(Instance body, float swing, float lift, float drop = 0, float b
         joint(side + "Foot", side + "LowerLeg", {0, -.44f, -.12f}, bend);
     }
 }
-
-// Ground height under each foot, relative to the sole of a character standing on flat ground.
-inline float FootHeight(Instance body, Instance root, float x) {
-    CFrame frame = root.Get<CFrame>("CFrame");
-    Vector3 foot = frame * Vector3(x * .38f, 0, -.12f);
-    purna::RaycastParams params;
-    params.AddToFilter(body);
-    auto hit = purna::workspace().Call("Raycast", {foot, Vector3(0, -3.5f, 0), params});
-    if (hit.IsNil()) return 0;
-    float sole = foot.y - root.Get<Vector3>("Size").y * .5f;
-    return hit.As<Instance>().Get<Vector3>("Position").y - sole;
-}
-// Leg bend (radians) that shortens a two-segment leg of length 1.33 by `rise`.
-inline float LegBend(float rise) {
-    return std::acos(1 - std::min(std::max(rise, 0.f), .7f) / 1.33f);
-}

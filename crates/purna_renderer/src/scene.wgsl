@@ -25,6 +25,11 @@ fn occlusion(world:vec3f,n:vec3f,level:i32)->f32 {
  let uv=light_pos.xy*vec2f(0.5,-0.5)+0.5;
  let radius=s.ambient.w*(0.45+0.12*f32(level))/2048.;
  let depth=light_pos.z-0.000015;
+ // Low quality: one hardware-filtered tap instead of nine.
+ if (u32(s.reflection.w)&1u)!=0u {
+    let lit=textureSampleCompareLevel(shadow_map,shadow_sampler,uv,level,depth);
+    return mix(lit,1.,smoothstep(0.9,1.,max(abs(light_pos.x),abs(light_pos.y))));
+ }
  var value=0.;
  for(var j=0;j<9;j++){
     let offset=vec2f(f32(j%3)-1.,f32(j/3)-1.)*radius;
@@ -212,6 +217,12 @@ fn reflected_light(pos:vec3f,dir:vec3f,blur:f32)->vec3f {
     let f0=mix(vec3f(0.04),albedo,metallic);
     let f=f0+(1.-f0)*pow(1.-saturate(dot(view_dir,normalize(view_dir+sun))),5.);
     var c=albedo*surface.b*(s.ambient.xyz+0.12+0.07*n.y)+((1.-f)*(1.-metallic)*albedo*0.64+d*g*f)*diffuse;
+    if (u32(s.reflection.w)&2u)!=0u {
+        // One bounce, approximated: blue light from the sky above, warm light off the ground.
+        let above=linear(s.zenith.rgb)*0.3;
+        let below=linear(s.horizon.rgb)*vec3f(0.22,0.17,0.11)*s.light.w;
+        c+=albedo*surface.b*(1.-metallic)*mix(below,above,n.y*0.5+0.5);
+    }
     switch select(u32(v.material),0u,own) {
         case 1u: { c*=0.94+0.06*sin(25.*v.world.z+noise(v.world.xz)*8.); }
         case 2u: { c+=albedo*0.08; }

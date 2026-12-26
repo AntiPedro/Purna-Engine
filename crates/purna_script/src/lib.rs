@@ -6,6 +6,8 @@ mod error_text;
 mod gameplay;
 pub mod number_format;
 mod player;
+mod remote;
+pub use remote::Remote;
 mod sdk;
 mod services;
 mod timeline;
@@ -47,6 +49,7 @@ struct Listener {
 #[derive(Clone, Debug)]
 pub struct Packet {
     target: Key,
+    to: Option<InstanceId>,
     event: String,
     args: Vec<ScriptValue>,
 }
@@ -65,6 +68,8 @@ struct Api {
     listeners: BTreeMap<i32, Listener>,
     serial: i32,
     bridged: bool,
+    /// A real transport with several players is attached.
+    networked: bool,
     outbox: Vec<Packet>,
     character: Option<Id>,
     context: &'static str,
@@ -174,10 +179,14 @@ impl Api {
         }
     }
     fn send(&mut self, target: Key, event: &str, args: &[ScriptValue]) {
+        self.send_to(None, target, event, args)
+    }
+    fn send_to(&mut self, to: Option<InstanceId>, target: Key, event: &str, args: &[ScriptValue]) {
         if self.bridged {
             if self.outbox.len() < 4096 {
                 self.outbox.push(Packet {
                     target,
+                    to,
                     event: event.into(),
                     args: args.to_vec(),
                 })

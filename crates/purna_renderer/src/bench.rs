@@ -132,3 +132,55 @@ fn imported_mesh_cost() {
         cpu / 20.
     );
 }
+
+/// Frame time of each graphics switch against the defaults, one change at a time.
+#[test]
+#[ignore = "benchmark"]
+fn frame_cost_of_graphics_options() {
+    let Some(g) = gpu() else { return };
+    let (mut m, _) = scene(1000);
+    let light = m.service(C::Lighting);
+    let mut r = Renderer::new(&g.d);
+    r.resize(&g.d, [1280, 720]);
+    println!("| graphics option (1000 parts, 1280x720) | frame ms |");
+    let cases = [
+        ("defaults", "ShadowQuality", Value::Enum(2)),
+        ("shadows low", "ShadowQuality", Value::Enum(1)),
+        ("shadows off", "ShadowQuality", Value::Enum(0)),
+        (
+            "ambient occlusion on",
+            "AmbientOcclusion",
+            Value::Bool(true),
+        ),
+        ("fog off", "FogEnabled", Value::Bool(false)),
+        ("reflections off", "ReflectionsEnabled", Value::Bool(false)),
+        ("indirect light on", "IndirectLighting", Value::Bool(true)),
+    ];
+    for (label, key, value) in cases {
+        let before = m.property(light, key).cloned();
+        m.set_property(light, key, value).unwrap();
+        let mut total = 0.;
+        for frame in 0..32 {
+            let mut camera = Camera {
+                eye: Vec3::new(0., 40., -90.),
+                fov: 1.05,
+                yaw: 0.,
+                pitch: -0.4,
+                distance: 16.,
+            };
+            // Move the camera a little so that shadows are redrawn every frame.
+            camera.rotate(0.002 * frame as f32, 0., false);
+            let start = Instant::now();
+            r.draw(&g.d, &g.q, &m, camera, false, false).unwrap();
+            g.d.poll(purna_gfx::wgpu::Maintain::Wait);
+            if frame >= 2 {
+                total += start.elapsed().as_secs_f64() * 1000.;
+            }
+        }
+        println!("| {label} | {:.2} |", total / 30.);
+        // Back to the value it had; every option above has a stored default.
+        if let Some(before) = before {
+            m.set_property(light, key, before).unwrap();
+        }
+    }
+}

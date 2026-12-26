@@ -1474,8 +1474,14 @@ const HUMANOID_PROPS: &[PropDef] = &[
     p("MaxSlopeAngle", "Character", PropKind::Number(45.)),
     p("Ragdoll", "Character", PropKind::Bool(false)),
     p("RagdollOnDeath", "Character", PropKind::Bool(true)),
+    p("MoveTarget", "Character", PropKind::Vector3([0.; 3])),
+    p("Moving", "Character", PropKind::Bool(false)),
+    p("AutoJump", "Character", PropKind::Bool(true)),
 ];
-const ATTACHMENT_PROPS: &[PropDef] = &[p("Position", "Transform", PropKind::Vector3([0.; 3]))];
+const ATTACHMENT_PROPS: &[PropDef] = &[
+    p("Position", "Transform", PropKind::Vector3([0.; 3])),
+    p("Rotation", "Transform", PropKind::Vector3([0.; 3])),
+];
 const SPAWN_PROPS: &[PropDef] = &[
     p("Visible", "Appearance", PropKind::Bool(true)),
     p("Locked", "Behavior", PropKind::Bool(false)),
@@ -1799,6 +1805,9 @@ const EMITTER_PROPS: &[PropDef] = &[
     p("ZOffset", "Appearance", PropKind::Number(0.)),
     p("LockedToPart", "Behavior", PropKind::Bool(false)),
     p("TimeScale", "Behavior", PropKind::Number(1.)),
+    text("SizeCurve", "Curves", ""),
+    text("TransparencyCurve", "Curves", ""),
+    text("ColorCurve", "Curves", ""),
 ];
 const SEAT_PROPS: &[PropDef] = &[p("Disabled", "Behavior", PropKind::Bool(false))];
 const BODY_THRUST: &[PropDef] = &[
@@ -1987,6 +1996,7 @@ const ACCESSORY_PROPS: &[PropDef] = &[
     p("AttachmentPos", "Grip", PropKind::Vector3([0.; 3])),
 ];
 const VEHICLE_PROPS: &[PropDef] = &[
+    p("ShowWheels", "Appearance", PropKind::Bool(true)),
     num("SuspensionStiffness", "Suspension", 220.),
     num("Compression", "Suspension", 0.83),
     num("Rebound", "Suspension", 0.88),
@@ -2067,7 +2077,17 @@ const SUN_RAYS_PROPS: &[PropDef] = &[
     p("Intensity", "Appearance", PropKind::Number(0.25)),
     p("Spread", "Appearance", PropKind::Number(1.)),
 ];
+const SHADOW_QUALITY: &[&str] = &["Off", "Low", "High"];
 const LIGHTING_PROPS: &[PropDef] = &[
+    p(
+        "ShadowQuality",
+        "Graphics",
+        PropKind::Enum(SHADOW_QUALITY, 2),
+    ),
+    p("AmbientOcclusion", "Graphics", PropKind::Bool(false)),
+    p("FogEnabled", "Graphics", PropKind::Bool(true)),
+    p("ReflectionsEnabled", "Graphics", PropKind::Bool(true)),
+    p("IndirectLighting", "Graphics", PropKind::Bool(false)),
     num("ReflectionSamples", "Appearance", 1.),
     num("EnvironmentSpecularScale", "Appearance", 1.),
     p("ShadowSoftness", "Appearance", PropKind::Number(0.6)),

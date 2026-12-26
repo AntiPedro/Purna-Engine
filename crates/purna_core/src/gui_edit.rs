@@ -29,6 +29,55 @@ pub fn resize(
     (p, s)
 }
 
+/// Smallest rectangle around all of `rects`.
+pub fn bounds(rects: impl IntoIterator<Item = [f32; 4]>) -> Option<[f32; 4]> {
+    let mut rects = rects.into_iter();
+    let first = rects.next()?;
+    let (mut lo, mut hi) = (
+        [first[0], first[1]],
+        [first[0] + first[2], first[1] + first[3]],
+    );
+    for r in rects {
+        for axis in 0..2 {
+            lo[axis] = lo[axis].min(r[axis]);
+            hi[axis] = hi[axis].max(r[axis] + r[axis + 2]);
+        }
+    }
+    Some([lo[0], lo[1], hi[0] - lo[0], hi[1] - lo[1]])
+}
+
+/// Where `rect` lands when its group's bounds change from `from` to `to`: positions and
+/// sizes stretch in proportion.
+pub fn scale_in(rect: [f32; 4], from: [f32; 4], to: [f32; 4]) -> [f32; 4] {
+    let mut out = rect;
+    for axis in 0..2 {
+        let ratio = to[axis + 2] / from[axis + 2].max(1e-3);
+        out[axis] = to[axis] + (rect[axis] - from[axis]) * ratio;
+        out[axis + 2] = (rect[axis + 2] * ratio).max(1.);
+    }
+    out
+}
+
+/// Moves and sizes `position` and `size` offsets so a canvas rectangle goes from `old` to
+/// `new` for any anchor point. `scale` is the product of the enclosing `UIScale`s.
+pub fn refit(
+    position: [f32; 4],
+    size: [f32; 4],
+    anchor: [f32; 2],
+    old: [f32; 4],
+    new: [f32; 4],
+    scale: f32,
+) -> ([f32; 4], [f32; 4]) {
+    let (mut p, mut s) = (position, size);
+    for axis in 0..2 {
+        let grow = new[axis + 2] - old[axis + 2];
+        let offset = axis * 2 + 1;
+        s[offset] += grow / scale;
+        p[offset] += (new[axis] - old[axis] + anchor[axis] * grow) / scale;
+    }
+    (p, s)
+}
+
 /// Correction that puts the nearest of `rect`'s edges or centre onto a target line along
 /// `axis`, with the matched line, if one is within `threshold`.
 pub fn snap(
@@ -143,4 +192,19 @@ mod tests {
         assert_eq!(scaled, [0.375, 0., 0.1, 0.]);
         assert_eq!(to_offset(scaled, [800., 600.]), [0., 300., 0., 60.]);
     }
+}
+
+#[test]
+fn group_resize_keeps_proportions_and_anchors() {
+    let a = [10., 10., 20., 20.];
+    let b = [50., 30., 40., 10.];
+    let old = bounds([a, b]).unwrap();
+    assert_eq!(old, [10., 10., 80., 30.]);
+    let new = [10., 10., 160., 60.];
+    assert_eq!(scale_in(a, old, new), [10., 10., 40., 40.]);
+    assert_eq!(scale_in(b, old, new), [90., 50., 80., 20.]);
+    let zero = [0.; 4];
+    let (p, s) = refit(zero, zero, [0.5, 1.], b, scale_in(b, old, new), 2.);
+    assert_eq!(s, [0., 20., 0., 5.]);
+    assert_eq!(p, [0., 30., 0., 15.]);
 }

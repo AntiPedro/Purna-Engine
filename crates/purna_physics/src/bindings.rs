@@ -10,6 +10,8 @@ pub(super) struct Bindings {
     joints: BTreeMap<InstanceId, (Spec, ImpulseJointHandle)>,
     cars: BTreeMap<InstanceId, ([f32; 3], f32, f32)>,
     movers: Vec<(InstanceId, InstanceId)>,
+    /// Chassis parts whose Vehicle asks for visible wheels.
+    pub(super) wheeled: BTreeSet<InstanceId>,
     /// (chassis part, Vehicle) pairs.
     pub(super) drivers: Vec<(InstanceId, InstanceId)>,
 }
@@ -99,10 +101,12 @@ fn weld(d: &DataModel, id: InstanceId) -> Option<Spec> {
         Attachment {
             part: p0,
             offset: offset.to_array(),
+            rotation: [0.; 3],
         },
         Attachment {
             part: p1,
             offset: [0.; 3],
+            rotation: [0.; 3],
         },
         Joint::Fixed([x, y, z]),
         JointOptions::default(),
@@ -500,6 +504,9 @@ impl World {
                     wheel.friction_slip = n("TireGrip").clamp(0., 100.);
                     wheel.side_friction_stiffness = n("LateralGrip").clamp(0., 10.);
                 }
+            }
+            if d.property(id, "ShowWheels") != Some(&Value::Bool(false)) {
+                self.bindings.wheeled.insert(part);
             }
             self.bindings.cars.insert(part, spec);
             self.bindings.drivers.push((part, id));

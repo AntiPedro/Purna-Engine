@@ -7,6 +7,8 @@ license.workspace=true
 purna_core={path="../purna_core"}
 purna_script={path="../purna_script"}
 purna_physics={path="../purna_physics"}
+serde={version="1",features=["derive"]}
+ron="0.12"
 
 rodio = { optional=true, version = "0.20", default-features = false, features = ["wav", "vorbis"] }
 [features]

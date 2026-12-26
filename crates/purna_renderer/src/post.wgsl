@@ -29,6 +29,25 @@ fn sample_color(p:vec2i) -> vec3f {
     let hi=vec2i(textureDimensions(scene))-1;
     return textureLoad(scene,clamp(p,vec2i(0),hi),0).rgb;
 }
+// Darkens creases. Inverse depth is linear across a plane, so flat surfaces at any angle
+// compare equal to the mean of two opposite neighbours and stay untouched.
+fn occlusion_at(p:vec2i) -> f32 {
+    if textureLoad(depth_map,p,0)>=1. { return 0.; }
+    let hi=vec2i(textureDimensions(scene))-1;
+    let here=view_depth(p);
+    let reach=clamp(f32(hi.y)*0.6/here,3.,32.);
+    var sum=0.;
+    for(var i=0;i<8;i++) {
+        let angle=f32(i)*0.392699;
+        let offset=vec2i(round(vec2f(cos(angle),sin(angle))*reach*(0.4+0.2*f32(i%4))));
+        let a=view_depth(clamp(p+offset,vec2i(0),hi));
+        let b=view_depth(clamp(p-offset,vec2i(0),hi));
+        let flat_depth=2.*a*b/(a+b);
+        let inside=here-flat_depth;
+        sum+=smoothstep(0.02,0.35,inside)*(1.-smoothstep(1.5,4.,inside));
+    }
+    return clamp(sum/8.*1.4,0.,0.65);
+}
 @fragment fn fragment(input:Screen) -> @location(0) vec4f {
     let p=vec2i(input.position.xy);
     var c=sample_color(p);
@@ -58,6 +77,9 @@ fn sample_color(p:vec2i) -> vec3f {
             }
             c=sum;
         }
+    }
+    if (input.mode & 8u)!=0u {
+        c*=1.-occlusion_at(p);
     }
     if (input.mode & 1u)!=0u {
         var halo=vec3f(0.);
