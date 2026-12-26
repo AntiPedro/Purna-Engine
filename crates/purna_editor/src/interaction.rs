@@ -12,12 +12,51 @@ pub(super) struct History {
     clipboard: Vec<(InstanceId, purna_core::Subtree)>,
 
     drag: Option<AxisDrag>,
+    ring: Option<Ring>,
+    scale_span: f32,
+    delta: f32,
     brush_last: Option<Vec3>,
     pub(super) gui_captured: bool,
     pub(super) gui_drag: Vec<(InstanceId, [f32; 4])>,
     /// Canvas rectangle of the grabbed object when the drag began, and its snap correction.
     pub(super) gui_start: Option<[f32; 4]>,
     pub(super) gui_shift: [f32; 2],
+}
+#[derive(Clone, Copy)]
+struct Ring {
+    center: egui::Pos2,
+    u: egui::Vec2,
+    v: egui::Vec2,
+    last: f32,
+    total: f32,
+}
+impl Ring {
+    fn angle(&self, p: egui::Pos2) -> f32 {
+        let d = p - self.center;
+        let sign = self.u.rot90().dot(self.v).signum();
+        (self.u.rot90().dot(d) * sign).atan2(d.rot90().dot(self.v) * sign)
+    }
+    fn advance(&mut self, p: egui::Pos2) -> f32 {
+        if p.distance(self.center) > 4. {
+            let a = self.angle(p);
+            let diff = a - self.last;
+            self.total += diff.sin().atan2(diff.cos());
+            self.last = a;
+        }
+        self.total.to_degrees()
+    }
+}
+#[derive(Clone, Copy)]
+struct Handle {
+    axis: usize,
+    key: &'static str,
+    unit: egui::Vec2,
+    direction: Vec3,
+    ring: Option<Ring>,
+}
+fn segment_gap(p: egui::Pos2, a: egui::Pos2, b: egui::Pos2) -> f32 {
+    let line = b - a;
+    p.distance(a + line * ((p - a).dot(line) / line.length_sq().max(0.0001)).clamp(0., 1.))
 }
 struct AxisDrag {
     axis: usize,
@@ -99,13 +138,40 @@ impl Editor {
         let Some(d) = &self.history.drag else { return };
         let angle = usize::from(d.key == "Rotation");
         let mut amount = (pos - d.start).dot(d.unit.normalized());
-        if angle == 0 {
+        if let Some(ring) = &mut self.history.ring {
+            amount = ring.advance(pos);
+        } else if angle == 0 {
             amount /= d.unit.length();
         }
         if self.bar.snap[angle] {
             let step = self.bar.steps[angle].max(0.001);
             amount = (amount / step).round() * step;
         }
+        let stretch = d.key == "Size" && self.history.scale_span > 0.;
+        let mut factor = 1.;
+        if stretch {
+            let span = self.history.scale_span;
+            let min = d
+                .targets
+                .iter()
+                .map(|(_, s)| s[d.axis])
+                .fold(f32::INFINITY, f32::min)
+                .max(0.05);
+            factor = (1. + amount / span).max(0.05 / min);
+            amount = (factor - 1.) * span;
+            for &(id, initial) in &d.positions {
+                let offset = (initial - d.pivot).dot(d.direction) * (factor - 1.) + amount * 0.5;
+                let next = initial + d.direction * offset;
+                if let Err(e) =
+                    self.model
+                        .set_property(id, "Position", Value::Vector3(next.to_array()))
+                {
+                    self.panes.error(e.to_string());
+                    return;
+                }
+            }
+        }
+        self.history.delta = amount;
         if d.key == "Rotation" && d.positions.len() > 1 {
             let rotation =
                 purna_renderer::glam::Quat::from_axis_angle(d.direction, amount.to_radians());
@@ -139,7 +205,11 @@ impl Editor {
                 let (x, y, z) = q.to_euler(EulerRot::XYZ);
                 value = Vec3::new(x.to_degrees(), y.to_degrees(), z.to_degrees());
             } else {
-                value[d.axis] += amount;
+                value[d.axis] = if stretch {
+                    value[d.axis] * factor
+                } else {
+                    value[d.axis] + amount
+                };
                 if d.key == "Size" {
                     value[d.axis] = value[d.axis].max(0.05);
                 }
@@ -205,6 +275,19 @@ impl Editor {
             self.undo(true)
         }
         self.model.begin_edit();
+        if !ctx.wants_keyboard_input() && self.play.is_none() && self.history.drag.is_none() {
+            for (key, tool) in [
+                (Key::Num1, "Select"),
+                (Key::Num2, "Move"),
+                (Key::Num3, "Scale"),
+                (Key::Num4, "Rotate"),
+                (Key::Num5, "Transform"),
+            ] {
+                if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, key)) {
+                    self.bar.tool = tool;
+                }
+            }
+        }
         if ctx.input(|i| i.key_pressed(Key::F2)) {
             self.rename_selected();
         }
@@ -496,7 +579,188 @@ impl Editor {
                 }
             }
         }
-        if (r.clicked() || r.secondary_clicked()) && !mods.alt {
+        let start = ui.input(|i| i.pointer.press_origin());
+        let grabbed = r.drag_started_by(egui::PointerButton::Primary);
+        let cursor = if grabbed || r.clicked() {
+            start.or(r.interact_pointer_pos())
+        } else {
+            r.hover_pos()
+        };
+        let mut best = 9.;
+        let mut hit = None;
+        if let Some(id) = self.selection.filter(|_| self.bar.tool != "Select") {
+            if let Some(center) = self
+                .group_center()
+                .filter(|p| purna_renderer::clip_line(vp, *p, *p).is_some())
+            {
+                let origin = project(center);
+                let step = (cam.eye.distance(center) * 0.001).max(0.0001);
+                let screen = |axis: Vec3| (project(center + axis * step) - origin) / step;
+                let dirs = [0, 1, 2].map(|index| {
+                    purna_renderer::axis(&self.model, id, index, self.bar.space == "Local")
+                });
+                let tool = self.bar.tool;
+                let sizing = self.transform_targets("Size");
+                let rotatable = !self.transform_targets("Rotation").is_empty();
+                let combined = tool == "Transform";
+                for (axis, color) in [
+                    Color32::from_rgb(246, 76, 74),
+                    Color32::from_rgb(41, 212, 117),
+                    Color32::from_rgb(63, 140, 255),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    let direction = dirs[axis];
+                    let unit = screen(direction);
+                    let mut consider = |gap: f32, h: Handle| {
+                        if gap < best {
+                            best = gap;
+                            hit = Some((center, h));
+                        }
+                        if gap < 8.
+                            || self
+                                .history
+                                .drag
+                                .as_ref()
+                                .is_some_and(|d| d.axis == axis && d.key == h.key)
+                        {
+                            Color32::from_rgb(255, 211, 84)
+                        } else {
+                            color
+                        }
+                    };
+                    if (combined || tool == "Rotate") && rotatable {
+                        let u = screen(dirs[(axis + 1) % 3]);
+                        let v = screen(dirs[(axis + 2) % 3]);
+                        let scale = if combined { 71. } else { 86. }
+                            / u.length().max(v.length()).max(0.001);
+                        let mut ring = Ring {
+                            center: origin,
+                            u: u * scale,
+                            v: v * scale,
+                            last: 0.,
+                            total: 0.,
+                        };
+                        let mut prev = origin + ring.u;
+                        for i in 1..=72 {
+                            let a = i as f32 * std::f32::consts::TAU / 72.;
+                            let next = origin + ring.u * a.cos() + ring.v * a.sin();
+                            let p = cursor.unwrap_or(egui::Pos2::ZERO);
+                            ring.last = ring.angle(p);
+                            let gap = cursor.map_or(f32::INFINITY, |p| segment_gap(p, prev, next));
+                            let tint = consider(
+                                gap,
+                                Handle {
+                                    axis,
+                                    key: "Rotation",
+                                    unit: next - prev,
+                                    direction,
+                                    ring: (ring.u.rot90().dot(ring.v).abs() > 400.).then_some(ring),
+                                },
+                            );
+                            paint.line_segment([prev, next], (2., tint));
+                            prev = next;
+                        }
+                    }
+                    if (combined || tool == "Move") && unit.length() > 0.01 {
+                        let dir = unit.normalized();
+                        let tip = origin + dir * 98.;
+                        let gap = cursor
+                            .map_or(f32::INFINITY, |p| segment_gap(p, origin + dir * 15., tip));
+                        let tint = consider(
+                            gap,
+                            Handle {
+                                axis,
+                                key: "Position",
+                                unit,
+                                direction,
+                                ring: None,
+                            },
+                        );
+                        paint.line_segment([origin, tip - dir * 10.], (3., tint));
+                        paint.add(egui::Shape::convex_polygon(
+                            vec![
+                                tip,
+                                tip - dir * 15. + dir.rot90() * 6.,
+                                tip - dir * 15. - dir.rot90() * 6.,
+                            ],
+                            tint,
+                            egui::Stroke::NONE,
+                        ));
+                    }
+                    if (combined || tool == "Scale") && !sizing.is_empty() {
+                        for sign in [-1., 1.] {
+                            let direction = if sizing.len() == 1 {
+                                purna_renderer::axis(&self.model, sizing[0].0, axis, true)
+                            } else {
+                                direction
+                            };
+                            let unit = screen(direction) * sign;
+                            if unit.length() < 0.01 {
+                                continue;
+                            }
+                            let tip = origin + unit.normalized() * if combined { 47. } else { 80. };
+                            let gap = cursor.map_or(f32::INFINITY, |p| p.distance(tip) - 7.);
+                            let tint = consider(
+                                gap,
+                                Handle {
+                                    axis,
+                                    key: "Size",
+                                    unit,
+                                    direction: direction * sign,
+                                    ring: None,
+                                },
+                            );
+                            paint.line_segment([origin, tip], (2., tint));
+                            paint.rect_filled(
+                                egui::Rect::from_center_size(tip, egui::Vec2::splat(12.)),
+                                2.,
+                                tint,
+                            );
+                        }
+                    }
+                }
+                paint.circle_filled(origin, 4., Color32::WHITE);
+            }
+        }
+        if !mods.alt && hit.is_some() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+        }
+        if grabbed && !mods.alt {
+            if let (Some((pivot, h)), Some(start)) = (hit, start) {
+                let targets = self.transform_targets(h.key);
+                if !targets.is_empty() {
+                    self.history.ring = h.ring;
+                    self.history.scale_span = 0.;
+                    let mut positions = vec![];
+                    if h.key == "Rotation" {
+                        positions = self.transform_targets("Position");
+                    }
+                    if h.key == "Size" {
+                        for &(id, size) in &targets {
+                            if let Some(Value::Vector3(p)) = self.model.property(id, "Position") {
+                                let p = Vec3::from(*p);
+                                positions.push((id, p));
+                                let width = 2. * (p - pivot).dot(h.direction).abs() + size[h.axis];
+                                self.history.scale_span = self.history.scale_span.max(width);
+                            }
+                        }
+                    }
+                    self.history.drag = Some(AxisDrag {
+                        axis: h.axis,
+                        start,
+                        unit: h.unit,
+                        direction: h.direction,
+                        key: h.key,
+                        targets,
+                        pivot,
+                        positions,
+                    });
+                }
+            }
+        }
+        if ((r.clicked() && hit.is_none()) || r.secondary_clicked()) && !mods.alt {
             if let Some(p) = r.interact_pointer_pos() {
                 let xy = (p - rect.center()) / rect.size() * 2.;
                 let dir = (vp.inverse().project_point3(Vec3::new(xy.x, -xy.y, 0.5)) - cam.eye)
@@ -513,7 +777,7 @@ impl Editor {
             }
         }
         r.context_menu(|ui| self.object_menu(ui));
-        let start = ui.input(|i| i.pointer.press_origin());
+
         let pointer = r.interact_pointer_pos();
         let primary = egui::PointerButton::Primary;
         for id in self
@@ -550,69 +814,24 @@ impl Editor {
                 }
             }
         }
-        if let Some(id) = self.selection.filter(|_| self.bar.tool != "Select") {
-            if let Some(center) = self
-                .group_center()
-                .filter(|p| purna_renderer::clip_line(vp, *p, *p).is_some())
-            {
-                let origin = project(center);
-                for (axis, color) in [
-                    Color32::from_rgb(242, 69, 61),
-                    Color32::from_rgb(33, 198, 98),
-                    Color32::from_rgb(44, 114, 250),
-                ]
-                .into_iter()
-                .enumerate()
-                {
-                    let direction =
-                        purna_renderer::axis(&self.model, id, axis, self.bar.space == "Local");
-                    let Some([_, end_ndc]) =
-                        purna_renderer::clip_line(vp, center, center + direction)
-                    else {
-                        continue;
-                    };
-                    let unit = rect.center()
-                        + egui::vec2(end_ndc.x * rect.width(), -end_ndc.y * rect.height()) * 0.5
-                        - origin;
-                    if unit.length() < 0.1 {
-                        continue;
-                    }
-                    let end = origin + unit.normalized() * 75.;
-                    paint.line_segment([origin, end], (3., color));
-                    paint.circle_filled(end, 6., color);
-                    if r.drag_started_by(primary) && !mods.alt {
-                        if let Some(p) = start.filter(|p| p.distance(end) < 14.) {
-                            let key = match self.bar.tool {
-                                "Rotate" => "Rotation",
-                                "Scale" => "Size",
-                                "Transform" if mods.shift => "Size",
-                                "Transform" if mods.ctrl => "Rotation",
-                                _ => "Position",
-                            };
-                            let targets = self.transform_targets(key);
-                            if !targets.is_empty() {
-                                self.history.drag = Some(AxisDrag {
-                                    axis,
-                                    start: p,
-                                    unit,
-                                    direction,
-                                    key,
-                                    pivot: center,
-                                    positions: if key == "Rotation" {
-                                        self.transform_targets("Position")
-                                    } else {
-                                        vec![]
-                                    },
-                                    targets,
-                                });
-                            }
-                        }
-                    }
-                }
-            }
-        }
         if let Some(pos) = pointer {
             self.update_drag(pos);
+            if let Some(d) = &self.history.drag {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                paint.text(
+                    pos + egui::vec2(14., -15.),
+                    egui::Align2::LEFT_BOTTOM,
+                    format!(
+                        "{} {} {:+.2}{}",
+                        d.key,
+                        ["X", "Y", "Z"][d.axis],
+                        self.history.delta,
+                        if d.key == "Rotation" { "°" } else { "" }
+                    ),
+                    egui::FontId::monospace(14.),
+                    Color32::WHITE,
+                );
+            }
         }
         if self.history.drag.is_none() && !mods.alt && r.dragged_by(primary) {
             if let (Some(a), Some(b)) = (start, pointer) {
@@ -643,6 +862,8 @@ impl Editor {
         }
         if !ui.input(|i| i.pointer.primary_down()) {
             self.history.drag = None;
+            self.history.ring = None;
+            self.history.scale_span = 0.;
         }
     }
 }
@@ -779,5 +1000,53 @@ fn terrain_brush_paints_and_undo_restores_existing_cells() -> Result<()> {
     assert_ne!(e.model.property(id, "Voxels"), before.as_ref());
     e.model.end_edit().apply(&mut e.model);
     assert_eq!(e.model.property(id, "Voxels"), before.as_ref());
+    Ok(())
+}
+
+#[test]
+fn ring_tracks_rotation_across_angle_wrap() {
+    let mut r = Ring {
+        center: egui::Pos2::ZERO,
+        u: egui::vec2(75., 0.),
+        v: egui::vec2(0., -30.),
+        last: 0.,
+        total: 0.,
+    };
+    for i in 1..=10 {
+        let angle = i as f32 * 45.;
+        let p = r.center + r.u * angle.to_radians().cos() + r.v * angle.to_radians().sin();
+        assert!((r.advance(p) - angle).abs() < 0.01);
+    }
+}
+#[test]
+fn scale_handle_keeps_opposite_edge_fixed_and_scales_group_spacing() -> Result<()> {
+    let mut e = Editor::default();
+    e.bar.snap = [false; 2];
+    let ws = e.model.service(C::Workspace);
+    let a = e.model.create(C::Part, ws)?;
+    let b = e.model.create(C::Part, ws)?;
+    for (id, x) in [(a, -1.), (b, 1.)] {
+        e.model
+            .set_property(id, "Position", Value::Vector3([x, 0., 0.]))?;
+        e.model.set_property(id, "Size", Value::Vector3([2.; 3]))?;
+    }
+    e.select(Some(a), false);
+    e.select(Some(b), true);
+    e.history.scale_span = 4.;
+    e.history.drag = Some(AxisDrag {
+        axis: 0,
+        start: egui::Pos2::ZERO,
+        unit: egui::vec2(-10., 0.),
+        direction: -Vec3::X,
+        key: "Size",
+        targets: e.transform_targets("Size"),
+        positions: e.transform_targets("Position"),
+        pivot: Vec3::ZERO,
+    });
+    e.update_drag(egui::pos2(-20., 0.));
+    e.update_drag(egui::pos2(-40., 0.));
+    let (p, h) = bounds(&e.model, b).unwrap();
+    assert!((p.x + h.x - 2.).abs() < 0.001);
+    assert!((p.x - bounds(&e.model, a).unwrap().0.x - 4.).abs() < 0.001);
     Ok(())
 }

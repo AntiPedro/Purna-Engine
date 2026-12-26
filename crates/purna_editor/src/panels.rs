@@ -489,11 +489,52 @@ fn edit_value(ui: &mut Ui, name: &str, kind: &PropKind, value: &mut Value) -> bo
         }
         (PropKind::Vector3(_), Value::Vector3(v)) => {
             let mut changed = false;
-            for (axis, label) in v.iter_mut().zip(["X ", "Y ", "Z "]) {
-                changed |= ui
-                    .add(egui::DragValue::new(axis).prefix(label).speed(0.1))
-                    .changed();
-            }
+            let width = ui.available_width();
+            let rotation = name == "Rotation";
+            let columns = width >= 210.;
+            ui.scope(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.;
+                ui.spacing_mut().interact_size.x = 32.;
+                let layout = if columns {
+                    egui::Layout::left_to_right(egui::Align::Center)
+                } else {
+                    egui::Layout::top_down(egui::Align::Min)
+                };
+                ui.with_layout(layout, |ui| {
+                    for (index, axis) in v.iter_mut().enumerate() {
+                        let color = [
+                            Color32::from_rgb(243, 95, 90),
+                            Color32::from_rgb(52, 193, 119),
+                            Color32::from_rgb(79, 149, 250),
+                        ][index];
+                        let drag = egui::DragValue::new(axis)
+                            .speed(if rotation { 0.5 } else { 0.05 })
+                            .max_decimals(4)
+                            .prefix(["X  ", "Y  ", "Z  "][index])
+                            .suffix(if rotation { "°" } else { "" });
+                        let drag = if name == "Size" {
+                            drag.range(0.05..=f32::MAX)
+                        } else {
+                            drag
+                        };
+                        let response = ui.add_sized(
+                            [
+                                if columns {
+                                    (width - 8.) / 3.
+                                } else {
+                                    width.clamp(52., 180.)
+                                },
+                                21.,
+                            ],
+                            drag,
+                        );
+                        let rect = response.rect.shrink(2.);
+                        ui.painter()
+                            .line_segment([rect.left_top(), rect.left_bottom()], (2., color));
+                        changed |= response.changed();
+                    }
+                });
+            });
             changed
         }
         (PropKind::Color3(_), Value::Color3(c)) => ui.color_edit_button_rgb(c).changed(),
