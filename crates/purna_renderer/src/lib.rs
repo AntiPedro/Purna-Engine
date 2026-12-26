@@ -9,6 +9,8 @@ mod gpu_tests;
 mod lod;
 mod materials;
 mod mesh;
+mod ocean;
+mod ocean_gpu;
 mod post;
 mod skin;
 mod sprites;
@@ -1035,7 +1037,14 @@ mod tests {
 }
 
 #[test]
-fn water_shader_is_valid_wgsl() {
-    let module = purna_gfx::wgpu::naga::front::wgsl::parse_str(include_str!("scene.wgsl"));
-    assert!(module.is_ok(), "{module:?}");
+fn water_shaders_are_valid_wgsl() {
+    for source in [
+        include_str!("scene.wgsl"),
+        include_str!("ocean.wgsl"),
+        include_str!("ocean_fft.wgsl"),
+        include_str!("ocean_mip.wgsl"),
+    ] {
+        let module = purna_gfx::wgpu::naga::front::wgsl::parse_str(source);
+        assert!(module.is_ok(), "{module:?}");
+    }
 }
