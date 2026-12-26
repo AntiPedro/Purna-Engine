@@ -12,6 +12,42 @@ cargo test --release -p purna_runtime play_cost -- --ignored --nocapture
 cargo test --release -p purna_script interpreter_speed -- --ignored --nocapture
 ```
 
+## Large worlds (CI runner, `bench` job)
+
+GitHub `ubuntu-latest`, release, software Vulkan, 1280x720. Runners differ by about 2x in speed,
+so compare rows of one run; where "before" is another run, only large differences mean anything.
+Run it with the CI workflow's "Run workflow" button. Windows, macOS and hardware GPUs were not measured.
+
+10 000 parts (boxes, spheres, cylinders) over 1200 x 1200 studs, camera moving, one run:
+
+| case | CPU draw ms | GPU ms | triangles |
+|---|---|---|---|
+| before (full detail) | 2.07 | 242.4 | 2 755 652 |
+| level of detail | 1.46 | 50.7 | 130 648 |
+| level of detail + streaming 300 | 1.03 | 34.7 | 15 152 |
+
+Physics, 6 000 falling parts over 600 x 450 studs with a player, one run: **17.38 ms** a frame,
+**4.35 ms** with streaming 128.
+
+Paths around staggered walls on a 600 x 600 floor: a 240 stud goal was reported unreachable before
+(15.25 ms); now it is found (15.92 ms). 48 studs 3.33 ms, 128 studs 14.01 ms. An unreachable
+distant goal now costs more, up to 100 000 cells instead of 20 000.
+
+Measured and left unchanged (not the bottleneck or not addressed):
+
+| work | time |
+|---|---|
+| 1000 script property gets | 0.24 ms |
+| 1000 property get + set | 0.60 ms |
+| 1000 `FindFirstChild` | 1.05 ms |
+| 200k float loop, wasm / native | 1.89 / 0.21 ms |
+| 10k parts all moving, renderer CPU (sync part) | 9.45 ms (5.12) |
+| 10k parts falling, no streaming | 17.11 ms |
+
+Memory: 10 000 anchored parts in Play went from 62 to 71 MB and 0.62-0.79 to 0.95 ms a frame,
+because all of them now have collision (parts past 6 000 had none before). Renderer test process:
+about 400 MB including the software driver; streaming does not free memory.
+
 ## Renderer, before -> after shadow-map reuse and packed-mesh caching
 
 | parts | case | CPU draw ms | software GPU ms | draws | RSS MB |

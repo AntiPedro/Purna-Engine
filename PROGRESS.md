@@ -590,3 +590,22 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
   Terrain, mesh verisi, araç, tool ve fizik sürülen karakterler kopyalanmaz; her tick tüm
   Workspace taranır (büyük dünyada pahalı).
 - Doğrulanmadı: gerçek ağ (gecikme/kayıp), iki ayrı makine, 32 istemci yükü.
+
+## perf/big-world — performans ve büyük dünya
+
+- Yapıldı: küre/silindir LOD (`Lighting.LevelOfDetail`); `Workspace.StreamingEnabled` /
+  `StreamingTargetRadius` (uzak parçalar çizilmez, uzak serbest gövdeler dondurulur); C++
+  `purna::SetStreaming`, `Graphics::levelOfDetail`, örnek `examples/cpp/big_world.cpp`; 6000 sınırı
+  artık yalnız serbest parçalara (önce 6000'den sonraki sabit parçaların çarpışması yoktu); uzak
+  hedeflerde büyük A* bütçesi; CI `bench` işine SDK, navigasyon, köprü ve büyük dünya ölçümleri.
+  Rakamlar `docs/PERFORMANCE.md`.
+- CI onarımı: main'deki `jump_paths_cross_a_ledge...` testi Linux/Windows/macOS'ta kırmızıydı;
+  neden sahnedeki varsayılan SpawnLocation/Baseplate idi (motor hatası değil).
+- Editör akışı: Farklı Kaydet artık var olan projeyi onaysız ezmiyor ve resim/sesleri yeni klasöre
+  kopyalıyor; `purna build` için uçtan uca test.
+- Kalan: blok parçalar ve içe aktarılan mesh'ler için LOD yok; streaming bellek boşaltmaz, sunucuda
+  uygulanmaz; donmuş parçalar temas/raycast vermez; renderer senkronu (10k hareketli ~5 ms) ve
+  fizik (10k düşen ~17 ms) açık; pişirilmiş navmesh yok; multiplayer kopyalama her tick tüm
+  Workspace'i tarar.
+- Doğrulanmadı: hiçbiri ekranda elle denenmedi; LOD geçişi ve streaming sınırı gözle bakılmadı;
+  donanım GPU'da ölçüm yok.
