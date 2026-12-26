@@ -452,3 +452,4 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - PR #20 Windows editör testi STATUS_ACCESS_VIOLATION ile sonlandı. Ses aygıtı sessiz projelerde artık açılmıyor. Kök neden doğrulanmadı. CI loguna önceki testler eklendi.
 
 - Home → Part açılır menüsünden Mirror ekleyin. Reflectance, ReflectionRoughness ve Lighting.EnvironmentSpecularScale kaydolur. En yakın 32 opak nesne kutu veya küreyle temsil edilir. Dar panel düzeni ve C++/GPU testleri eklendi. Yerel derleme yapılmadı.
+ - Studio: Mat, Saten, Parlak ve Ayna yüzey ayarları çoklu seçim ve tek geri alma desteğiyle eklendi. Yerel test çalıştırılmadı.

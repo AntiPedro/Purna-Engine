@@ -17,6 +17,57 @@ impl Editor {
         self.model = next;
         Ok(())
     }
+    fn apply_finish(
+        &mut self,
+        id: InstanceId,
+        strength: f64,
+        roughness: f64,
+    ) -> std::result::Result<(), purna_core::CoreError> {
+        let mut next = self.model.clone();
+        for &target in self.history.extra.iter().chain(std::iter::once(&id)) {
+            next.set_property(target, "Reflectance", Value::Number(strength))?;
+            next.set_property(target, "ReflectionRoughness", Value::Number(roughness))?;
+        }
+        self.model = next;
+        Ok(())
+    }
+    fn finish_controls(&mut self, ui: &mut Ui, id: InstanceId) {
+        kit::caption(ui, tr("Surface finish"));
+        ui.horizontal_wrapped(|ui| {
+            for (label, strength, roughness) in [
+                ("Matte", 0., 1.),
+                ("Satin", 0.25, 0.65),
+                ("Polished", 0.8, 0.15),
+                ("Mirror", 0.96, 0.),
+            ] {
+                let active = self
+                    .history
+                    .extra
+                    .iter()
+                    .chain(std::iter::once(&id))
+                    .all(|&target| {
+                        self.model.property(target, "Reflectance") == Some(&Value::Number(strength))
+                            && self.model.property(target, "ReflectionRoughness")
+                                == Some(&Value::Number(roughness))
+                    });
+                if ui
+                    .selectable_label(active, tr(label))
+                    .on_hover_text(format!(
+                        "{} {:.0}%  /  {} {:.0}%",
+                        tr("Reflectance"),
+                        strength * 100.,
+                        tr("ReflectionRoughness"),
+                        roughness * 100.
+                    ))
+                    .clicked()
+                {
+                    let r = self.apply_finish(id, strength, roughness);
+                    self.changed(r);
+                }
+            }
+        });
+        ui.separator();
+    }
     fn clip_controls(&mut self, ui: &mut Ui, id: InstanceId) {
         let Some(asset) = self.model.asset(id).cloned() else {
             return;
@@ -164,6 +215,16 @@ impl Editor {
         });
         groups.dedup();
         ScrollArea::vertical().id_salt(id).show(ui, |ui| {
+            if q.is_empty()
+                && class.is_base_part()
+                && self
+                    .history
+                    .extra
+                    .iter()
+                    .all(|&other| self.model.class(other).is_some_and(C::is_base_part))
+            {
+                self.finish_controls(ui, id);
+            }
             if class == C::MeshPart && !multiple && q.is_empty() {
                 self.clip_controls(ui, id);
             }
@@ -387,4 +448,37 @@ fn bulk_changes_are_reversible_and_atomic() {
     e.model.end_edit().apply(&mut e.model);
     assert_eq!(e.model.property(a, "Anchored"), Some(&before));
     assert_eq!(e.model.property(b, "Anchored"), Some(&before));
+}
+
+#[test]
+fn finish_presets_undo_together() -> Result<()> {
+    let mut e = Editor::default();
+    let w = e.model.service(C::Workspace);
+    let a = e.model.create(C::Part, w)?;
+    let b = e.model.create(C::Part, w)?;
+    e.history.extra.push(b);
+    e.model.begin_edit();
+    e.apply_finish(a, 0.8, 0.15)?;
+    for id in [a, b] {
+        assert_eq!(
+            e.model.property(id, "Reflectance"),
+            Some(&Value::Number(0.8))
+        );
+        assert_eq!(
+            e.model.property(id, "ReflectionRoughness"),
+            Some(&Value::Number(0.15))
+        );
+    }
+    e.model.end_edit().apply(&mut e.model);
+    for id in [a, b] {
+        assert_eq!(
+            e.model.property(id, "Reflectance"),
+            Some(&Value::Number(0.))
+        );
+        assert_eq!(
+            e.model.property(id, "ReflectionRoughness"),
+            Some(&Value::Number(0.))
+        );
+    }
+    Ok(())
 }
