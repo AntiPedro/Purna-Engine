@@ -74,7 +74,7 @@ fn graph(ui: &mut Ui, points: &[Point], rgb: bool) {
         [egui::Color32::LIGHT_BLUE; 3]
     };
     for (i, color) in colors.into_iter().take(if rgb { 3 } else { 1 }).enumerate() {
-        let mut prev = None;
+        let mut prev: Option<egui::Pos2> = None;
         for &(time, value) in points {
             let p = egui::pos2(
                 rect.left() + time * rect.width(),
@@ -82,9 +82,14 @@ fn graph(ui: &mut Ui, points: &[Point], rgb: bool) {
             );
             if let Some(a) = prev {
                 paint.line_segment([a, p], (1.5, color));
+            } else {
+                paint.line_segment([egui::pos2(rect.left(), p.y), p], (1.5, color));
             }
             paint.circle_filled(p, 3., color);
             prev = Some(p);
+        }
+        if let Some(a) = prev {
+            paint.line_segment([a, egui::pos2(rect.right(), a.y)], (1.5, color));
         }
     }
 }
@@ -95,10 +100,10 @@ impl Editor {
             let Some(Value::Text(source)) = self.model.property(id, key) else {
                 continue;
             };
-            let parsed = read(source, rgb);
+            let source = source.clone();
             ui.push_id((id, key), |ui| {
                 ui.collapsing(tr(key), |ui| {
-                    let Some(mut points) = parsed else {
+                    let Some(mut points) = read(&source, rgb) else {
                         ui.weak(tr("Check curve syntax in Properties"));
                         return;
                     };

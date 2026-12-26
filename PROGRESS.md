@@ -619,3 +619,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Properties üzerinden ParticleEmitter boyut, saydamlık ve renk grafikleri, KeyframeSequence kare taşıma ve kopyalama. Eğri örneklemesi ve kare çakışma testi eklendi. Fareyle denenmedi.
 
 - Donmuş gövde Anchored olunca çarpışma geri gelir. AutoJump iniş zemini kontrolü, FindJumpPath kısa boşluk geçişi, A* eski kuyruk girdilerini atlama ve fizik alt adımlarında gereksiz işlemleri azaltma eklendi. Testler CI üzerinde, yerelde ölçüm yok.
+
+- Eğri paneli artık Properties ile kayıyor, aramada gizleniyor ve ilk/son nokta dışındaki sabit değerleri gösteriyor. Kilitli sekans düzenlenmez.

@@ -231,8 +231,15 @@ impl Editor {
         time: f64,
         copy: bool,
     ) -> std::result::Result<bool, purna_core::CoreError> {
-        if self.model.parent(key)!=Some(seq) || self.model.class(key)!=Some(C::Keyframe)
-            || self.model.locked(key) || self.model.children(seq).iter().any(|&k|matches!(self.model.property(k,"Time"),Some(Value::Number(t)) if (*t-time).abs()<1e-6)) {
+        let occupied=self.model.children(seq).iter().any(|&k| {
+            matches!(self.model.property(k, "Time"),Some(Value::Number(t)) if (*t-time).abs()<1e-6)
+        });
+        if self.model.parent(key) != Some(seq)
+            || self.model.class(key) != Some(C::Keyframe)
+            || self.model.locked(key)
+            || self.model.locked(seq)
+            || occupied
+        {
             return Ok(false);
         }
         let mut m = self.model.clone();
@@ -553,10 +560,6 @@ impl Editor {
                 }
             });
         }
-        if class == C::ParticleEmitter && !multiple && self.play.is_none() && !self.model.locked(id)
-        {
-            self.particle_curves(ui, id);
-        }
         let q = self.panes.prop.to_lowercase();
         let matches =
             |name: &str| name.to_lowercase().contains(&q) || tr(name).to_lowercase().contains(&q);
@@ -583,6 +586,14 @@ impl Editor {
         });
         groups.dedup();
         ScrollArea::vertical().id_salt(id).show(ui, |ui| {
+            if class == C::ParticleEmitter
+                && !multiple
+                && self.play.is_none()
+                && !self.model.locked(id)
+                && q.is_empty()
+            {
+                self.particle_curves(ui, id);
+            }
             if q.is_empty()
                 && class.is_base_part()
                 && self
