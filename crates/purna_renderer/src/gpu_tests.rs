@@ -426,6 +426,15 @@ fn mirror_sees_an_offscreen_object_and_updates_after_removal() {
     assert!(!red(center(&mut r, &m)));
     m.set_property(mirror, "Reflectance", Value::Number(1.))
         .unwrap();
+    m.set_property(
+        m.service(C::Lighting),
+        "ReflectionSamples",
+        Value::Number(5.),
+    )
+    .unwrap();
+    m.set_property(mirror, "ReflectionRoughness", Value::Number(0.2))
+        .unwrap();
+    assert!(red(center(&mut r, &m)));
     m.destroy(behind).unwrap();
     assert!(!red(center(&mut r, &m)));
 }

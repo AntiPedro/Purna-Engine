@@ -432,6 +432,11 @@ impl World {
         }
         let dense = changes.len() > self.ids.len() / 4;
         for id in changes {
+            let id = if m.class(id).is_some_and(C::is_visual_mesh) {
+                m.parent(id).unwrap_or(id)
+            } else {
+                id
+            };
             if let Some(&slot) = self.slots.get(&id) {
                 self.refresh(m, id, slot);
                 let b = self.slot_bounds(slot);
@@ -503,10 +508,20 @@ impl World {
             _ => Vec3::ZERO,
         };
         let r = vec("Rotation") * (std::f32::consts::PI / 180.);
+        let mesh = visual_mesh(model, id);
+        let rotation = Quat::from_euler(EulerRot::XYZ, r.x, r.y, r.z);
+        let scale = mesh.map_or(Vec3::ONE, |child| {
+            Vec3::from(purna_core::gui::vector(model, child, "Scale"))
+        });
+        let offset = mesh.map_or(Vec3::ZERO, |child| {
+            Vec3::from(purna_core::gui::vector(model, child, "Offset"))
+        });
         let m = Mat4::from_scale_rotation_translation(
-            vec("Size").abs().max(Vec3::splat(0.001)),
-            Quat::from_euler(EulerRot::XYZ, r.x, r.y, r.z),
-            vec("Position"),
+            (vec("Size") * scale)
+                .abs()
+                .clamp(Vec3::splat(0.001), Vec3::splat(1e6)),
+            rotation,
+            vec("Position") + rotation * offset,
         );
         let alpha = match model.property(id, "Transparency") {
             Some(Number(v)) => 1. - (*v as f32).clamp(0., 1.),
@@ -538,6 +553,12 @@ impl World {
                 }
             }
         }
+        if let Some(child) = mesh {
+            let tint = purna_core::gui::vector(model, child, "VertexColor");
+            r *= tint[0];
+            g *= tint[1];
+            b *= tint[2];
+        }
         self.looks[slot] = look;
         let old = self.transforms[slot];
         if old.x_axis != m.x_axis || old.y_axis != m.y_axis || old.z_axis != m.z_axis {
@@ -560,6 +581,13 @@ impl World {
             Some(Enum(n)) if *n < 5 => *n,
             _ => 0,
         };
+        if let Some(child) = mesh {
+            self.shapes[slot] = match model.class(child) {
+                Some(C::CylinderMesh) => 2,
+                Some(C::SpecialMesh) => purna_core::gui::choice(model, child, "MeshType", 1).min(4),
+                _ => 0,
+            };
+        }
         let posed = self.posed_geometry(model, id, slot);
         let geometry = posed.as_ref().or_else(|| model.geometry(id));
         let same = match (&self.geometry[slot], geometry) {
@@ -740,6 +768,35 @@ pub fn bench_sync() -> Result<(), purna_core::CoreError> {
         );
     }
     Ok(())
+}
+
+#[test]
+fn mesh_children_change_render_shape_without_modifying_physics_size() {
+    let mut m = DataModel::new();
+    let p = m.create(C::Part, m.service(C::Workspace)).unwrap();
+    m.set_property(p, "Size", Vector3([2.; 3])).unwrap();
+    let mut world = World::extract(&m);
+    for (class, shape) in [(C::BlockMesh, 0), (C::CylinderMesh, 2), (C::SpecialMesh, 1)] {
+        let mesh = m.create(class, p).unwrap();
+        world.sync(&m);
+        let i = world.slots[&p];
+        assert_eq!(world.shapes[i], shape);
+        m.set_property(mesh, "Scale", Vector3([3., 1., 1.]))
+            .unwrap();
+        world.sync(&m);
+        assert_eq!(world.transforms[i].x_axis.length(), 6.);
+        assert_eq!(m.property(p, "Size"), Some(&Vector3([2.; 3])));
+        m.destroy(mesh).unwrap();
+        world.sync(&m);
+        assert_eq!(world.transforms[world.slots[&p]].x_axis.length(), 2.);
+    }
+}
+
+fn visual_mesh(m: &DataModel, id: InstanceId) -> Option<InstanceId> {
+    m.children(id).iter().copied().find(|&child| {
+        m.class(child).is_some_and(C::is_visual_mesh)
+            && purna_core::gui::flag(m, child, "Enabled", true)
+    })
 }
 
 #[cfg(test)]

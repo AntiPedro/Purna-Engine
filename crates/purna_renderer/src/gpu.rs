@@ -570,7 +570,11 @@ impl Renderer {
             let m = self.world.transforms[slot];
             let scale = Vec3::new(m.x_axis.length(), m.y_axis.length(), m.z_axis.length());
             let q = Quat::from_array(rot);
-            let transform = Mat4::from_scale_rotation_translation(scale, q, Vec3::from(pos));
+            let offset = super::visual_mesh(model, id).map_or(Vec3::ZERO, |child| {
+                Vec3::from(purna_core::gui::vector(model, child, "Offset"))
+            });
+            let transform =
+                Mat4::from_scale_rotation_translation(scale, q, Vec3::from(pos) + q * offset);
             let normal = Mat4::from_scale_rotation_translation(scale.recip(), q, Vec3::ZERO);
             self.display[slot] = Some((transform, normal));
             // The broad phase must hold both the committed and the drawn pose.
@@ -710,7 +714,11 @@ impl Renderer {
                     candidates.truncate(32);
                 }
             }
-            params.extend([candidates.len() as f32, specular, 0., 0.]);
+            let samples = match model.property(lighting, "ReflectionSamples") {
+                Some(Number(n)) => n.round().clamp(1., 9.) as f32,
+                _ => 1.,
+            };
+            params.extend([candidates.len() as f32, specular, samples, 0.]);
             for (_, i, m) in candidates {
                 let bounds =
                     m * Mat4::from_scale((world.local_half(i) * 2.).max(Vec3::splat(0.001)));

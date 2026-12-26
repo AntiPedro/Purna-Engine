@@ -912,6 +912,7 @@ fn mirror_properties_are_saved_from_cpp() {
  p["Reflectance"]=0.75;
  p["ReflectionRoughness"]=0.25;
  service("Lighting")["EnvironmentSpecularScale"]=0.5;
+ service("Lighting")["ReflectionSamples"]=5;
  P(num(p,"Reflectance"),num(p,"ReflectionRoughness"));
  "#
     );
@@ -928,6 +929,10 @@ fn mirror_properties_are_saved_from_cpp() {
     assert_eq!(
         saved.property(id, "ReflectionRoughness"),
         Some(&Value::Number(0.25))
+    );
+    assert_eq!(
+        saved.property(saved.service(C::Lighting), "ReflectionSamples"),
+        Some(&Value::Number(5.))
     );
     assert_eq!(
         saved.property(saved.service(C::Lighting), "EnvironmentSpecularScale"),
@@ -960,4 +965,177 @@ fn part_markers_persist_from_cpp() {
     for &child in saved.children(part) {
         assert_eq!(saved.property(child, "Thickness"), Some(&Value::Number(4.)));
     }
+}
+
+#[test]
+fn body_controls_survive_cpp_round_trip() {
+    let mut d = DataModel::new();
+    let mut vm = Runtime::new().unwrap();
+    let src = cpp!(
+        r#"
+ auto p=make("Part");
+ p["Name"]="Float";
+ p["GravityScale"]=0;
+ p["LinearDamping"]=2;
+ p["AngularDamping"]=3;
+ P(num(p,"GravityScale"),num(p,"LinearDamping"),num(p,"AngularDamping"));
+ "#
+    );
+    assert_eq!(vm.run(&mut d, None, src), [Message::Print("0 2 3".into())]);
+    let saved = DataModel::from_purna(&d.to_purna().unwrap()).unwrap();
+    let part = saved.child(saved.service(C::Workspace), "Float").unwrap();
+    assert_eq!(
+        saved.property(part, "GravityScale"),
+        Some(&Value::Number(0.))
+    );
+}
+
+#[test]
+fn sound_insert_chain_round_trip() {
+    let mut d = DataModel::new();
+    let mut vm = Runtime::new().unwrap();
+    let src = cpp!(
+        r#"
+ auto s=make("Sound");
+ s["Name"]="FX";
+ const char* names[]={"ChorusSoundEffect","AudioChorus","CompressorSoundEffect","AudioCompressor","DistortionSoundEffect","AudioDistortion","EchoSoundEffect","AudioEcho","EqualizerSoundEffect","AudioEqualizer","FlangeSoundEffect","AudioFlanger","ReverbSoundEffect","AudioReverb","TremoloSoundEffect","AudioTremolo","AudioFader","AudioLimiter","AudioFilter"};
+ int count=0;
+ for(auto name:names){
+ auto fx=make(name,s);
+ fx["Priority"]=7;
+ if(num(fx,"Priority")==7)++count;
+ }
+ P(count);
+ "#
+    );
+    assert_eq!(vm.run(&mut d, None, src), [Message::Print("19".into())]);
+    let saved = DataModel::from_purna(&d.to_purna().unwrap()).unwrap();
+    let sound = saved.child(saved.service(C::Workspace), "FX").unwrap();
+    assert_eq!(saved.children(sound).len(), 19);
+    for &effect in saved.children(sound) {
+        assert_eq!(saved.property(effect, "Priority"), Some(&Value::Number(7.)));
+    }
+}
+
+#[test]
+fn bounded_numbers_round_clamp_and_reload() {
+    let mut d = DataModel::new();
+    let mut vm = Runtime::new().unwrap();
+    let src = cpp!(
+        r#"
+ auto lives=make("IntConstrainedValue");
+ lives["MinValue"]=2;
+ lives["MaxValue"]=6;
+ lives["Value"]=4.7;
+ P(num(lives,"Value"));
+ lives["MaxValue"]=3;
+ auto fuel=make("DoubleConstrainedValue");
+ fuel["Name"]="Tank";
+ fuel["MaxValue"]=-2.5;
+ fuel["MinValue"]=-12;
+ fuel["Value"]=-1;
+ P(num(lives,"Value"),num(fuel,"Value"));
+ "#
+    );
+    assert_eq!(
+        vm.run(&mut d, None, src),
+        [Message::Print("5".into()), Message::Print("3 -2.5".into())]
+    );
+    let saved = DataModel::from_purna(&d.to_purna().unwrap()).unwrap();
+    let tank = saved.child(saved.service(C::Workspace), "Tank").unwrap();
+    assert_eq!(saved.property(tank, "Value"), Some(&Value::Number(-2.5)));
+    assert_eq!(saved.property(tank, "MinValue"), Some(&Value::Number(-12.)));
+}
+
+#[test]
+fn cpp_mounts_legacy_and_axis_joints() {
+    let src = cpp!(
+        r#"
+ auto a=make("Part"); a["Name"]="A";
+ auto b=make("Part"); b["Name"]="B";
+ auto x=make("Attachment",a),y=make("Attachment",b);
+ int total=0;
+ for(S n:{"Snap","Glue","ManualWeld","ManualGlue"}){
+ auto j=make(n,a);j["Part0"]=a;j["Part1"]=b;
+ if(flag(j,"Enabled"))++total;
+ }
+ for(S n:{"RigidConstraint","PlaneConstraint","CylindricalConstraint"}){
+ auto j=make(n,a);j["Attachment0"]=x;j["Attachment1"]=y;
+ if(flag(j,"Enabled"))++total;
+ }
+ P(total);
+ "#
+    );
+    assert_eq!(play(src, 0.1), ["7"]);
+}
+
+#[test]
+fn visual_mesh_switches_from_cpp() {
+    let src = cpp!(
+        r#"
+ for(S n:{"BlockMesh","CylinderMesh","SpecialMesh"}){
+ auto child=make(n,make("Part"));
+ child["Enabled"]=false;
+ P(flag(child,"Enabled"));
+ }
+ "#
+    );
+    assert_eq!(play(src, 0.1), ["false", "false", "false"]);
+}
+
+#[test]
+fn cpp_curves_animate_after_save_and_emit_markers() {
+    let mut vm = Runtime::new().unwrap();
+    let mut d = DataModel::new();
+    let src = cpp!(
+        r#"
+ auto part=make("Part");part["Name"]="Motion";
+ auto seq=make("KeyframeSequence",part);
+ auto curves=make("CurveAnimation",part);
+ auto markers=make("MarkerCurve",curves);
+ auto marker=make("KeyframeMarker",markers);
+ marker["Time"]=0.25;marker["Value"]="step";
+ auto pos=make("Vector3Curve",curves);
+ auto fade=make("FloatCurve",curves);
+ auto color=make("ValueCurve",curves);
+ auto rot=make("RotationCurve",curves);
+ auto euler=make("EulerRotationCurve",curves);
+ euler["Enabled"]=false;
+ for(int i=0;i<2;i++){
+ auto key=make("Keyframe",seq);key["Time"]=i;
+ auto size=make("Pose",key);size["Channel"]=2;size["Vector"]=V(1+i,1+i,1+i);
+ auto point=make("Pose",pos);point["Time"]=i;point["Vector"]=V(10*i,0,0);
+ auto alpha=make("NumberPose",fade);alpha["Time"]=i;alpha["Value"]=i;
+ auto rgb=make("Pose",color);rgb["Time"]=i;rgb["Vector"]=V(0,i,0);
+ auto angle=make("Pose",rot);angle["Time"]=i;angle["Vector"]=V(0,60*i,0);
+ }
+ "#
+    );
+    assert_eq!(vm.run(&mut d, None, src), []);
+    let mut d = DataModel::from_purna(&d.to_purna().unwrap()).unwrap();
+    let part = d.child(d.service(C::Workspace), "Motion").unwrap();
+    let curves = d.child(part, "CurveAnimation").unwrap();
+    let mut vm = Runtime::new().unwrap();
+    assert!(vm.tick(&mut d, 0.5).is_empty());
+    assert_eq!(
+        d.property(part, "Position"),
+        Some(&Value::Vector3([5., 0., 0.]))
+    );
+    assert_eq!(d.property(part, "Size"), Some(&Value::Vector3([1.5; 3])));
+    assert_eq!(
+        d.property(part, "Color"),
+        Some(&Value::Color3([0., 0.5, 0.]))
+    );
+    assert_eq!(d.property(part, "Transparency"), Some(&Value::Number(0.5)));
+    assert_eq!(
+        d.property(curves, "LastMarker"),
+        Some(&Value::Text("step".into()))
+    );
+    let Some(Value::Vector3(angles)) = d.property(part, "Rotation") else {
+        panic!()
+    };
+    assert!((angles[1] - 30.).abs() < 0.01);
+    d.set_property(curves, "Speed", Value::Number(-1.)).unwrap();
+    assert!(vm.tick(&mut d, 0.5).is_empty());
+    assert_eq!(d.property(curves, "MarkerCount"), Some(&Value::Number(2.)));
 }

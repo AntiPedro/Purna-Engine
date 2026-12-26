@@ -135,6 +135,49 @@ pub enum ClassName {
     PyramidHandleAdornment,
     ParabolaAdornment,
     ImageHandleAdornment,
+    ChorusSoundEffect,
+    AudioChorus,
+    CompressorSoundEffect,
+    AudioCompressor,
+    DistortionSoundEffect,
+    AudioDistortion,
+    EchoSoundEffect,
+    AudioEcho,
+    EqualizerSoundEffect,
+    AudioEqualizer,
+    FlangeSoundEffect,
+    AudioFlanger,
+    ReverbSoundEffect,
+    AudioReverb,
+    TremoloSoundEffect,
+    AudioTremolo,
+    AudioFader,
+    AudioLimiter,
+    AudioFilter,
+    IntConstrainedValue,
+    DoubleConstrainedValue,
+    ManualWeld,
+    ManualGlue,
+    Glue,
+    Snap,
+    RigidConstraint,
+    CylindricalConstraint,
+    PlaneConstraint,
+    BlockMesh,
+    CylinderMesh,
+    SpecialMesh,
+    KeyframeSequence,
+    Keyframe,
+    KeyframeMarker,
+    NumberPose,
+    Pose,
+    CurveAnimation,
+    FloatCurve,
+    Vector3Curve,
+    RotationCurve,
+    EulerRotationCurve,
+    MarkerCurve,
+    ValueCurve,
 }
 
 impl ClassName {
@@ -274,6 +317,49 @@ impl ClassName {
         ClassName::PyramidHandleAdornment,
         ClassName::ParabolaAdornment,
         ClassName::ImageHandleAdornment,
+        ClassName::ChorusSoundEffect,
+        ClassName::AudioChorus,
+        ClassName::CompressorSoundEffect,
+        ClassName::AudioCompressor,
+        ClassName::DistortionSoundEffect,
+        ClassName::AudioDistortion,
+        ClassName::EchoSoundEffect,
+        ClassName::AudioEcho,
+        ClassName::EqualizerSoundEffect,
+        ClassName::AudioEqualizer,
+        ClassName::FlangeSoundEffect,
+        ClassName::AudioFlanger,
+        ClassName::ReverbSoundEffect,
+        ClassName::AudioReverb,
+        ClassName::TremoloSoundEffect,
+        ClassName::AudioTremolo,
+        ClassName::AudioFader,
+        ClassName::AudioLimiter,
+        ClassName::AudioFilter,
+        ClassName::IntConstrainedValue,
+        ClassName::DoubleConstrainedValue,
+        ClassName::ManualWeld,
+        ClassName::ManualGlue,
+        ClassName::Glue,
+        ClassName::Snap,
+        ClassName::RigidConstraint,
+        ClassName::CylindricalConstraint,
+        ClassName::PlaneConstraint,
+        ClassName::BlockMesh,
+        ClassName::CylinderMesh,
+        ClassName::SpecialMesh,
+        ClassName::KeyframeSequence,
+        ClassName::Keyframe,
+        ClassName::KeyframeMarker,
+        ClassName::NumberPose,
+        ClassName::Pose,
+        ClassName::CurveAnimation,
+        ClassName::FloatCurve,
+        ClassName::Vector3Curve,
+        ClassName::RotationCurve,
+        ClassName::EulerRotationCurve,
+        ClassName::MarkerCurve,
+        ClassName::ValueCurve,
     ];
 
     /// The class name as shown to users.
@@ -371,6 +457,49 @@ impl ClassName {
             ClassName::PyramidHandleAdornment => "PyramidHandleAdornment",
             ClassName::ParabolaAdornment => "ParabolaAdornment",
             ClassName::ImageHandleAdornment => "ImageHandleAdornment",
+            ClassName::ChorusSoundEffect => "ChorusSoundEffect",
+            ClassName::AudioChorus => "AudioChorus",
+            ClassName::CompressorSoundEffect => "CompressorSoundEffect",
+            ClassName::AudioCompressor => "AudioCompressor",
+            ClassName::DistortionSoundEffect => "DistortionSoundEffect",
+            ClassName::AudioDistortion => "AudioDistortion",
+            ClassName::EchoSoundEffect => "EchoSoundEffect",
+            ClassName::AudioEcho => "AudioEcho",
+            ClassName::EqualizerSoundEffect => "EqualizerSoundEffect",
+            ClassName::AudioEqualizer => "AudioEqualizer",
+            ClassName::FlangeSoundEffect => "FlangeSoundEffect",
+            ClassName::AudioFlanger => "AudioFlanger",
+            ClassName::ReverbSoundEffect => "ReverbSoundEffect",
+            ClassName::AudioReverb => "AudioReverb",
+            ClassName::TremoloSoundEffect => "TremoloSoundEffect",
+            ClassName::AudioTremolo => "AudioTremolo",
+            ClassName::AudioFader => "AudioFader",
+            ClassName::AudioLimiter => "AudioLimiter",
+            ClassName::AudioFilter => "AudioFilter",
+            ClassName::IntConstrainedValue => "IntConstrainedValue",
+            ClassName::DoubleConstrainedValue => "DoubleConstrainedValue",
+            ClassName::ManualWeld => "ManualWeld",
+            ClassName::ManualGlue => "ManualGlue",
+            ClassName::Glue => "Glue",
+            ClassName::Snap => "Snap",
+            ClassName::RigidConstraint => "RigidConstraint",
+            ClassName::CylindricalConstraint => "CylindricalConstraint",
+            ClassName::PlaneConstraint => "PlaneConstraint",
+            ClassName::BlockMesh => "BlockMesh",
+            ClassName::CylinderMesh => "CylinderMesh",
+            ClassName::SpecialMesh => "SpecialMesh",
+            ClassName::KeyframeSequence => "KeyframeSequence",
+            ClassName::Keyframe => "Keyframe",
+            ClassName::KeyframeMarker => "KeyframeMarker",
+            ClassName::NumberPose => "NumberPose",
+            ClassName::Pose => "Pose",
+            ClassName::CurveAnimation => "CurveAnimation",
+            ClassName::FloatCurve => "FloatCurve",
+            ClassName::Vector3Curve => "Vector3Curve",
+            ClassName::RotationCurve => "RotationCurve",
+            ClassName::EulerRotationCurve => "EulerRotationCurve",
+            ClassName::MarkerCurve => "MarkerCurve",
+            ClassName::ValueCurve => "ValueCurve",
 
             ClassName::BodyForce => "BodyForce",
             ClassName::BodyVelocity => "BodyVelocity",
@@ -423,6 +552,8 @@ impl ClassName {
         matches!(
             self,
             IntValue
+                | IntConstrainedValue
+                | DoubleConstrainedValue
                 | NumberValue
                 | StringValue
                 | BoolValue
@@ -460,6 +591,9 @@ impl ClassName {
             WedgePart | CornerWedgePart | TrussPart | Seat | VehicleSeat | Tool | Accessory => {
                 Some("Parts")
             }
+            KeyframeSequence | Keyframe | KeyframeMarker | NumberPose | Pose | CurveAnimation
+            | FloatCurve | Vector3Curve | RotationCurve | EulerRotationCurve | MarkerCurve
+            | ValueCurve => Some("Animation"),
             HumanoidDescription | Animator | Animation | AnimationController => Some("Character"),
             Sky
             | Atmosphere
@@ -469,14 +603,43 @@ impl ClassName {
             | DepthOfFieldEffect
             | BlurEffect
             | Clouds => Some("Lighting"),
-            WeldConstraint | Weld | Motor6D | HingeConstraint | BallSocketConstraint
-            | PrismaticConstraint | SpringConstraint | RopeConstraint | RodConstraint
-            | AlignPosition | AlignOrientation | LinearVelocity | AngularVelocity | VectorForce
-            | Torque | BodyForce | BodyVelocity | BodyAngularVelocity | BodyPosition => {
-                Some("Physics")
-            }
-            IntValue | NumberValue | StringValue | BoolValue | ObjectValue | Color3Value
-            | Vector3Value | CFrameValue | Configuration => Some("Values"),
+            ManualWeld
+            | ManualGlue
+            | Glue
+            | Snap
+            | RigidConstraint
+            | PlaneConstraint
+            | CylindricalConstraint
+            | WeldConstraint
+            | Weld
+            | Motor6D
+            | HingeConstraint
+            | BallSocketConstraint
+            | PrismaticConstraint
+            | SpringConstraint
+            | RopeConstraint
+            | RodConstraint
+            | AlignPosition
+            | AlignOrientation
+            | LinearVelocity
+            | AngularVelocity
+            | VectorForce
+            | Torque
+            | BodyForce
+            | BodyVelocity
+            | BodyAngularVelocity
+            | BodyPosition => Some("Physics"),
+            IntValue
+            | IntConstrainedValue
+            | DoubleConstrainedValue
+            | NumberValue
+            | StringValue
+            | BoolValue
+            | ObjectValue
+            | Color3Value
+            | Vector3Value
+            | CFrameValue
+            | Configuration => Some("Values"),
             RemoteEvent | RemoteFunction | BindableEvent | BindableFunction => Some("Events"),
             TextBox
             | ImageButton
@@ -497,8 +660,10 @@ impl ClassName {
                 Some("Effects")
             }
             Sound | SoundGroup => Some("Sound"),
+            c if c.is_sound_effect() => Some("Sound"),
             BodyThrust | BodyGyro => Some("Physics"),
             BodyColors | ForceField => Some("Character"),
+            c if c.is_visual_mesh() => Some("Effects"),
             c if c.is_part_marker() => Some("Effects"),
             Explosion | Highlight => Some("Effects"),
             Team => Some("Teams"),
@@ -511,6 +676,36 @@ impl ClassName {
         matches!(
             self,
             Frame | TextLabel | TextButton | ImageLabel | ImageButton | TextBox | ScrollingFrame
+        )
+    }
+    pub fn is_visual_mesh(self) -> bool {
+        matches!(
+            self,
+            Self::BlockMesh | Self::CylinderMesh | Self::SpecialMesh
+        )
+    }
+    pub fn is_sound_effect(self) -> bool {
+        matches!(
+            self,
+            Self::ChorusSoundEffect
+                | Self::AudioChorus
+                | Self::CompressorSoundEffect
+                | Self::AudioCompressor
+                | Self::DistortionSoundEffect
+                | Self::AudioDistortion
+                | Self::EchoSoundEffect
+                | Self::AudioEcho
+                | Self::EqualizerSoundEffect
+                | Self::AudioEqualizer
+                | Self::FlangeSoundEffect
+                | Self::AudioFlanger
+                | Self::ReverbSoundEffect
+                | Self::AudioReverb
+                | Self::TremoloSoundEffect
+                | Self::AudioTremolo
+                | Self::AudioFader
+                | Self::AudioLimiter
+                | Self::AudioFilter
         )
     }
     pub fn is_part_marker(self) -> bool {
@@ -546,6 +741,14 @@ impl ClassName {
     /// Properties a class adds on top of the schema it shares with a base class.
     pub fn extra(self) -> &'static [PropDef] {
         match self {
+            c if c.is_sound_effect() => {
+                if c.name().starts_with("Audio") {
+                    AUDIO_SWITCH
+                } else {
+                    SOUND_SWITCH
+                }
+            }
+            c if c.is_visual_mesh() => VISUAL_MESH_PROPS,
             c if c.is_part_marker() => MARKER_PROPS,
             ClassName::Seat => SEAT_PROPS,
             ClassName::VehicleSeat => VEHICLE_SEAT_PROPS,
@@ -596,6 +799,20 @@ impl ClassName {
             BodyThrust | BodyGyro => return self.is_base_part(),
             BodyColors | ForceField => return self == Model,
             Explosion => return self == Workspace,
+            c if c.is_sound_effect() => return matches!(self, Sound | SoundGroup),
+            KeyframeSequence | CurveAnimation => return self.is_base_part(),
+            Keyframe => return self == KeyframeSequence,
+            KeyframeMarker => return matches!(self, Keyframe | MarkerCurve),
+            NumberPose => return matches!(self, Keyframe | FloatCurve),
+            Pose => {
+                return matches!(
+                    self,
+                    Keyframe | Vector3Curve | RotationCurve | EulerRotationCurve | ValueCurve
+                )
+            }
+            FloatCurve | Vector3Curve | RotationCurve | EulerRotationCurve | MarkerCurve
+            | ValueCurve => return self == CurveAnimation,
+            c if c.is_visual_mesh() => return self.is_base_part() && self != MeshPart,
             c if c.is_part_marker() => return self.is_base_part(),
             Highlight => return self == Model || self.is_base_part(),
             Team => return self == Teams,
@@ -644,17 +861,43 @@ impl ClassName {
             | DepthOfFieldEffect
             | BlurEffect
             | Clouds => return matches!(self, Lighting | Terrain),
-            WeldConstraint | Weld | Motor6D | HingeConstraint | BallSocketConstraint
-            | PrismaticConstraint | SpringConstraint | RopeConstraint | RodConstraint
-            | AlignPosition | AlignOrientation | LinearVelocity | AngularVelocity | VectorForce
+            ManualWeld
+            | ManualGlue
+            | Glue
+            | Snap
+            | RigidConstraint
+            | PlaneConstraint
+            | CylindricalConstraint
+            | WeldConstraint
+            | Weld
+            | Motor6D
+            | HingeConstraint
+            | BallSocketConstraint
+            | PrismaticConstraint
+            | SpringConstraint
+            | RopeConstraint
+            | RodConstraint
+            | AlignPosition
+            | AlignOrientation
+            | LinearVelocity
+            | AngularVelocity
+            | VectorForce
             | Torque => {
                 return matches!(
                     self,
                     Part | MeshPart | SpawnLocation | Attachment | Model | Folder
                 )
             }
-            IntValue | NumberValue | StringValue | BoolValue | ObjectValue | Color3Value
-            | Vector3Value | CFrameValue => {
+            IntValue
+            | IntConstrainedValue
+            | DoubleConstrainedValue
+            | NumberValue
+            | StringValue
+            | BoolValue
+            | ObjectValue
+            | Color3Value
+            | Vector3Value
+            | CFrameValue => {
                 return matches!(
                     self,
                     Workspace
@@ -831,6 +1074,29 @@ impl ClassName {
     /// The editable properties of this class, in display order.
     pub fn schema(self) -> &'static [PropDef] {
         match self {
+            ClassName::IntConstrainedValue | ClassName::DoubleConstrainedValue => {
+                const RANGE: &[PropDef] = &[
+                    num("MinValue", "Data", 0.),
+                    num("MaxValue", "Data", 100.),
+                    num("Value", "Data", 0.),
+                ];
+                RANGE
+            }
+            Self::KeyframeSequence | Self::CurveAnimation => TIMELINE,
+            Self::Keyframe => KEY_TIME,
+            Self::KeyframeMarker => KEY_MARK,
+            Self::Pose => VECTOR_KEY,
+            Self::NumberPose => NUMBER_KEY,
+            Self::FloatCurve
+            | Self::Vector3Curve
+            | Self::EulerRotationCurve
+            | Self::RotationCurve
+            | Self::ValueCurve
+            | Self::MarkerCurve => CURVE,
+            Self::SpecialMesh => {
+                const PROPS: &[PropDef] = &[choice("MeshType", "Appearance", SHAPES, 1)];
+                PROPS
+            }
             ClassName::NumberValue => {
                 const PROPS: &[PropDef] = &[p("Value", "Data", PropKind::Number(0.))];
                 PROPS
@@ -957,8 +1223,28 @@ impl ClassName {
                     kind: PropKind::Number(0.),
                 },
             ],
-            ClassName::WeldConstraint | ClassName::Weld => WELD_PROPS,
+            Self::ManualGlue
+            | Self::Glue
+            | Self::ManualWeld
+            | Self::Snap
+            | ClassName::WeldConstraint
+            | ClassName::Weld => WELD_PROPS,
+            Self::RigidConstraint => &JOINT_ENDPOINTS,
+            Self::PlaneConstraint | Self::CylindricalConstraint => &AXIS_JOINT,
             ClassName::Sound => SOUND_PROPS,
+            Self::ChorusSoundEffect | Self::AudioChorus => CHORUS_SOUND_EFFECT_PROPS,
+            Self::CompressorSoundEffect => COMPRESSOR_SOUND_EFFECT_PROPS,
+            Self::AudioCompressor => AUDIO_COMPRESSOR_PROPS,
+            Self::DistortionSoundEffect | Self::AudioDistortion => DISTORTION_SOUND_EFFECT_PROPS,
+            Self::EchoSoundEffect => ECHO_SOUND_EFFECT_PROPS,
+            Self::AudioEcho => AUDIO_ECHO_PROPS,
+            Self::EqualizerSoundEffect | Self::AudioEqualizer => EQUALIZER_SOUND_EFFECT_PROPS,
+            Self::FlangeSoundEffect | Self::AudioFlanger => FLANGE_SOUND_EFFECT_PROPS,
+            Self::ReverbSoundEffect | Self::AudioReverb => REVERB_SOUND_EFFECT_PROPS,
+            Self::TremoloSoundEffect | Self::AudioTremolo => TREMOLO_SOUND_EFFECT_PROPS,
+            Self::AudioFader => AUDIO_FADER_PROPS,
+            Self::AudioLimiter => AUDIO_LIMITER_PROPS,
+            Self::AudioFilter => AUDIO_FILTER_PROPS,
             ClassName::SoundGroup => SOUND_GROUP_PROPS,
             ClassName::Animation => ANIMATION_PROPS,
             ClassName::Decal => DECAL_PROPS,
@@ -1136,6 +1422,9 @@ const PART_PROPS: &[PropDef] = &[
     p("UseMaterialPhysics", "Physics", PropKind::Bool(false)),
     p("Massless", "Physics", PropKind::Bool(false)),
     p("Density", "Physics", PropKind::Number(1.0)),
+    num("GravityScale", "Physics", 1.),
+    num("LinearDamping", "Physics", 0.),
+    num("AngularDamping", "Physics", 0.),
     p("Friction", "Physics", PropKind::Number(0.5)),
     p("Elasticity", "Physics", PropKind::Number(0.0)),
     p(
@@ -1209,6 +1498,17 @@ const WELD_PROPS: &[PropDef] = &[
     p("Part0", "Data", PropKind::Text("")),
     p("Part1", "Data", PropKind::Text("")),
 ];
+const JOINT_ENDPOINTS: [PropDef; 3] = [
+    flag("Enabled", "Behavior", true),
+    text("Attachment0", "Joint", ""),
+    text("Attachment1", "Joint", ""),
+];
+const AXIS_JOINT: [PropDef; 4] = [
+    flag("Enabled", "Behavior", true),
+    text("Attachment0", "Joint", ""),
+    text("Attachment1", "Joint", ""),
+    vec3("Axis", "Joint", [1., 0., 0.]),
+];
 const JOINT_PROPS: &[PropDef] = &[
     p("Enabled", "Behavior", PropKind::Bool(true)),
     p("Attachment0", "Joint", PropKind::Text("")),
@@ -1249,6 +1549,75 @@ const PROMPT_PROPS: &[PropDef] = &[
 
 const ROLL_OFF: &[&str] = &["Inverse", "Linear", "LinearSquare", "InverseTapered"];
 /// `TimeLength` is writable because Purna has no audio decoder to read it from the asset.
+const CHORUS_SOUND_EFFECT_PROPS: &[PropDef] = &[
+    num("Depth", "Sound", 0.5),
+    num("Mix", "Sound", 0.5),
+    num("Rate", "Sound", 1.5),
+];
+const COMPRESSOR_SOUND_EFFECT_PROPS: &[PropDef] = &[
+    num("Attack", "Sound", 0.01),
+    num("Release", "Sound", 0.1),
+    num("Ratio", "Sound", 4.0),
+    num("Threshold", "Sound", -18.0),
+    num("GainMakeup", "Sound", 0.0),
+];
+const AUDIO_COMPRESSOR_PROPS: &[PropDef] = &[
+    num("Attack", "Sound", 0.01),
+    num("Release", "Sound", 0.1),
+    num("Ratio", "Sound", 4.0),
+    num("Threshold", "Sound", -18.0),
+    num("MakeupGain", "Sound", 0.0),
+];
+const DISTORTION_SOUND_EFFECT_PROPS: &[PropDef] = &[num("Level", "Sound", 0.5)];
+const ECHO_SOUND_EFFECT_PROPS: &[PropDef] = &[
+    num("Delay", "Sound", 0.35),
+    num("Feedback", "Sound", 0.4),
+    num("DryLevel", "Sound", 0.0),
+    num("WetLevel", "Sound", -6.0),
+];
+const AUDIO_ECHO_PROPS: &[PropDef] = &[
+    num("DelayTime", "Sound", 0.35),
+    num("Feedback", "Sound", 0.4),
+    num("DryLevel", "Sound", 0.0),
+    num("WetLevel", "Sound", -6.0),
+];
+const EQUALIZER_SOUND_EFFECT_PROPS: &[PropDef] = &[
+    num("LowGain", "Sound", 0.0),
+    num("MidGain", "Sound", 0.0),
+    num("HighGain", "Sound", 0.0),
+];
+const FLANGE_SOUND_EFFECT_PROPS: &[PropDef] = &[
+    num("Depth", "Sound", 0.5),
+    num("Mix", "Sound", 0.5),
+    num("Rate", "Sound", 0.5),
+];
+const REVERB_SOUND_EFFECT_PROPS: &[PropDef] = &[
+    num("DecayTime", "Sound", 1.5),
+    num("DryLevel", "Sound", 0.0),
+    num("WetLevel", "Sound", -10.0),
+];
+const TREMOLO_SOUND_EFFECT_PROPS: &[PropDef] = &[
+    num("Depth", "Sound", 0.6),
+    num("Frequency", "Sound", 5.0),
+    num("Duty", "Sound", 0.5),
+];
+const AUDIO_FADER_PROPS: &[PropDef] = &[num("Volume", "Sound", 1.0)];
+const AUDIO_LIMITER_PROPS: &[PropDef] = &[
+    num("MaxLevel", "Sound", -1.0),
+    num("Release", "Sound", 0.05),
+];
+const AUDIO_FILTER_PROPS: &[PropDef] = &[
+    num("Frequency", "Sound", 2000.0),
+    choice("FilterType", "Sound", &["Lowpass", "Highpass"], 0),
+];
+const SOUND_SWITCH: &[PropDef] = &[
+    flag("Enabled", "Behavior", true),
+    num("Priority", "Behavior", 0.),
+];
+const AUDIO_SWITCH: &[PropDef] = &[
+    flag("Bypass", "Behavior", false),
+    num("Priority", "Behavior", 0.),
+];
 const SOUND_PROPS: &[PropDef] = &[
     p("SoundId", "Data", PropKind::Text("")),
     p("Volume", "Data", PropKind::Number(0.5)),
@@ -1430,6 +1799,50 @@ const IMAGE_HANDLE_ADORNMENT_PROPS: &[PropDef] = &[
     num("Width", "Data", 2.),
     num("Height", "Data", 2.),
 ];
+const TIMELINE: &[PropDef] = &[
+    flag("Playing", "Animation", true),
+    flag("Looped", "Animation", true),
+    num("Duration", "Animation", 1.),
+    num("TimePosition", "Animation", 0.),
+    num("Speed", "Animation", 1.),
+    choice(
+        "Interpolation",
+        "Animation",
+        &["Linear", "Smooth", "Step"],
+        0,
+    ),
+    text("LastMarker", "Animation", ""),
+    num("MarkerCount", "Animation", 0.),
+];
+const KEY_TIME: &[PropDef] = &[num("Time", "Animation", 0.)];
+const KEY_MARK: &[PropDef] = &[num("Time", "Animation", 0.), text("Value", "Animation", "")];
+const VECTOR_KEY: &[PropDef] = &[
+    num("Time", "Animation", 0.),
+    choice(
+        "Channel",
+        "Animation",
+        &["Position", "Rotation", "Size", "Color"],
+        0,
+    ),
+    vec3("Vector", "Animation", [0.; 3]),
+];
+const NUMBER_KEY: &[PropDef] = &[
+    num("Time", "Animation", 0.),
+    choice(
+        "Channel",
+        "Animation",
+        &["Transparency", "Reflectance", "ReflectionRoughness"],
+        0,
+    ),
+    num("Value", "Animation", 0.),
+];
+const CURVE: &[PropDef] = &[flag("Enabled", "Behavior", true)];
+const VISUAL_MESH_PROPS: &[PropDef] = &[
+    flag("Enabled", "Behavior", true),
+    vec3("Scale", "Appearance", [1.; 3]),
+    vec3("Offset", "Appearance", [0.; 3]),
+    rgb("VertexColor", "Appearance", [1.; 3]),
+];
 const MARKER_PROPS: &[PropDef] = &[
     flag("Visible", "Appearance", true),
     flag("AlwaysOnTop", "Appearance", true),
@@ -1563,6 +1976,7 @@ const SUN_RAYS_PROPS: &[PropDef] = &[
     p("Spread", "Appearance", PropKind::Number(1.)),
 ];
 const LIGHTING_PROPS: &[PropDef] = &[
+    num("ReflectionSamples", "Appearance", 1.),
     num("EnvironmentSpecularScale", "Appearance", 1.),
     p("ShadowSoftness", "Appearance", PropKind::Number(0.6)),
     p("Brightness", "Appearance", PropKind::Number(2.0)),

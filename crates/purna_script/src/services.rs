@@ -789,6 +789,11 @@ impl Api {
             .retain(|&i, _| self.d.class(i).is_some());
         for i in descendants(&self.d, self.d.root(), true) {
             match self.d.class(i) {
+                Some(C::CurveAnimation | C::KeyframeSequence)
+                    if self.flag(i, "Playing") && !(self.bridged && self.context == "Server") =>
+                {
+                    self.advance_timeline(i, dt)?
+                }
                 Some(C::Explosion) if !self.systems.passive_effects => {
                     if self.systems.explosions.insert(i) {
                         self.detonate(i)?;

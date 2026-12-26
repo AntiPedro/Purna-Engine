@@ -527,6 +527,42 @@ impl DataModel {
         if !def.accepts(&value) {
             return Err(CoreError::TypeMismatch(name.to_owned()));
         }
+        if matches!(
+            node.class,
+            ClassName::IntConstrainedValue | ClassName::DoubleConstrainedValue
+        ) && matches!(name, "MinValue" | "MaxValue" | "Value")
+        {
+            let Value::Number(n) = value else {
+                return Err(CoreError::TypeMismatch(name.to_owned()));
+            };
+            let n = if node.class == ClassName::IntConstrainedValue {
+                n.round()
+            } else {
+                n
+            };
+            let read = |key: &str| match self.property(id, key) {
+                Some(Value::Number(v)) => *v,
+                _ => unreachable!(),
+            };
+            let (mut min, mut max, mut actual) =
+                (read("MinValue"), read("MaxValue"), read("Value"));
+            match name {
+                "MinValue" => {
+                    min = n;
+                    max = max.max(n);
+                }
+                "MaxValue" => {
+                    max = n;
+                    min = min.min(n);
+                }
+                _ => actual = n,
+            }
+            let props = &mut self.node_mut(id)?.props;
+            props.insert("MinValue", Value::Number(min));
+            props.insert("MaxValue", Value::Number(max));
+            props.insert("Value", Value::Number(actual.clamp(min, max)));
+            return Ok(());
+        }
         // IntValue stores whole numbers only, whoever writes it (editor, AI, C++).
         let value = match value {
             Value::Number(n) if node.class == ClassName::IntValue && name == "Value" => {

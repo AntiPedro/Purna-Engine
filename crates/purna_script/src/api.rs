@@ -40,7 +40,10 @@ impl Frame {
 /// An empty name means "any BasePart".
 fn ref_targets(class: C, key: &str) -> Option<&'static str> {
     match (class, key) {
-        (C::WeldConstraint | C::Weld, "Part0" | "Part1") => Some(""),
+        (
+            C::WeldConstraint | C::Weld | C::ManualWeld | C::ManualGlue | C::Glue | C::Snap,
+            "Part0" | "Part1",
+        ) => Some(""),
         (
             C::Beam
             | C::Trail
@@ -49,7 +52,10 @@ fn ref_targets(class: C, key: &str) -> Option<&'static str> {
             | C::PrismaticConstraint
             | C::SpringConstraint
             | C::RopeConstraint
-            | C::RodConstraint,
+            | C::RodConstraint
+            | C::RigidConstraint
+            | C::CylindricalConstraint
+            | C::PlaneConstraint,
             "Attachment0" | "Attachment1",
         ) => Some("Attachment"),
         (C::Sound, "SoundGroup") => Some("SoundGroup"),
@@ -433,6 +439,20 @@ impl Api {
                 v.value(old)?
             };
             if old == Some(&next) {
+                return Ok(());
+            }
+            if matches!(c, C::IntConstrainedValue | C::DoubleConstrainedValue)
+                && matches!(k, "MinValue" | "MaxValue" | "Value")
+            {
+                let keys = ["MinValue", "MaxValue", "Value"];
+                let before = keys.map(|key| d.property(id, key).cloned());
+                d.set_property(id, k, next)?;
+                let changed = keys.map(|key| d.property(id, key).cloned());
+                for ((key, from), to) in keys.into_iter().zip(before).zip(changed) {
+                    if from != to {
+                        self.changed(id, key);
+                    }
+                }
                 return Ok(());
             }
             d.set_property(id, k, next)?;

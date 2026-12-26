@@ -217,7 +217,29 @@ fn reflected_light(pos:vec3f,dir:vec3f,blur:f32)->vec3f {
     c+=albedo*lamps_at(v.world,n);
     if v.mirror.x>0. && s.reflection.y>0. {
         let direction=reflect(-view_dir,face);
-        let env=reflected_light(v.world+face*0.002,direction,v.mirror.y);
+        let origin=v.world+face*0.002;
+        var env=reflected_light(origin,direction,v.mirror.y);
+        // Deterministic disk samples keep the reflection stable as the camera moves.
+        let count=u32(s.reflection.z);
+        if count>1u && v.mirror.y>0.05 {
+            let up=select(vec3f(0.,1.,0.),vec3f(1.,0.,0.),abs(direction.y)>0.95);
+            let u=normalize(cross(direction,up));
+            let w=cross(direction,u);
+            let radius=0.32*v.mirror.y*v.mirror.y;
+            var weight=1.;
+            for(var i=1u;i<count;i++){
+                let t=f32(i)/f32(count);
+                let angle=2.399963*f32(i);
+                let delta=(u*cos(angle)+w*sin(angle))*radius*sqrt(t);
+                let sample_dir=normalize(direction+delta);
+                if dot(sample_dir,face)>0. {
+                    let contribution=1.-0.65*t;
+                    env+=contribution*reflected_light(origin,sample_dir,v.mirror.y);
+                    weight+=contribution;
+                }
+            }
+            env/=weight;
+        }
         let fresnel=pow(1.-saturate(dot(face,view_dir)),5.);
         let amount=saturate(v.mirror.x*(1.+fresnel)*s.reflection.y*(1.-0.75*v.mirror.y));
         c=mix(c,env,amount);

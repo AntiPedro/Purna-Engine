@@ -8,6 +8,7 @@ pub mod number_format;
 mod player;
 mod sdk;
 mod services;
+mod timeline;
 use api::*;
 pub use cpp::cached_cpp_error;
 pub use cpp::file_name as script_file_name;

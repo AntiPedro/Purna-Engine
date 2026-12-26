@@ -464,3 +464,19 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 
 - Aynada görünen yüzeyler artık güneş gölgesi alıyor; güneş gölgesi kenarları 3x3 örneklemeyle yumuşatıldı.
 - Yerelde derlenmedi; doğrulama CI'da. Ekranda gözle kontrol edilmedi.
+
+- Parça bazında GravityScale ve doğrusal/açısal sönümleme, fizik ve C++ kayıt testleri eklendi. Doğrulama CI üzerinde.
+
+- 19 ses efekti sınıfı kısmi destek aldı. Sound ve SoundGroup altında çalışır. 32 efekt sınırı, Wire ve ses sonu kuyruğu eksikleri Studio.tr.md içinde. C++ ve sinyal testleri CI için eklendi.
+
+- IntConstrainedValue ve DoubleConstrainedValue alt ve üst sınırları uygular. C++ kayıt ve yükleme testi eklendi. Sınıflar kısmi destekli.
+
+- Lighting.ReflectionSamples ile 1–9 örnekli yansıma. Varsayılan 1. Pürüzlülük 0.05 üstünde çalışır. Görsel ve performans ölçümü yapılmadı.
+
+- 4 sabit bağlantı ve 3 eksen/bağlantı kısıtı kısmi destek aldı. Glue kırılma kuvveti yok. C++ ve fizik testleri CI bekliyor.
+
+- BlockMesh, CylinderMesh ve SpecialMesh görsel ölçek, konum ve renk alır. Fizik şekli korunur. Yalnızca ilk etkin görsel mesh kullanılır.
+
+- 12 kısmi animasyon sınıfı eklendi. Parça hareketi, renk, saydamlık, yansıma, işaretler ve ters oynatma. Studio.tr.md örnekleri ve C++ kayıt testi eklendi. Yerelde derlenmedi.
+
+- Ubuntu CI yeni eklem kapatma testini yakaladı. Oluşturma ve güncelleme aynı sınıf kontrollerini kullanıyor. Test korundu.
