@@ -751,3 +751,152 @@ fn cpp_controls_responsive_hud_limits() {
     );
     assert_eq!(play(src, 0.2), ["320 30 12 24", "160 30"]);
 }
+
+#[test]
+fn cpp_body_movers_roundtrip() {
+    let mut vm = Runtime::new().unwrap();
+    let mut d = DataModel::new();
+    let src = cpp!(
+        r#"
+ auto p=make("Part");
+ auto force=make("BodyForce",p),vel=make("BodyVelocity",p);
+ auto spin=make("BodyAngularVelocity",p),target=make("BodyPosition",p);
+ force["Force"]=V(4,5,6);
+ vel["Velocity"]=V(7,8,9);
+ spin["AngularVelocity"]=V(1,2,3);
+ target["Position"]=V(10,11,12);
+ P(vec(force,"Force").y,vec(vel,"Velocity").z,vec(spin,"AngularVelocity").x,vec(target,"Position").x);
+ "#
+    );
+    assert_eq!(
+        vm.run(&mut d, None, src),
+        [Message::Print("5 9 1 10".into())]
+    );
+    let saved = d.to_purna().unwrap();
+    assert_eq!(
+        DataModel::from_purna(&saved).unwrap().to_purna().unwrap(),
+        saved
+    );
+}
+
+#[test]
+fn bursts_keep_their_origin_until_their_lifetime_expires() {
+    let mut vm = Runtime::new().unwrap();
+    let mut d = DataModel::new();
+    let src = cpp!(
+        r#"
+ auto p=make("Part");
+ p["Position"]=V(0,5,0);
+ auto e=make("ParticleEmitter",p);
+ e["Enabled"]=false;
+ e["Lifetime"]=0.5;
+ e.Call("Emit",{3});
+ p["Position"]=V(20,5,0);
+ "#
+    );
+    assert!(vm.run(&mut d, None, src).is_empty());
+    let mut batches = vec![];
+    vm.particle_batches(&d, true, &mut batches);
+    assert_eq!(batches.len(), 1);
+    assert_eq!(batches[0].count, 3);
+    assert_eq!(batches[0].origin, [0., 5., 0.]);
+    for _ in 0..12 {
+        assert!(vm.tick(&mut d, 0.05).is_empty());
+    }
+    batches.clear();
+    vm.particle_batches(&d, true, &mut batches);
+    assert!(batches.is_empty());
+}
+
+#[test]
+fn reverse_animation_starts_at_end_and_stops_at_zero() {
+    let src = cpp!(
+        r#"
+ auto p=make("MeshPart");
+ p["AnimationLooped"]=false;
+ p["AnimationSpeed"]=-2;
+ auto control=make("AnimationController",p);
+ auto anim=make("Animation",p);
+ anim["Length"]=0.5;
+ auto track=control.Call("LoadAnimation",{anim}).As<I>();
+ track.Call("Play",{0,1,-1});
+ P(num(track,"TimePosition"),num(p,"AnimationSpeed"),flag(p,"AnimationLooped"));
+ co_await task::wait(.15);
+ P(num(track,"TimePosition")>0 && num(track,"TimePosition")<.5);
+ co_await task::wait(.5);
+ P(flag(track,"IsPlaying"),num(track,"TimePosition"));
+ "#
+    );
+    assert_eq!(play(src, 1.), ["0.5 -2 false", "true", "false 0"]);
+}
+
+#[test]
+fn preview_respects_attachment_offset_and_does_not_change_project() {
+    let mut d = DataModel::new();
+    let part = d.create(C::Part, d.service(C::Workspace)).unwrap();
+    d.set_property(part, "Position", Value::Vector3([4., 1., 0.]))
+        .unwrap();
+    let socket = d.create(C::Attachment, part).unwrap();
+    d.set_property(socket, "Position", Value::Vector3([0., 2., 0.]))
+        .unwrap();
+    let emitter = d.create(C::ParticleEmitter, socket).unwrap();
+    let before = d.to_purna().unwrap();
+    let preview = ParticleBatch::preview(&d, emitter, 2.);
+    assert_eq!(preview.len(), 20);
+    assert_eq!(preview[0].origin, [4., 3., 0.]);
+    assert_eq!(before, d.to_purna().unwrap());
+    d.set_property(emitter, "Enabled", Value::Bool(false))
+        .unwrap();
+    assert!(ParticleBatch::preview(&d, emitter, 2.).is_empty());
+}
+
+#[test]
+fn shields_damage_body_colors_and_highlights_are_scriptable() {
+    let src = cpp!(
+        r#"
+ auto model=make("Model");
+ auto h=make("Humanoid",model);
+ auto head=make("Part",model);
+ head["Name"]="Head";
+ auto colors=make("BodyColors",model);
+ colors["HeadColor3"]=Color3(1,0,0);
+ auto field=make("ForceField",model);
+ field["Visible"]=false;
+ h.Call("TakeDamage",{20});
+ P(num(h,"Health"));
+ field.Call("Destroy");
+ h.Call("TakeDamage",{20});
+ auto mark=make("Highlight",head);
+ mark["FillTransparency"]=0.4;
+ P(num(h,"Health"),flag(mark,"Enabled"));
+ co_await task::wait(.1);
+ Color3 c=head["Color"];
+ P(c.r,c.g,c.b);
+ "#
+    );
+    assert_eq!(play(src, 0.3), ["100", "80 true", "1 0 0"]);
+}
+
+#[test]
+fn blast_hits_once_and_thrusters_persist() {
+    let src = cpp!(
+        r#"
+ auto part=make("Part");
+ part["Position"]=V(100,10,1);
+ auto thrust=make("BodyThrust",part);
+ thrust["Location"]=V(2,0,0);
+ thrust["Force"]=V(0,10,0);
+ auto gyro=make("BodyGyro",part);
+ gyro["P"]=400;
+ P(vec(thrust,"Location").x,num(gyro,"P"));
+ auto blast=make("Explosion");
+ blast["Position"]=V(100,10,0);
+ blast["BlastRadius"]=4;
+ static int hits=0;
+ blast.Connect("Hit",[](Instance){++hits;});
+ co_await task::wait(.2);
+ P(hits);
+ "#
+    );
+    assert_eq!(play(src, 0.4), ["2 400", "1"]);
+}

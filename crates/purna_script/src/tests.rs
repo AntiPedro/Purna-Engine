@@ -1590,6 +1590,10 @@ fn vehicle_seats_report_throttle_and_steer() {
         ),
     );
     assert_eq!(out, vec![Message::Print("ok".into())]);
+    vm.input(&["Space"], [0.; 2]).unwrap();
+    assert!(vm.tick(&mut d, 0.05).is_empty());
+    assert_eq!(d.property(seat, "Throttle"), Some(&Value::Number(0.)));
+    assert_eq!(d.property(seat, "Steer"), Some(&Value::Number(0.)));
 }
 
 #[test]

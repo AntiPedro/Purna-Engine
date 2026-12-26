@@ -21,6 +21,7 @@ pub use sdk::{
     allow_download as allow_sdk_download, download_allowed as sdk_download_allowed,
     ensure as ensure_wasi_sdk, status as sdk_status,
 };
+pub use services::{particle_origin, ParticleBatch};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};

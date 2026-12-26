@@ -64,6 +64,7 @@ impl Hud {
 
     /// Delivers pointer input to the GUI, then draws it over `target`.
     /// A left click that misses the GUI goes to the `ClickDetector` under the cursor.
+    #[allow(clippy::too_many_arguments)]
     pub fn frame(
         &mut self,
         g: &Graphics,
@@ -72,6 +73,7 @@ impl Hud {
         m: &mut DataModel,
         camera: Camera,
         mouse: &mut Mouse,
+        scene: &purna_renderer::Renderer,
     ) {
         let pixels = g.window.inner_size();
         let scale = g.window.scale_factor() as f32;
@@ -126,6 +128,15 @@ impl Hud {
         let images = &mut self.images;
         let out = self.ctx.run(raw, |ctx| {
             let painter = ctx.layer_painter(egui::LayerId::background());
+            purna_hud::paint_world(
+                m,
+                purna_hud::EffectSource::Play(play),
+                scene,
+                camera,
+                view,
+                &painter,
+                images,
+            );
             purna_hud::paint(m, &painter, view, &layers, images, hovered, None, None);
         });
         let screen = egui_wgpu::ScreenDescriptor {

@@ -8,7 +8,9 @@ pub(super) struct Systems {
     objects: HashMap<u64, Virtual>,
     debris: Vec<(f64, Id)>,
     paused: HashSet<Id>,
-    particles: HashMap<Id, Emitter>,
+    particles: BTreeMap<Id, Emitter>,
+    passive_effects: bool,
+    explosions: HashSet<Id>,
     sounds: HashSet<Id>,
     /// MeshParts each track last posed, to reset them when it ends.
     driven: HashMap<u64, Vec<Id>>,
@@ -18,7 +20,128 @@ pub(super) struct Systems {
 #[derive(Default)]
 struct Emitter {
     fraction: f64,
-    batches: Vec<(f64, u32)>,
+    batches: std::collections::VecDeque<ParticleBatch>,
+    serial: u32,
+}
+#[derive(Clone, Copy)]
+pub struct ParticleBatch {
+    pub id: InstanceId,
+    pub origin: [f32; 3],
+    pub count: u32,
+    pub age: f32,
+    pub lifetime: f32,
+    pub seed: u32,
+    automatic: bool,
+}
+pub fn particle_origin(d: &DataModel, id: InstanceId) -> Option<[f32; 3]> {
+    if d.class(id) == Some(C::Explosion) {
+        return Some(purna_core::gui::vector(d, id, "Position"));
+    }
+    let p = d.parent(id)?;
+    if d.class(p) == Some(C::Attachment) {
+        let parent = d.parent(p)?;
+        let pose = Frame::read(d, parent)?;
+        return Some(
+            (pose.0 + pose.1 * glam::Vec3::from_array(purna_core::gui::vector(d, p, "Position")))
+                .to_array(),
+        );
+    }
+    Some(purna_core::gui::vector(d, p, "Position"))
+}
+fn emission(d: &DataModel, id: Id, class: C) -> (f64, f64) {
+    match class {
+        C::Fire => (36., 0.85),
+        C::Smoke => (10., 3.),
+        C::Sparkles => (16., 1.),
+        C::ParticleEmitter => (
+            f64::from(purna_core::gui::number(d, id, "Rate", 0.).clamp(0., 100000.)),
+            f64::from(purna_core::gui::number(d, id, "Lifetime", 0.).clamp(0., 120.)),
+        ),
+        _ => (0., 0.),
+    }
+}
+impl ParticleBatch {
+    /// Steady-state preview, independent of the live simulation and its random sequence.
+    pub fn preview(d: &DataModel, id: InstanceId, seconds: f64) -> Vec<Self> {
+        let Some(origin) = particle_origin(d, id) else {
+            return vec![];
+        };
+        let Some(class) = d.class(id) else {
+            return vec![];
+        };
+        let (rate, life) = emission(d, id, class);
+        if rate <= 0. || life <= 0. || !purna_core::gui::flag(d, id, "Enabled", false) {
+            return vec![];
+        }
+        let clock = seconds
+            * f64::from(purna_core::gui::number(d, id, "TimeScale", 1.).clamp(0., 10.))
+            * rate;
+        let count = (rate * life).ceil().min(256.) as u32;
+        (0..count)
+            .filter_map(|index| {
+                let age = (clock.fract() + f64::from(index)) / rate;
+                (age < life).then_some(Self {
+                    id,
+                    origin,
+                    count: 1,
+                    age: age as f32,
+                    lifetime: life as f32,
+                    seed: (clock as u32).wrapping_sub(index),
+                    automatic: true,
+                })
+            })
+            .collect()
+    }
+}
+impl Emitter {
+    fn emit(&mut self, d: &DataModel, id: Id, life: f64, count: u32, automatic: bool) {
+        if count == 0 || life <= 0. {
+            return;
+        }
+        let Some(origin) = particle_origin(d, id) else {
+            return;
+        };
+        if self.batches.len() >= 4096 {
+            self.batches.pop_front();
+        }
+        self.batches.push_back(ParticleBatch {
+            id,
+            origin,
+            count,
+            age: 0.,
+            lifetime: life.min(120.) as f32,
+            seed: self.serial,
+            automatic,
+        });
+        self.serial = self.serial.wrapping_add(count);
+    }
+}
+impl Runtime {
+    /// Only the authoritative VM changes the shared scene for a blast.
+    pub fn follow_scene_effects(&self) {
+        self.api.lock().unwrap().systems.passive_effects = true;
+    }
+    pub fn particle_batches(
+        &self,
+        d: &DataModel,
+        include_automatic: bool,
+        out: &mut Vec<ParticleBatch>,
+    ) {
+        let a = self.api.lock().unwrap();
+        for (&id, e) in &a.systems.particles {
+            if d.class(id).is_none() {
+                continue;
+            }
+            for b in e.batches.iter().rev() {
+                if out.len() >= 2048 {
+                    return;
+                }
+                if include_automatic || !b.automatic {
+                    out.push(*b)
+                }
+            }
+        }
+    }
 }
 enum Virtual {
     Tween {
@@ -371,14 +494,17 @@ impl Api {
                 let life = self.num(i, "Lifetime");
                 let e = self.systems.particles.entry(i).or_default();
                 match k {
-                    "Clear" => e.batches.clear(),
-                    "Emit" => e.batches.push((
-                        self.time + life,
+                    "Clear" => *e = Emitter::default(),
+                    "Emit" => e.emit(
+                        &self.d,
+                        i,
+                        life,
                         x.num().unwrap_or(1.).clamp(0., 100000.) as u32,
-                    )),
+                        false,
+                    ),
                     _ => {
                         return Ok(ScriptValue::Number(
-                            e.batches.iter().map(|b| u64::from(b.1)).sum::<u64>() as f64,
+                            e.batches.iter().map(|b| u64::from(b.count)).sum::<u64>() as f64,
                         ))
                     }
                 }
@@ -555,7 +681,12 @@ impl Api {
                         return Ok(ScriptValue::Nil);
                     }
                     v.insert("IsPlaying".into(), ScriptValue::Boolean(true));
-                    v.insert("TimePosition".into(), ScriptValue::Number(0.));
+                    let start = if v["Speed"].num()? < 0. {
+                        v["Length"].num()?
+                    } else {
+                        0.
+                    };
+                    v.insert("TimePosition".into(), ScriptValue::Number(start));
                     self.fire(Key::Obj(owner), "AnimationPlayed", &[ScriptValue::Ref(key)])
                 }
                 "Stop" | "Destroy" => {
@@ -594,6 +725,52 @@ impl Api {
         }
         Ok(ScriptValue::Nil)
     }
+    fn detonate(&mut self, id: Id) -> ApiResult<()> {
+        let origin = self.vector(id, "Position");
+        let radius = (self.num(id, "BlastRadius") as f32).clamp(0., 1000.);
+        let pressure = (self.num(id, "BlastPressure") as f32).clamp(0., 1e7);
+        if radius <= 0. {
+            return Ok(());
+        }
+        if self.flag(id, "Visible") {
+            self.systems
+                .particles
+                .entry(id)
+                .or_default()
+                .emit(&self.d, id, 0.7, 64, true);
+        }
+        for part in descendants(&self.d, self.d.service(C::Workspace), true) {
+            if !self.d.class(part).is_some_and(C::is_base_part) {
+                continue;
+            }
+            let delta = self.vector(part, "Position") - origin;
+            let distance = delta.length();
+            if distance > radius {
+                continue;
+            }
+            self.mirror(
+                id,
+                "Hit",
+                &[ScriptValue::obj(part), ScriptValue::Number(distance.into())],
+            );
+            if pressure <= 0.
+                || self.protected_by_field(part)
+                || self.flag(part, "Anchored")
+                || self.d.property(part, "AssemblyLinearVelocity").is_none()
+            {
+                continue;
+            }
+            let dir = delta.try_normalize().unwrap_or(glam::Vec3::Y);
+            let velocity = self.vector(part, "AssemblyLinearVelocity")
+                + dir * (pressure * 0.0001 * (1. - distance / radius));
+            self.d.set_property(
+                part,
+                "AssemblyLinearVelocity",
+                Value::Vector3(velocity.to_array()),
+            )?;
+        }
+        Ok(())
+    }
     pub fn advance(&mut self, dt: f64) -> ApiResult<()> {
         for (due, i) in std::mem::take(&mut self.systems.debris) {
             if self.time >= due {
@@ -604,8 +781,27 @@ impl Api {
                 self.systems.debris.push((due, i))
             }
         }
+        self.systems
+            .explosions
+            .retain(|&id| self.d.class(id).is_some());
+        self.systems
+            .particles
+            .retain(|&i, _| self.d.class(i).is_some());
         for i in descendants(&self.d, self.d.root(), true) {
             match self.d.class(i) {
+                Some(C::Explosion) if !self.systems.passive_effects => {
+                    if self.systems.explosions.insert(i) {
+                        self.detonate(i)?;
+                    } else if let Some(e) = self.systems.particles.get_mut(&i) {
+                        e.batches.retain_mut(|b| {
+                            b.age += dt as f32;
+                            b.age < b.lifetime
+                        });
+                    }
+                }
+                Some(C::BodyColors) if !self.systems.passive_effects => {
+                    self.apply_body_colors(i)?
+                }
                 Some(C::Sound) => {
                     let playing = self.flag(i, "Playing");
                     if playing != self.systems.sounds.contains(&i) {
@@ -626,20 +822,20 @@ impl Api {
                         self.d.set_property(i, "TimePosition", Value::Number(pos))?
                     }
                 }
-                Some(C::ParticleEmitter) => {
-                    let rate = if self.flag(i, "Enabled") {
-                        self.num(i, "Rate")
-                    } else {
-                        0.
-                    };
-                    let life = self.num(i, "Lifetime");
+                Some(c @ (C::ParticleEmitter | C::Fire | C::Smoke | C::Sparkles)) => {
+                    let (rate, life) = emission(&self.d, i, c);
+                    let elapsed = dt * self.num(i, "TimeScale").clamp(0., 10.);
+                    let enabled = self.flag(i, "Enabled");
                     let e = self.systems.particles.entry(i).or_default();
-                    e.batches.retain(|b| b.0 > self.time);
-                    e.fraction += dt * rate;
-                    let count = e.fraction as u32;
-                    if count > 0 {
-                        e.fraction -= count as f64;
-                        e.batches.push((self.time + life, count))
+                    e.batches.retain_mut(|b| {
+                        b.age += elapsed as f32;
+                        b.age < b.lifetime
+                    });
+                    if enabled {
+                        e.fraction += elapsed * rate;
+                        let count = e.fraction as u32;
+                        e.fraction -= f64::from(count);
+                        e.emit(&self.d, i, life, count, true);
                     }
                 }
                 _ => (),
@@ -690,7 +886,8 @@ impl Api {
                 } if only_animator.is_none_or(|owner| owner == *animator)
                     && v["IsPlaying"] == ScriptValue::Boolean(true) =>
                 {
-                    let mut pos = v["TimePosition"].num()? + dt * v["Speed"].num()?;
+                    let speed = v["Speed"].num()?;
+                    let mut pos = v["TimePosition"].num()? + dt * speed;
                     let len = v["Length"].num()?;
                     let weight = v["WeightCurrent"].num()?;
                     let next = v["WeightTarget"].num()?;
@@ -708,11 +905,13 @@ impl Api {
                             v.insert("IsPlaying".into(), ScriptValue::Boolean(false));
                             signals.push((i, "Ended", vec![]));
                         }
-                    } else if len > 0. && pos >= len {
+                    } else if len > 0. && ((speed > 0. && pos >= len) || (speed < 0. && pos <= 0.))
+                    {
                         if v["Looped"] == ScriptValue::Boolean(true) {
-                            pos %= len;
+                            pos = pos.rem_euclid(len);
                             signals.push((i, "DidLoop", vec![]))
                         } else {
+                            pos = pos.clamp(0., len);
                             v.insert("IsPlaying".into(), ScriptValue::Boolean(false));
                             signals.push((i, "Stopped", vec![]));
                             signals.push((i, "Ended", vec![]))
@@ -932,7 +1131,8 @@ impl Api {
             if !self.flag(part, "AnimationPlaying") {
                 continue;
             }
-            let next = self.num(part, "AnimationTime") + dt;
+            let speed = self.num(part, "AnimationSpeed").clamp(-100., 100.);
+            let next = self.num(part, "AnimationTime") + dt * speed;
             let duration = self.d.asset(part).and_then(|a| {
                 let rig = a.rig.as_ref()?;
                 let clip = match self.d.property(part, "AnimationClip") {
@@ -942,11 +1142,17 @@ impl Api {
                 clip.map(|c| f64::from(c.duration))
             });
             if let Some(duration) = duration.filter(|d| *d > 0.) {
-                self.d.set_property(
-                    part,
-                    "AnimationTime",
-                    Value::Number(next.rem_euclid(duration)),
-                )?;
+                let time = if self.flag(part, "AnimationLooped") {
+                    next.rem_euclid(duration)
+                } else {
+                    if (speed > 0. && next >= duration) || (speed < 0. && next <= 0.) {
+                        self.d
+                            .set_property(part, "AnimationPlaying", Value::Bool(false))?;
+                    }
+                    next.clamp(0., duration)
+                };
+                self.d
+                    .set_property(part, "AnimationTime", Value::Number(time))?;
             }
         }
         Ok(())

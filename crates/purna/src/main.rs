@@ -439,6 +439,7 @@ impl Client for Game {
             &mut self.model,
             self.camera,
             &mut self.pointer,
+            &self.scene,
         );
         if let Some(remaining) = &mut self.frames_left {
             *remaining = remaining.saturating_sub(1);

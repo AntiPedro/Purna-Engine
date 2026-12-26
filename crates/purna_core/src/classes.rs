@@ -114,6 +114,16 @@ pub enum ClassName {
     Team,
     UISizeConstraint,
     UITextSizeConstraint,
+    BodyForce,
+    BodyVelocity,
+    BodyAngularVelocity,
+    BodyPosition,
+    BodyThrust,
+    BodyGyro,
+    BodyColors,
+    ForceField,
+    Explosion,
+    Highlight,
 }
 
 impl ClassName {
@@ -232,6 +242,16 @@ impl ClassName {
         ClassName::ScreenGui,
         ClassName::UISizeConstraint,
         ClassName::UITextSizeConstraint,
+        ClassName::BodyForce,
+        ClassName::BodyVelocity,
+        ClassName::BodyAngularVelocity,
+        ClassName::BodyPosition,
+        ClassName::BodyThrust,
+        ClassName::BodyGyro,
+        ClassName::BodyColors,
+        ClassName::ForceField,
+        ClassName::Explosion,
+        ClassName::Highlight,
     ];
 
     /// The class name as shown to users.
@@ -312,6 +332,18 @@ impl ClassName {
             ClassName::SoundGroup => "SoundGroup",
             ClassName::Configuration => "Configuration",
             ClassName::Team => "Team",
+            ClassName::BodyThrust => "BodyThrust",
+            ClassName::BodyGyro => "BodyGyro",
+            ClassName::BodyColors => "BodyColors",
+            ClassName::ForceField => "ForceField",
+            ClassName::Explosion => "Explosion",
+            ClassName::Highlight => "Highlight",
+
+            ClassName::BodyForce => "BodyForce",
+            ClassName::BodyVelocity => "BodyVelocity",
+            ClassName::BodyAngularVelocity => "BodyAngularVelocity",
+            ClassName::BodyPosition => "BodyPosition",
+
             ClassName::UISizeConstraint => "UISizeConstraint",
             ClassName::UITextSizeConstraint => "UITextSizeConstraint",
             ClassName::DataModel => "DataModel",
@@ -407,7 +439,9 @@ impl ClassName {
             WeldConstraint | Weld | Motor6D | HingeConstraint | BallSocketConstraint
             | PrismaticConstraint | SpringConstraint | RopeConstraint | RodConstraint
             | AlignPosition | AlignOrientation | LinearVelocity | AngularVelocity | VectorForce
-            | Torque => Some("Physics"),
+            | Torque | BodyForce | BodyVelocity | BodyAngularVelocity | BodyPosition => {
+                Some("Physics")
+            }
             IntValue | NumberValue | StringValue | BoolValue | ObjectValue | Color3Value
             | Vector3Value | CFrameValue | Configuration => Some("Values"),
             RemoteEvent | RemoteFunction | BindableEvent | BindableFunction => Some("Events"),
@@ -430,6 +464,9 @@ impl ClassName {
                 Some("Effects")
             }
             Sound | SoundGroup => Some("Sound"),
+            BodyThrust | BodyGyro => Some("Physics"),
+            BodyColors | ForceField => Some("Character"),
+            Explosion | Highlight => Some("Effects"),
             Team => Some("Teams"),
             _ => None,
         }
@@ -502,6 +539,13 @@ impl ClassName {
         match child {
             UISizeConstraint => return self.is_gui_object(),
             UITextSizeConstraint => return matches!(self, TextBox | TextButton | TextLabel),
+            BodyForce | BodyVelocity | BodyAngularVelocity | BodyPosition => {
+                return self.is_base_part()
+            }
+            BodyThrust | BodyGyro => return self.is_base_part(),
+            BodyColors | ForceField => return self == Model,
+            Explosion => return self == Workspace,
+            Highlight => return self == Model || self.is_base_part(),
             Team => return self == Teams,
             Terrain => return self == Workspace,
             WedgePart | CornerWedgePart | TrussPart | Seat | VehicleSeat | Tool | Accessory => {
@@ -776,6 +820,16 @@ impl ClassName {
             | ClassName::AngularVelocity
             | ClassName::VectorForce
             | ClassName::Torque => VECTOR_MOVER_PROPS,
+            ClassName::BodyForce => BODY_FORCE,
+            ClassName::BodyThrust => BODY_THRUST,
+            ClassName::BodyGyro => BODY_GYRO,
+            ClassName::ForceField => SHIELD,
+            ClassName::Explosion => BLAST,
+            ClassName::Highlight => HIGHLIGHT,
+            ClassName::BodyColors => BODY_COLORS,
+            ClassName::BodyVelocity => BODY_VELOCITY,
+            ClassName::BodyAngularVelocity => BODY_SPIN,
+            ClassName::BodyPosition => BODY_POSITION,
             ClassName::AlignPosition => ALIGN_POSITION_PROPS,
             ClassName::AlignOrientation => ALIGN_ORIENTATION_PROPS,
             ClassName::Tool => TOOL_PROPS,
@@ -1241,9 +1295,11 @@ const EMITTER_PROPS: &[PropDef] = &[
     p("Lifetime", "Emission", PropKind::Number(1.)),
     p("Speed", "Emission", PropKind::Number(5.)),
     p("EmissionDirection", "Emission", PropKind::Enum(FACES, 1)),
+    num("SpreadAngle", "Emission", 12.),
     p("Acceleration", "Emission", PropKind::Vector3([0.; 3])),
     p("Drag", "Emission", PropKind::Number(0.)),
     p("Rotation", "Emission", PropKind::Number(0.)),
+    num("RotSpeed", "Emission", 0.),
     p("Size", "Appearance", PropKind::Number(1.)),
     p("Color", "Appearance", PropKind::Color3([1.; 3])),
     p("Transparency", "Appearance", PropKind::Number(0.)),
@@ -1254,6 +1310,66 @@ const EMITTER_PROPS: &[PropDef] = &[
     p("TimeScale", "Behavior", PropKind::Number(1.)),
 ];
 const SEAT_PROPS: &[PropDef] = &[p("Disabled", "Behavior", PropKind::Bool(false))];
+const BODY_THRUST: &[PropDef] = &[
+    flag("Enabled", "Behavior", true),
+    vec3("Force", "Motion", [0.; 3]),
+    vec3("Location", "Motion", [0.; 3]),
+];
+const BODY_GYRO: &[PropDef] = &[
+    flag("Enabled", "Behavior", true),
+    vec3("Position", "Transform", [0.; 3]),
+    vec3("Rotation", "Transform", [0.; 3]),
+    vec3("MaxTorque", "Motion", [4000.; 3]),
+    num("P", "Motion", 3000.),
+    num("D", "Motion", 500.),
+];
+const BODY_COLORS: &[PropDef] = &[
+    rgb("HeadColor3", "Appearance", [0.64; 3]),
+    rgb("TorsoColor3", "Appearance", [0.64; 3]),
+    rgb("LeftArmColor3", "Appearance", [0.64; 3]),
+    rgb("RightArmColor3", "Appearance", [0.64; 3]),
+    rgb("LeftLegColor3", "Appearance", [0.64; 3]),
+    rgb("RightLegColor3", "Appearance", [0.64; 3]),
+];
+const SHIELD: &[PropDef] = &[flag("Visible", "Appearance", true)];
+const BLAST: &[PropDef] = &[
+    flag("Visible", "Appearance", true),
+    vec3("Position", "Transform", [0.; 3]),
+    num("BlastPressure", "Behavior", 500000.),
+    num("BlastRadius", "Behavior", 10.),
+];
+const HIGHLIGHT: &[PropDef] = &[
+    flag("Enabled", "Behavior", true),
+    rgb("FillColor", "Appearance", [1., 0.35, 0.1]),
+    num("FillTransparency", "Appearance", 0.7),
+    rgb("OutlineColor", "Appearance", [1.; 3]),
+    num("OutlineTransparency", "Appearance", 0.),
+    num("LineThickness", "Appearance", 2.),
+    choice("DepthMode", "Appearance", &["AlwaysOnTop", "Occluded"], 0),
+];
+const BODY_FORCE: &[PropDef] = &[
+    flag("Enabled", "Behavior", true),
+    vec3("Force", "Motion", [0.; 3]),
+];
+const BODY_VELOCITY: &[PropDef] = &[
+    flag("Enabled", "Behavior", true),
+    vec3("Velocity", "Motion", [0.; 3]),
+    vec3("MaxForce", "Motion", [4000.; 3]),
+    num("P", "Motion", 1250.),
+];
+const BODY_SPIN: &[PropDef] = &[
+    flag("Enabled", "Behavior", true),
+    vec3("AngularVelocity", "Motion", [0.; 3]),
+    vec3("MaxTorque", "Motion", [4000.; 3]),
+    num("P", "Motion", 1250.),
+];
+const BODY_POSITION: &[PropDef] = &[
+    flag("Enabled", "Behavior", true),
+    vec3("Position", "Motion", [0.; 3]),
+    vec3("MaxForce", "Motion", [4000.; 3]),
+    num("P", "Motion", 10000.),
+    num("D", "Motion", 1250.),
+];
 const VEHICLE_SEAT_PROPS: &[PropDef] = &[
     p("Disabled", "Behavior", PropKind::Bool(false)),
     p("MaxSpeed", "Vehicle", PropKind::Number(25.)),
@@ -1631,4 +1747,6 @@ const MESH_ANIMATION_PROPS: &[PropDef] = &[
     text("AnimationClip", "Animation", ""),
     num("AnimationTime", "Animation", 0.),
     flag("AnimationPlaying", "Animation", false),
+    flag("AnimationLooped", "Animation", true),
+    num("AnimationSpeed", "Animation", 1.),
 ];

@@ -115,7 +115,13 @@ fn is_joint(c: C) -> bool {
 fn is_mover(c: C) -> bool {
     matches!(
         c,
-        C::LinearVelocity
+        C::BodyThrust
+            | C::BodyGyro
+            | C::BodyForce
+            | C::BodyVelocity
+            | C::BodyAngularVelocity
+            | C::BodyPosition
+            | C::LinearVelocity
             | C::AngularVelocity
             | C::VectorForce
             | C::Torque
@@ -251,6 +257,67 @@ impl World {
             };
             let response = number(d, id, "Responsiveness").clamp(0., 100.);
             match d.class(id) {
+                Some(C::VehicleSeat) if d.property(id, "Disabled") != Some(&Value::Bool(true)) => {
+                    let throttle = number(d, id, "Throttle").clamp(-1., 1.);
+                    let steer = number(d, id, "Steer").clamp(-1., 1.);
+                    let top = number(d, id, "MaxSpeed").clamp(0., 1000.);
+                    // Convert arcade torque to acceleration with a short effective drive radius.
+                    let power = number(d, id, "Torque").clamp(0., 10000.) * 8.;
+                    let mut forward = body.rotation() * Vector::NEG_Z;
+                    forward.y = 0.;
+                    let forward = forward.normalize_or_zero();
+                    let velocity = body.linvel();
+                    let current = velocity.dot(forward);
+                    let step = power * STEP * if throttle == 0. { 2. } else { 1. };
+                    let speed = current + (top * throttle - current).clamp(-step, step);
+                    let side = velocity - Vector::Y * velocity.y - forward * current;
+                    let next =
+                        forward * speed + Vector::Y * velocity.y + side * (-12. * STEP).exp();
+                    let mut spin = body.angvel();
+                    spin.y = -steer
+                        * number(d, id, "TurnSpeed").clamp(0., 20.)
+                        * (speed / 3.).clamp(-1., 1.);
+                    if velocity != next {
+                        body.set_linvel(next, true);
+                    }
+                    if body.angvel() != spin {
+                        body.set_angvel(spin, true);
+                    }
+                }
+                Some(C::BodyThrust) => {
+                    let impulse = body.rotation() * v("Force") * STEP;
+                    let arm = body.rotation() * v("Location");
+                    body.apply_impulse(impulse, true);
+                    body.apply_torque_impulse(arm.cross(impulse), true);
+                }
+                Some(C::BodyGyro) => {
+                    let mut error = euler(d, id) * body.rotation().inverse();
+                    if error.w < 0. {
+                        error = -error;
+                    }
+                    let torque = error.to_scaled_axis() * number(d, id, "P").max(0.)
+                        - body.angvel() * number(d, id, "D").max(0.);
+                    let cap = v("MaxTorque").abs();
+                    body.apply_torque_impulse(torque.clamp(-cap, cap) * STEP, true);
+                }
+                Some(C::BodyForce) => body.apply_impulse(v("Force") * STEP, true),
+                Some(C::BodyVelocity | C::BodyPosition) => {
+                    let p = number(d, id, "P").max(0.);
+                    let force = if d.class(id) == Some(C::BodyPosition) {
+                        (v("Position") - body.translation()) * p
+                            - body.linvel() * number(d, id, "D").max(0.)
+                    } else {
+                        (v("Velocity") - body.linvel()) * p
+                    };
+                    let cap = v("MaxForce").abs();
+                    body.apply_impulse(force.clamp(-cap, cap) * STEP, true);
+                }
+                Some(C::BodyAngularVelocity) => {
+                    let torque =
+                        (v("AngularVelocity") - body.angvel()) * number(d, id, "P").max(0.);
+                    let cap = v("MaxTorque").abs();
+                    body.apply_torque_impulse(torque.clamp(-cap, cap) * STEP, true);
+                }
                 Some(C::LinearVelocity) => body.set_linvel(v("Vector"), true),
                 Some(C::AngularVelocity) => body.set_angvel(v("Vector"), true),
                 Some(C::VectorForce) => body.apply_impulse(v("Vector") * STEP, true),
@@ -363,6 +430,12 @@ impl World {
                 if self.links.contains_key(&spec.0.part) && self.links.contains_key(&spec.1.part) {
                     self.bind(&mut old, id, spec);
                 }
+            }
+        }
+        // A dedicated wheel controller takes precedence over arcade steering.
+        for &part in self.links.keys() {
+            if d.class(part) == Some(C::VehicleSeat) && !cars.contains_key(&part) {
+                self.bindings.movers.push((part, part));
             }
         }
         for (_, handle) in old.joints.into_values() {
@@ -542,4 +615,109 @@ fn weld_constraints_freeze_the_relative_pose() {
         .unwrap();
     world.sync(&d);
     assert!(world.bindings.joints.is_empty());
+}
+
+#[test]
+fn dynamic_seat_accelerates_steers_and_brakes() {
+    let mut d = DataModel::new();
+    let seat = d.create(C::VehicleSeat, d.service(C::Workspace)).unwrap();
+    d.set_property(seat, "Anchored", Value::Bool(false))
+        .unwrap();
+    for k in ["Throttle", "Steer"] {
+        d.set_property(seat, k, Value::Number(1.)).unwrap();
+    }
+    let mut w = World::default();
+    w.sync(&d);
+    let handle = w.links[&seat].body;
+    for _ in 0..240 {
+        w.apply_movers(&d);
+    }
+    let speed = -w.sim.bodies[handle].linvel().z;
+    assert!(speed > 0. && speed <= 25.);
+    assert!(w.sim.bodies[handle].angvel().y < 0.);
+    d.set_property(seat, "Throttle", Value::Number(0.)).unwrap();
+    for _ in 0..480 {
+        w.apply_movers(&d);
+    }
+    assert!(w.sim.bodies[handle].linvel().z.abs() < 0.01);
+}
+#[test]
+fn legacy_body_movers_follow_the_selected_axes() {
+    for (class, key) in [
+        (C::BodyVelocity, "Velocity"),
+        (C::BodyAngularVelocity, "AngularVelocity"),
+        (C::BodyPosition, "Position"),
+        (C::BodyForce, "Force"),
+    ] {
+        let mut d = DataModel::new();
+        let part = d.create(C::Part, d.service(C::Workspace)).unwrap();
+        d.set_property(part, "Anchored", Value::Bool(false))
+            .unwrap();
+        d.set_property(part, "Position", Value::Vector3([0.; 3]))
+            .unwrap();
+        let mover = d.create(class, part).unwrap();
+        d.set_property(mover, key, Value::Vector3([20., 0., 0.]))
+            .unwrap();
+        let mut w = World::default();
+        w.sync(&d);
+        w.apply_movers(&d);
+        let body = &w.sim.bodies[w.links[&part].body];
+        let speed = if class == C::BodyAngularVelocity {
+            body.angvel()
+        } else {
+            body.linvel()
+        };
+        assert!(speed.x > 0. && speed.y == 0. && speed.z == 0., "{class:?}");
+    }
+}
+
+#[test]
+fn seat_can_pull_away_on_a_flat_floor() {
+    let mut d = DataModel::new();
+    let ws = d.service(C::Workspace);
+    let floor = d.create(C::Part, ws).unwrap();
+    d.set_property(floor, "Anchored", Value::Bool(true))
+        .unwrap();
+    d.set_property(floor, "Position", Value::Vector3([100., 50., 0.]))
+        .unwrap();
+    d.set_property(floor, "Size", Value::Vector3([50., 1., 100.]))
+        .unwrap();
+    let seat = d.create(C::VehicleSeat, ws).unwrap();
+    d.set_property(seat, "Anchored", Value::Bool(false))
+        .unwrap();
+    d.set_property(seat, "Position", Value::Vector3([100., 51., 0.]))
+        .unwrap();
+    d.set_property(seat, "Size", Value::Vector3([4., 1., 6.]))
+        .unwrap();
+    d.set_property(seat, "Throttle", Value::Number(1.)).unwrap();
+    let mut world = World::default();
+    for _ in 0..120 {
+        world.advance(&mut d, None, 1. / 120., [0.; 2], false);
+    }
+    let [_, y, z] = vector(&d, seat, "Position");
+    assert!(z < -1. && y > 50., "seat position y={y}, z={z}");
+}
+
+#[test]
+fn offset_thrust_and_gyro_apply_rotation() {
+    for class in [C::BodyGyro, C::BodyThrust] {
+        let mut d = DataModel::new();
+        let part = d.create(C::Part, d.service(C::Workspace)).unwrap();
+        d.set_property(part, "Anchored", Value::Bool(false))
+            .unwrap();
+        let mover = d.create(class, part).unwrap();
+        if class == C::BodyGyro {
+            d.set_property(mover, "Rotation", Value::Vector3([0., 0., 30.]))
+                .unwrap();
+        } else {
+            d.set_property(mover, "Force", Value::Vector3([0., 10., 0.]))
+                .unwrap();
+            d.set_property(mover, "Location", Value::Vector3([1., 0., 0.]))
+                .unwrap();
+        }
+        let mut world = World::default();
+        world.sync(&d);
+        world.apply_movers(&d);
+        assert!(world.sim.bodies[world.links[&part].body].angvel().z > 0.);
+    }
 }

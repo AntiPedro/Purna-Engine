@@ -9,7 +9,7 @@ pub(super) struct Viewport {
     pub grade: bool,
     pub no_shadows: bool,
     pub size: Option<[u32; 2]>,
-    scene: Option<(Renderer, egui::TextureId)>,
+    pub(super) scene: Option<(Renderer, egui::TextureId)>,
     pub timing: Option<(f64, f64)>,
     cpu: f32,
     pub parts: usize,

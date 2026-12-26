@@ -18,7 +18,52 @@ struct Prompt {
     start: Option<f64>,
     triggered: bool,
 }
+impl Runtime {
+    pub fn occupied_seat(&self) -> Option<InstanceId> {
+        self.api.lock().unwrap().gameplay.seat.map(|s| s.0)
+    }
+}
+fn body_color_key(name: &str) -> Option<&'static str> {
+    let left = name.starts_with("Left");
+    if name == "Head" {
+        Some("HeadColor")
+    } else if name.ends_with("Torso") {
+        Some("TorsoColor")
+    } else if name.ends_with("Arm") || name.ends_with("Hand") {
+        Some(if left {
+            "LeftArmColor"
+        } else {
+            "RightArmColor"
+        })
+    } else if name.ends_with("Leg") || name.ends_with("Foot") {
+        Some(if left {
+            "LeftLegColor"
+        } else {
+            "RightLegColor"
+        })
+    } else {
+        None
+    }
+}
 impl Api {
+    pub(super) fn apply_body_colors(&mut self, id: Id) -> ApiResult<()> {
+        let Some(model) = self.d.parent(id) else {
+            return Ok(());
+        };
+        for part in self.d.children(model).to_vec() {
+            if !self.d.class(part).is_some_and(C::is_base_part)
+                || self.d.property(part, "Color").is_none()
+            {
+                continue;
+            }
+            if let Some(key) = self.d.name(part).and_then(body_color_key) {
+                if let Some(value) = self.d.property(id, &format!("{key}3")).cloned() {
+                    self.d.set_property(part, "Color", value)?;
+                }
+            }
+        }
+        Ok(())
+    }
     pub fn backpack(&self) -> Option<Id> {
         self.d
             .child(self.d.service(C::Players), "Player")
@@ -217,6 +262,22 @@ impl Api {
         );
         Ok(true)
     }
+    pub(super) fn protected_by_field(&self, id: Id) -> bool {
+        let mut parent = self.d.parent(id);
+        while let Some(p) = parent {
+            if self.d.class(p) == Some(C::Model)
+                && self
+                    .d
+                    .children(p)
+                    .iter()
+                    .any(|&c| self.d.class(c) == Some(C::ForceField))
+            {
+                return true;
+            }
+            parent = self.d.parent(p);
+        }
+        false
+    }
     pub fn game_call(&mut self, i: Id, k: &str, a: &[ScriptValue]) -> ApiResult<ScriptValue> {
         let x = arg(a, 0);
         match (self.d.class(i).ok_or("removed instance")?, k) {
@@ -225,6 +286,13 @@ impl Api {
             }
             (C::Seat | C::VehicleSeat, "Sit") => {
                 return Ok(ScriptValue::Boolean(self.sit(i, x.id()?)?))
+            }
+            (C::Humanoid, "TakeDamage") => {
+                let amount = x.num()?.max(0.);
+                if !self.protected_by_field(i) {
+                    let health = (self.num(i, "Health") - amount).max(0.);
+                    self.set(&ScriptValue::obj(i), "Health", ScriptValue::Number(health))?;
+                }
             }
             (C::Humanoid, "EquipTool") => self.equip(Some(x.id()?), false)?,
             (C::Humanoid, "UnequipTools") => self.equip(None, false)?,
@@ -355,6 +423,11 @@ impl Api {
                 || self.num(h, "Health") <= 0.
                 || self.pressed("Space")
             {
+                if self.d.class(seat) == Some(C::VehicleSeat) {
+                    for key in ["Throttle", "Steer"] {
+                        self.d.set_property(seat, key, Value::Number(0.))?;
+                    }
+                }
                 self.gameplay.seat = None;
                 self.gameplay.cool = self.time + 1.;
                 if self.d.class(r).is_some() {
@@ -476,23 +549,10 @@ impl Api {
                 continue;
             }
             let name = self.d.name(part).unwrap_or_default().to_owned();
-            let side = if name.starts_with("Left") {
-                "Left"
-            } else {
-                "Right"
-            };
-            let key = if name == "Head" {
-                "HeadColor".to_owned()
-            } else if name.ends_with("Torso") {
-                "TorsoColor".to_owned()
-            } else if name.ends_with("Arm") || name.ends_with("Hand") {
-                format!("{side}ArmColor")
-            } else if name.ends_with("Leg") || name.ends_with("Foot") {
-                format!("{side}LegColor")
-            } else {
+            let Some(key) = body_color_key(&name) else {
                 continue;
             };
-            if let Some(color) = self.d.property(description, &key).cloned() {
+            if let Some(color) = self.d.property(description, key).cloned() {
                 self.d.set_property(part, "Color", color)?;
             }
             // Scale from the size the rig had before the first description.

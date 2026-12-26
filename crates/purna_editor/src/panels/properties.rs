@@ -17,6 +17,77 @@ impl Editor {
         self.model = next;
         Ok(())
     }
+    fn clip_controls(&mut self, ui: &mut Ui, id: InstanceId) {
+        let Some(asset) = self.model.asset(id).cloned() else {
+            return;
+        };
+        let Some(rig) = asset.rig.as_ref().filter(|r| !r.clips.is_empty()) else {
+            return;
+        };
+        let Some(Value::Text(mut name)) = self.model.property(id, "AnimationClip").cloned() else {
+            return;
+        };
+        let mut time = match self.model.property(id, "AnimationTime") {
+            Some(Value::Number(t)) => *t,
+            _ => 0.,
+        };
+        let old = name.clone();
+        egui::Frame::group(ui.style()).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            kit::caption(ui, "Animation preview");
+            egui::ComboBox::from_id_salt(("clip", id))
+                .selected_text(if name.is_empty() {
+                    "Rest pose"
+                } else {
+                    name.as_str()
+                })
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut name, String::new(), "Rest pose");
+                    for clip in &rig.clips {
+                        ui.selectable_value(
+                            &mut name,
+                            clip.name.clone(),
+                            format!("{} · {:.2} s", clip.name, clip.duration),
+                        );
+                    }
+                });
+            if name != old {
+                time = 0.;
+                let r = self
+                    .model
+                    .set_property(id, "AnimationClip", Value::Text(name.clone()));
+                self.changed(r);
+            }
+            let mut changed = name != old;
+            if let Some(clip) = rig.clip(&name) {
+                let duration = f64::from(clip.duration);
+                changed |= ui
+                    .add(
+                        egui::Slider::new(&mut time, 0.0..=duration)
+                            .suffix(" s")
+                            .fixed_decimals(2),
+                    )
+                    .changed();
+                ui.horizontal_wrapped(|ui| {
+                    for (label, at) in
+                        [("Start", 0.), ("Middle", duration * 0.5), ("End", duration)]
+                    {
+                        if ui.small_button(label).clicked() {
+                            time = at;
+                            changed = true
+                        }
+                    }
+                });
+                ui.weak("Drag to pose. Negative speed plays backward from the chosen time.");
+            }
+            if changed {
+                let r = self
+                    .model
+                    .set_property(id, "AnimationTime", Value::Number(time));
+                self.changed(r);
+            }
+        });
+    }
     pub(crate) fn properties(&mut self, ui: &mut Ui) {
         let filter = kit::search_field(
             ui,
@@ -37,6 +108,21 @@ impl Editor {
                 "{} selected · shared properties",
                 self.history.extra.len() + 1
             ));
+        }
+        if !multiple
+            && self.play.is_none()
+            && matches!(class, C::ParticleEmitter | C::Fire | C::Smoke | C::Sparkles)
+        {
+            ui.horizontal_wrapped(|ui| {
+                let mut show = !self.panes.hide_effect_preview;
+                if kit::switch(ui, &mut show).changed() {
+                    self.panes.hide_effect_preview = !show;
+                }
+                ui.label("Preview effect");
+                if self.model.property(id, "Enabled") == Some(&Value::Bool(false)) {
+                    ui.weak("Disabled");
+                }
+            });
         }
         let q = self.panes.prop.to_lowercase();
         let matches = |name: &str| name.to_lowercase().contains(&q);
@@ -63,6 +149,9 @@ impl Editor {
         });
         groups.dedup();
         ScrollArea::vertical().id_salt(id).show(ui, |ui| {
+            if class == C::MeshPart && !multiple && q.is_empty() {
+                self.clip_controls(ui, id);
+            }
             ui.spacing_mut().item_spacing.y = 2.;
             for group in groups {
                 let mut props: Vec<_> = class

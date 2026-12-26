@@ -596,9 +596,28 @@ pub fn bounds(m: &DataModel, id: InstanceId) -> Option<(Vec3, Vec3)> {
 }
 impl World {
     fn pick(&self, eye: Vec3, dir: Vec3, skip: Option<InstanceId>) -> Option<(InstanceId, f32)> {
+        self.ray_hit(eye, dir, skip, 0.)
+    }
+    fn occludes(&self, eye: Vec3, point: Vec3) -> bool {
+        let ray = point - eye;
+        let distance = ray.length();
+        distance > 0.001
+            && self
+                .ray_hit(eye, ray / distance, None, 0.99)
+                .is_some_and(|(_, t)| t < distance - 0.001)
+    }
+    fn ray_hit(
+        &self,
+        eye: Vec3,
+        dir: Vec3,
+        skip: Option<InstanceId>,
+        alpha: f32,
+    ) -> Option<(InstanceId, f32)> {
         self.tree
             .ray(eye, dir, |slot, _| {
-                if !self.enabled[slot] || self.colors[slot][3] <= 0. || Some(self.ids[slot]) == skip
+                if !self.enabled[slot]
+                    || self.colors[slot][3] <= alpha
+                    || Some(self.ids[slot]) == skip
                 {
                     return None;
                 }
@@ -718,6 +737,19 @@ pub fn bench_sync() -> Result<(), purna_core::CoreError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn opaque_wall_hides_particles_but_glass_does_not() {
+        let mut m = DataModel::new();
+        let wall = m.create(C::Part, m.service(C::Workspace)).unwrap();
+        m.set_property(wall, "Position", Vector3([100., 100., 100.]))
+            .unwrap();
+        let eye = Vec3::new(100., 100., 110.);
+        let target = Vec3::new(100., 100., 90.);
+        assert!(World::extract(&m).occludes(eye, target));
+        assert!(!World::extract(&m).occludes(eye, eye - Vec3::Z));
+        m.set_property(wall, "Transparency", Number(0.5)).unwrap();
+        assert!(!World::extract(&m).occludes(eye, target));
+    }
     #[test]
     fn frustum() {
         let c = Camera::default();

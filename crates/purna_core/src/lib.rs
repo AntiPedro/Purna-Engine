@@ -911,3 +911,42 @@ fn revision_overflow_and_coalescing() -> Result<(), CoreError> {
     assert_eq!(m.changed_since(recent), Some(BTreeSet::from([id])));
     Ok(())
 }
+
+#[test]
+fn gameplay_batch_survives_reopen_and_clone() {
+    use ClassName as C;
+    let mut d = DataModel::new();
+    let ws = d.service(C::Workspace);
+    let model = d.create(C::Model, ws).unwrap();
+    let part = d.create(C::Part, model).unwrap();
+    for c in [
+        C::BodyVelocity,
+        C::BodyAngularVelocity,
+        C::BodyForce,
+        C::BodyPosition,
+        C::BodyThrust,
+        C::BodyGyro,
+    ] {
+        let id = d.create(c, part).unwrap();
+        d.set_property(id, "Enabled", Value::Bool(false)).unwrap();
+    }
+    for c in [C::Highlight, C::ForceField, C::BodyColors] {
+        d.create(c, model).unwrap();
+    }
+    let copy = d.clone_tree(model).unwrap();
+    d.set_name(copy, "Copy").unwrap();
+    d.reparent(copy, ws).unwrap();
+    let blast = d.create(C::Explosion, ws).unwrap();
+    d.set_property(blast, "BlastRadius", Value::Number(3.))
+        .unwrap();
+    let saved = d.to_purna().unwrap();
+    let loaded = DataModel::from_purna(&saved).unwrap();
+    assert_eq!(loaded.to_purna().unwrap(), saved);
+    let ws = loaded.service(C::Workspace);
+    let copy = loaded.child(ws, "Copy").unwrap();
+    let part = loaded.child(copy, "Part").unwrap();
+    assert_eq!(loaded.children(part).len(), 6);
+    for &mover in loaded.children(part) {
+        assert_eq!(loaded.property(mover, "Enabled"), Some(&Value::Bool(false)));
+    }
+}

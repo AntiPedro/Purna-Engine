@@ -31,6 +31,34 @@ impl Editor {
         let editing = self.play.as_ref().and_then(|s| s.sim.focus());
         let base = ui.painter_at(view);
         let playing = self.play.is_some();
+        let source = if let Some(state) = &self.play {
+            Some(purna_hud::EffectSource::Play(&state.sim))
+        } else {
+            self.selection
+                .filter(|&id| {
+                    !self.panes.hide_effect_preview
+                        && matches!(
+                            self.model.class(id),
+                            Some(C::ParticleEmitter | C::Smoke | C::Fire | C::Sparkles)
+                        )
+                })
+                .map(|id| {
+                    ui.ctx()
+                        .request_repaint_after(std::time::Duration::from_millis(33));
+                    purna_hud::EffectSource::Preview(id, ui.input(|i| i.time))
+                })
+        };
+        if let Some((scene, _)) = &self.viewport.scene {
+            purna_hud::paint_world(
+                &self.model,
+                source.unwrap_or(purna_hud::EffectSource::Scene),
+                scene,
+                camera,
+                view,
+                &base,
+                &mut self.viewport.images,
+            );
+        }
         purna_hud::paint(
             &self.model,
             &base,
