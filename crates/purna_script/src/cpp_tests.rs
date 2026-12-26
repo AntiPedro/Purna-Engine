@@ -504,7 +504,8 @@ fn ragdoll_example_builds_a_limited_door_and_toggles_the_player() {
     let humanoid = d.create(C::Humanoid, body).unwrap();
     let logs = vm.run_wasm(&mut d, None, "Ragdoll", &wasm);
     assert!(logs.is_empty(), "{:?}", prints(&logs));
-    let hinge = d.child(ws, "DoorHinge").expect("hinge");
+    let post = d.child(ws, "Post").expect("post");
+    let hinge = d.child(post, "DoorHinge").expect("hinge");
     assert_eq!(d.property(hinge, "UpperAngle"), Some(&Value::Number(90.)));
     assert_eq!(
         d.property(hinge, "CollideConnected"),
@@ -537,4 +538,37 @@ fn car_example_builds_a_drivable_vehicle() {
         assert_eq!(d.property(vehicle, key), Some(&Value::Number(value)));
     }
     assert_eq!(d.property(vehicle, "HandBrake"), Some(&Value::Bool(true)));
+}
+
+#[test]
+fn chaser_example_walks_around_the_wall_to_the_player() {
+    let source = include_str!("../../../examples/cpp/chaser.cpp");
+    let Some(wasm) = compile("Chaser", source) else {
+        return;
+    };
+    let mut vm = Runtime::new().unwrap();
+    let mut d = DataModel::new();
+    let ws = d.service(C::Workspace);
+    let player = d.create(C::Part, ws).unwrap();
+    d.set_name(player, "Target").unwrap();
+    d.set_property(player, "Position", Value::Vector3([30., 2., 12.]))
+        .unwrap();
+    d.set_property(player, "Anchored", Value::Bool(false))
+        .unwrap();
+    let logs = vm.run_wasm(&mut d, None, "Chaser", &wasm);
+    assert!(logs.is_empty(), "{:?}", prints(&logs));
+    let enemy = d.child(ws, "Enemy").expect("enemy");
+    let at = |d: &DataModel| match d.property(enemy, "Position") {
+        Some(Value::Vector3(p)) => *p,
+        _ => [0.; 3],
+    };
+    let mut widest = 0f32;
+    for _ in 0..160 {
+        let logs = vm.tick(&mut d, 0.05);
+        assert!(logs.is_empty(), "{:?}", prints(&logs));
+        widest = widest.max((at(&d)[0] - 30.).abs());
+    }
+    assert!(widest > 7., "never went around: {widest}");
+    let end = at(&d);
+    assert!(end[2] > 8., "did not arrive: {end:?}");
 }

@@ -664,3 +664,57 @@ fn driven_vehicle_accelerates_steers_brakes_and_resists_rolling() {
     let up = Rotation::from_euler(EulerRot::XYZ, x, y, z) * Vector::Y;
     assert!(up.y > 0.95, "rolled over: {up:?}");
 }
+
+#[test]
+fn path_goes_around_a_wall_and_follows_obstacle_changes() {
+    let mut d = DataModel::new();
+    let mut w = World::default();
+    // Wall across the straight route, open only at its ends.
+    let wall = slab(&mut d, [30., 3., 0.], [16., 6., 2.]);
+    let agent = Agent::default();
+    let ignore = BTreeSet::new();
+    let ends = ([30., 2., -10.], [30., 2., 10.]);
+    w.refresh_queries(&d);
+    let around = w.find_path(ends.0, ends.1, &agent, &ignore);
+    assert!(!around.is_empty(), "no route");
+    assert!(around.iter().any(|p| (p[0] - 30.).abs() > 8.), "{around:?}");
+    for pair in around.windows(2) {
+        // No segment crosses the wall.
+        for i in 0..=20 {
+            let t = i as f32 / 20.;
+            let x = pair[0][0] + (pair[1][0] - pair[0][0]) * t;
+            let z = pair[0][2] + (pair[1][2] - pair[0][2]) * t;
+            assert!(!((x - 30.).abs() < 8.5 && z.abs() < 1.5), "{around:?}");
+        }
+    }
+    d.destroy(wall).unwrap();
+    w.refresh_queries(&d);
+    let straight = w.find_path(ends.0, ends.1, &agent, &ignore);
+    assert!(
+        straight.iter().all(|p| (p[0] - 30.).abs() < 0.6),
+        "{straight:?}"
+    );
+    assert!(w.line_of_sight(
+        [30., 3., -10.],
+        [0., 0., 1.],
+        [30., 3., 10.],
+        (50., 1.),
+        &ignore
+    ));
+    assert!(!w.line_of_sight(
+        [30., 3., -10.],
+        [0., 0., -1.],
+        [30., 3., 10.],
+        (50., 1.),
+        &ignore
+    ));
+    slab(&mut d, [30., 3., 0.], [16., 6., 2.]);
+    w.refresh_queries(&d);
+    assert!(!w.line_of_sight(
+        [30., 3., -10.],
+        [0., 0., 1.],
+        [30., 3., 10.],
+        (50., 1.),
+        &ignore
+    ));
+}

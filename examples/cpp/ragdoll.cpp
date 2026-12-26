@@ -20,7 +20,7 @@ void Start() {
     side.Set("Name", "Side");
     side.Set("Position", Vector3(-3, 0, 0));
 
-    auto hinge = Instance::New("HingeConstraint", ws);
+    auto hinge = Instance::New("HingeConstraint", post);
     hinge.Set("Name", "DoorHinge");
     hinge.Set("Attachment0", "Workspace.Post.Frame");
     hinge.Set("Attachment1", "Workspace.Door.Side");

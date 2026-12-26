@@ -145,3 +145,18 @@ purna::SetIK(mesh, {{"LeftFoot", ground_point, 1.0f}});
 
 Bone names are glTF node names (re-import models saved before this change). The standard
 part-based character plants its feet on slopes and steps through `Avatar` (`FootHeight`, `LegBend`).
+
+## Navigation and senses
+
+```cpp
+auto path = purna::FindPath(from, to, self);       // floor points around anchored parts and terrain
+purna::MoveAlong(self, path, 10, dt, 2);           // anchored NPC, 2 studs above the floor
+bool seen = purna::CanSee(self, target, 60, 120);  // range, field of view in degrees
+purna::MakeNoise(position, 30);                    // heard for 2 s within the radius
+auto where = purna::game().GetService("PathfindingService").Call("Hear", {my_position});
+```
+
+The grid is sampled from the current collision world on every search, so moved or removed
+obstacles apply immediately. Agent options: `AgentRadius`, `AgentHeight`, `AgentStep`,
+`AgentMaxSlope`, `Ignore`. Noises stay within the script side that made them.
+Example: `examples/cpp/chaser.cpp`.

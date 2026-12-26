@@ -530,3 +530,11 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Kalan: kutup (pole) hedefi yok; GPU skinning yolu (editör önizlemesi) karışım/IK uygulamaz;
   eski içe aktarılan rig'lerde kemik adı yok.
 - Doğrulanmadı: skinned modelde yürü-koş geçişi ve eğimde ayaklar gözle bakılmadı.
+
+## feat/eksikler — Aşama 4: navigasyon
+
+- Yapıldı: `PathfindingService` FindPath (ankrajlı parça + Terrain, A*), CanSee, MakeNoise/Hear;
+  C++ `FindPath`, `CanSee`, `MoveAlong`; örnek `examples/cpp/chaser.cpp`.
+- Kalan: pişirilmiş navmesh yok (her aramada örneklenir), zıplama bağlantısı yok, NPC
+  Humanoid:MoveTo yok, yol yumuşatma yalnız doğrusal nokta atma.
+- Doğrulanmadı: büyük haritada süre ölçülmedi; Terrain üzerinde test yok.

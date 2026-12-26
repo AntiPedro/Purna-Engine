@@ -267,6 +267,7 @@ impl Api {
                 | "CollectionService"
                 | "Debris"
                 | "HttpService"
+                | "PathfindingService"
         ) {
             return Some(ScriptValue::Ref(Key::Service(k.into())));
         }

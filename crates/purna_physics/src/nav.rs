@@ -1,0 +1,212 @@
+//! Walkable-surface pathfinding over anchored parts and terrain.
+//!
+//! Cells are sampled from the live collision world while A* expands them, so a path always
+//! reflects the obstacles of the moment and there is no baked mesh to rebuild.
+use super::*;
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
+
+/// Size and abilities of the walker, in studs and radians.
+#[derive(Clone, Copy, Debug)]
+pub struct Agent {
+    pub radius: f32,
+    pub height: f32,
+    /// Highest ledge it walks up.
+    pub step: f32,
+    /// Highest ledge it walks off.
+    pub drop: f32,
+    pub max_slope: f32,
+}
+impl Default for Agent {
+    fn default() -> Self {
+        Self {
+            radius: 1.,
+            height: 5.,
+            step: 1.,
+            drop: 8.,
+            max_slope: 45f32.to_radians(),
+        }
+    }
+}
+/// Most cells one search may expand.
+const BUDGET: usize = 20_000;
+/// Grid x, grid z and height in half studs.
+type Node = (i32, i32, i32);
+
+impl World {
+    /// Height of the walkable surface in this column between `top` and `bottom`, if an agent
+    /// fits standing on it.
+    fn floor(
+        &self,
+        x: f32,
+        z: f32,
+        (top, bottom): (f32, f32),
+        agent: &Agent,
+        ignore: &BTreeSet<InstanceId>,
+    ) -> Option<f32> {
+        let accept = |h: ColliderHandle, _: &Collider| !ignore.contains(&self.ids[&h]);
+        let filter = QueryFilter::only_fixed()
+            .exclude_sensors()
+            .predicate(&accept);
+        let ray = Ray::new(Vector::new(x, top, z), Vector::NEG_Y);
+        let (handle, _) = self.sim.cast_ray(&ray, top - bottom, true, filter)?;
+        let hit = self.sim.colliders[handle].shape().cast_ray_and_get_normal(
+            self.sim.colliders[handle].position(),
+            &ray,
+            top - bottom,
+            true,
+        )?;
+        // Starting inside a solid means the column is a wall here.
+        if hit.time_of_impact < 1e-3 || hit.normal.y < agent.max_slope.cos() - 1e-3 {
+            return None;
+        }
+        let ground = top - hit.time_of_impact;
+        let half = ((agent.height - agent.step) * 0.5).max(0.1);
+        let body = Cuboid::new(Vector::new(agent.radius, half, agent.radius));
+        let at = Pose::from_translation(Vector::new(x, ground + agent.step + half, z));
+        let blocked = self.sim.intersect_shape(at, &body, filter).next().is_some();
+        (!blocked).then_some(ground)
+    }
+
+    /// Floor points from `start` to `goal` (both may be above the ground). Empty when there is
+    /// no route. Unanchored and non-colliding parts are not obstacles.
+    pub fn find_path(
+        &self,
+        start: [f32; 3],
+        goal: [f32; 3],
+        agent: &Agent,
+        ignore: &BTreeSet<InstanceId>,
+    ) -> Vec<[f32; 3]> {
+        let cell = agent.radius.clamp(0.5, 8.);
+        if !start
+            .iter()
+            .chain(&goal)
+            .all(|n| n.is_finite() && n.abs() < 1e6)
+        {
+            return vec![];
+        }
+        let under = |p: [f32; 3]| {
+            let bounds = (p[1] + 0.1, p[1] - 50.);
+            self.floor(p[0], p[2], bounds, agent, ignore)
+        };
+        let grid = |v: f32| (v / cell).round() as i32;
+        let level = |y: f32| (y * 2.).round() as i32;
+        let (Some(start_y), Some(goal_y)) = (under(start), under(goal)) else {
+            return vec![];
+        };
+        let first: Node = (grid(start[0]), grid(start[2]), level(start_y));
+        let target = (grid(goal[0]), grid(goal[2]));
+        let estimate = |x: i32, z: i32| {
+            let (dx, dz) = ((x - target.0).abs() as f32, (z - target.1).abs() as f32);
+            (dx.max(dz) + 0.414 * dx.min(dz)) * cell
+        };
+        let mut open = BinaryHeap::new();
+        // Node -> (cost, parent, floor height).
+        let mut seen: HashMap<Node, (f32, Node, f32)> = HashMap::new();
+        let mut floors: HashMap<Node, Option<f32>> = HashMap::new();
+        seen.insert(first, (0., first, start_y));
+        open.push(Reverse((0u64, first)));
+        let mut expanded = 0;
+        while let Some(Reverse((_, node))) = open.pop() {
+            let (cost, _, y) = seen[&node];
+            let near = (node.0 - target.0).abs() <= 1 && (node.1 - target.1).abs() <= 1;
+            if near && (y - goal_y).abs() <= agent.step + 0.5 {
+                let mut path = vec![[goal[0], goal_y, goal[2]]];
+                let mut at = node;
+                while at != first {
+                    let (_, parent, y) = seen[&at];
+                    path.push([at.0 as f32 * cell, y, at.1 as f32 * cell]);
+                    at = parent;
+                }
+                path.push([start[0], start_y, start[2]]);
+                path.reverse();
+                return straighten(path);
+            }
+            expanded += 1;
+            if expanded > BUDGET {
+                break;
+            }
+            let mut step_to = |dx: i32, dz: i32| -> Option<(Node, f32)> {
+                let (x, z) = (node.0 + dx, node.1 + dz);
+                let ground = *floors.entry((x, z, node.2)).or_insert_with(|| {
+                    let bounds = (y + agent.step + 0.1, y - agent.drop);
+                    self.floor(x as f32 * cell, z as f32 * cell, bounds, agent, ignore)
+                });
+                ground.map(|g| ((x, z, level(g)), g))
+            };
+            let sides = [(1, 0), (-1, 0), (0, 1), (0, -1)].map(|(x, z)| step_to(x, z));
+            let mut next: Vec<(Node, f32, f32)> =
+                sides.iter().flatten().map(|&(n, g)| (n, g, cell)).collect();
+            for (dx, dz) in [(1, 1), (1, -1), (-1, 1), (-1, -1)] {
+                // No cutting corners: both straight neighbours must be open.
+                if sides[usize::from(dx < 0)].is_some() && sides[2 + usize::from(dz < 0)].is_some()
+                {
+                    if let Some((n, g)) = step_to(dx, dz) {
+                        next.push((n, g, cell * 1.414));
+                    }
+                }
+            }
+            for (n, g, length) in next {
+                let total = cost + length + (g - y).abs();
+                if seen.get(&n).is_none_or(|old| total < old.0 - 1e-4) {
+                    seen.insert(n, (total, node, g));
+                    let priority = ((total + estimate(n.0, n.1)) * 1000.) as u64;
+                    open.push(Reverse((priority, n)));
+                }
+            }
+        }
+        vec![]
+    }
+
+    /// Whether `target` is within `range` and the `fov` cone (radians) of `eye` looking along
+    /// `look`, with nothing solid in between.
+    pub fn line_of_sight(
+        &self,
+        eye: [f32; 3],
+        look: [f32; 3],
+        target: [f32; 3],
+        (range, fov): (f32, f32),
+        ignore: &BTreeSet<InstanceId>,
+    ) -> bool {
+        let to = Vector::from_array(target) - Vector::from_array(eye);
+        let distance = to.length();
+        if !distance.is_finite() || distance > range {
+            return false;
+        }
+        if distance < 1e-3 {
+            return true;
+        }
+        let facing = Vector::from_array(look)
+            .normalize_or_zero()
+            .dot(to / distance);
+        if facing < (fov.clamp(0., std::f32::consts::TAU) * 0.5).cos() - 1e-4 {
+            return false;
+        }
+        let accept = |h: ColliderHandle, _: &Collider| !ignore.contains(&self.ids[&h]);
+        let filter = QueryFilter::default().exclude_sensors().predicate(&accept);
+        let ray = Ray::new(Vector::from_array(eye), to / distance);
+        self.sim.cast_ray(&ray, distance, true, filter).is_none()
+    }
+}
+
+/// Drop points that lie on a straight line between their neighbours.
+fn straighten(path: Vec<[f32; 3]>) -> Vec<[f32; 3]> {
+    let mut out: Vec<[f32; 3]> = Vec::with_capacity(path.len());
+    for (i, &p) in path.iter().enumerate() {
+        let straight = match (out.last(), path.get(i + 1)) {
+            (Some(&a), Some(&b)) => {
+                let (a, p, b) = (
+                    Vector::from_array(a),
+                    Vector::from_array(p),
+                    Vector::from_array(b),
+                );
+                (p - a).normalize_or_zero().dot((b - p).normalize_or_zero()) > 0.999
+            }
+            _ => false,
+        };
+        if !straight {
+            out.push(p);
+        }
+    }
+    out
+}
