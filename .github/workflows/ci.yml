@@ -48,7 +48,7 @@ jobs:
           { cargo test --workspace --no-fail-fast; echo "test exit=$?"; } >> ci.log 2>&1
           if grep -E "exit=[1-9]" ci.log; then
             # Show the diagnostics themselves in the job log, not only the exit codes.
-            grep -E -A20 "^(error|warning)|^Diff in|panicked at|^failures:" ci.log | head -n 600
+            grep -E -B25 -A20 "^(error|warning)|^Diff in|panicked at|^failures:" ci.log | head -n 600
             exit 1
           fi
       - name: Publish log to ci-logs branch
