@@ -35,8 +35,9 @@ struct Voice {
 }
 
 pub type Assets = &'static [(&'static str, &'static [u8])];
+#[derive(Default)]
 pub struct Audio {
-    output: Option<(OutputStream, OutputStreamHandle)>,
+    output: std::cell::OnceCell<Option<(OutputStream, OutputStreamHandle)>>,
     voices: HashMap<InstanceId, Voice>,
 }
 
@@ -79,18 +80,6 @@ fn open(
     Ok(sink)
 }
 
-impl Default for Audio {
-    /// A machine without an audio device stays silent.
-    fn default() -> Self {
-        let output = OutputStream::try_default()
-            .map_err(|e| eprintln!("No audio output: {e}"))
-            .ok();
-        Self {
-            output,
-            voices: HashMap::new(),
-        }
-    }
-}
 impl Audio {
     pub fn sync(&mut self, m: &DataModel) {
         self.sync_in(m, Path::new("."), &[], false)
@@ -102,9 +91,7 @@ impl Audio {
             }
             return;
         }
-        let Some((_, handle)) = &self.output else {
-            return;
-        };
+
         let mut seen = Vec::new();
         let mut stack = vec![m.root()];
         while let Some(id) = stack.pop() {
@@ -122,6 +109,16 @@ impl Audio {
                         continue;
                     };
                     let looped = gui::flag(m, id, "Looped", false);
+                    if path.is_empty() {
+                        continue;
+                    }
+                    let Some((_, handle)) = self.output.get_or_init(|| {
+                        OutputStream::try_default()
+                            .map_err(|e| eprintln!("No audio output: {e}"))
+                            .ok()
+                    }) else {
+                        return;
+                    };
                     let sink = open(handle, path, looped, root, assets)
                         .map_err(|e| eprintln!("Sound '{path}': {e}"))
                         .ok();
@@ -161,4 +158,13 @@ fn voices_follow_the_simulation() {
     assert_eq!(action(Some(1.), true, 0.), Action::Start);
     assert_eq!(action(Some(1.), false, 1.), Action::Pause);
     assert_eq!(action(Some(1.), false, 0.), Action::Stop);
+}
+
+#[test]
+fn silent_scene_never_opens_native_audio() {
+    let mut audio = Audio::default();
+    let mut d = DataModel::new();
+    d.create(C::Sound, d.service(C::SoundService)).unwrap();
+    audio.sync(&d);
+    assert!(audio.output.get().is_none());
 }
