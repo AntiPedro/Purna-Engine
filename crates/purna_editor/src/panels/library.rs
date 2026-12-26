@@ -1,0 +1,266 @@
+//! Project files and reusable copies stored in ServerStorage.
+use super::*;
+use std::path::{Path, PathBuf};
+
+#[derive(Default)]
+pub(super) struct Library {
+    root: PathBuf,
+    names: Vec<String>,
+    filter: String,
+    query: String,
+}
+fn files(root: &Path) -> std::io::Result<Vec<String>> {
+    let mut names = Vec::new();
+    for file in std::fs::read_dir(root)? {
+        let file = file?;
+        if file.file_type()?.is_file()
+            && file
+                .path()
+                .extension()
+                .and_then(|v| v.to_str())
+                .is_some_and(|s| {
+                    matches!(
+                        s.to_ascii_lowercase().as_str(),
+                        "glb" | "gltf" | "obj" | "png" | "jpg" | "jpeg" | "wav" | "ogg"
+                    )
+                })
+        {
+            if let Ok(name) = file.file_name().into_string() {
+                names.push(name);
+            }
+        }
+    }
+    names.sort_by_cached_key(|s| s.to_lowercase());
+    Ok(names)
+}
+fn script_hits(m: &DataModel, query: &str) -> Vec<(InstanceId, usize, String)> {
+    let mut hits = Vec::new();
+    if query.trim().is_empty() {
+        return hits;
+    }
+    let mut stack = vec![m.root()];
+    while let Some(id) = stack.pop() {
+        stack.extend(m.children(id).iter().rev().copied());
+        if let Some(Value::Text(s)) = m.property(id, "Source") {
+            for (i, line) in s.lines().enumerate() {
+                if line.contains(query) {
+                    hits.push((id, i + 1, line.trim().chars().take(120).collect()));
+                    if hits.len() >= 100 {
+                        return hits;
+                    }
+                }
+            }
+        }
+    }
+    hits
+}
+fn library(m: &DataModel) -> Option<InstanceId> {
+    m.child(m.service(C::ServerStorage), "StudioTemplates")
+}
+fn eligible(c: C) -> bool {
+    matches!(c, C::Model | C::Part | C::MeshPart | C::Folder)
+}
+impl Editor {
+    fn template_copy(&mut self, source: InstanceId, store: bool) -> Result<InstanceId> {
+        if self.play.is_some()
+            || self.compiling.is_some()
+            || !self.model.class(source).is_some_and(eligible)
+        {
+            return Err("Select a Model, Part, MeshPart or Folder in Edit mode".into());
+        }
+        let mut m = self.model.clone();
+        let storage = m.service(C::ServerStorage);
+        let ws = m.service(C::Workspace);
+        let folder = match library(&m) {
+            Some(i) if m.class(i) == Some(C::Folder) && !m.locked(i) => i,
+            None if store => {
+                let i = m.create(C::Folder, storage)?;
+                m.set_name(i, "StudioTemplates")?;
+                i
+            }
+            _ => return Err("Check ServerStorage/StudioTemplates".into()),
+        };
+        let parent = if store { folder } else { ws };
+        if source == folder || (!store && m.parent(source) != Some(folder)) {
+            return Err("Invalid template".into());
+        }
+        let copy = m.clone_tree(source)?;
+        m.reparent(copy, parent)?;
+        let base = m.name(source).unwrap_or("Object").to_owned();
+        let mut name = base.clone();
+        let mut n = 2;
+        while m
+            .children(parent)
+            .iter()
+            .any(|&i| i != copy && m.name(i) == Some(&name))
+        {
+            name = format!("{base}{n}");
+            n += 1;
+        }
+        m.set_name(copy, &name)?;
+        if !store && m.class(copy).is_some_and(C::is_base_part) {
+            self.viewport.camera.place(&mut m, copy, None)?;
+        }
+        self.model = m;
+        self.session.dirty = true;
+        if !store {
+            self.show_new(copy, parent);
+            self.select(Some(copy), false);
+        }
+        Ok(copy)
+    }
+    pub(super) fn project_library(&mut self, ui: &mut Ui) {
+        let root = Path::new(self.filename())
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."))
+            .to_owned();
+        ui.horizontal_wrapped(|ui| {
+            kit::caption(ui, tr("Project files"));
+            if ui.small_button(tr("Refresh")).clicked() || self.panes.library.root != root {
+                self.panes.library.root = root.clone();
+                match files(&root) {
+                    Ok(list) => self.panes.library.names = list,
+                    Err(e) => {
+                        self.panes.library.names.clear();
+                        self.panes.error(e.to_string());
+                    }
+                }
+            }
+        });
+        let editing = self.play.is_none() && self.compiling.is_none();
+        ScrollArea::vertical()
+            .id_salt("project-assets")
+            .show(ui, |ui| {
+                ui.collapsing(tr("Project search"), |ui| {
+                    ui.add(TextEdit::singleline(&mut self.panes.library.query).hint_text("C++"));
+                    let hits = script_hits(&self.model, &self.panes.library.query);
+                    if !self.panes.library.query.is_empty() {
+                        ui.weak(format!("{} / 100", hits.len()));
+                    }
+                    for (id, line, preview) in hits {
+                        let name = self.model.name(id).unwrap_or("Script");
+                        if ui
+                            .link(format!("{name} · {line}  {preview}"))
+                            .on_hover_text(self.model.path_of(id).unwrap_or_default())
+                            .clicked()
+                        {
+                            self.panes.script(id);
+                            self.panes.jump = Some((id, line));
+                            self.panes.reveal = Some(id);
+                        }
+                    }
+                });
+                kit::caption(ui, tr("Templates"));
+                if let Some(source) = self
+                    .selection
+                    .filter(|&i| self.model.class(i).is_some_and(eligible))
+                {
+                    if ui
+                        .add_enabled(editing, egui::Button::new(tr("Save as template")))
+                        .clicked()
+                    {
+                        let result = self.template_copy(source, true).map(|_| ());
+                        self.result(result);
+                    }
+                }
+                if let Some(folder) = library(&self.model) {
+                    for id in self.model.children(folder).to_vec() {
+                        if !self.model.class(id).is_some_and(eligible) {
+                            continue;
+                        }
+                        ui.horizontal_wrapped(|ui| {
+                            if ui.link(self.model.name(id).unwrap_or("")).clicked() {
+                                self.select(Some(id), false);
+                                self.panes.reveal = Some(id);
+                            }
+                            if ui
+                                .add_enabled(editing, egui::Button::new(tr("Insert copy")))
+                                .clicked()
+                            {
+                                let result = self.template_copy(id, false).map(|_| ());
+                                self.result(result);
+                            }
+                        });
+                    }
+                }
+                ui.separator();
+                ui.add(
+                    TextEdit::singleline(&mut self.panes.mesh_path).hint_text("OBJ / GLB / glTF"),
+                );
+                if ui
+                    .add_enabled(editing, egui::Button::new("Import MeshPart"))
+                    .clicked()
+                {
+                    let path = PathBuf::from(self.panes.mesh_path.trim().trim_matches('"'));
+                    let result = self.import_model(&path).map(|_| ());
+                    self.result(result);
+                }
+                ui.weak(root.display().to_string());
+                ui.add(
+                    TextEdit::singleline(&mut self.panes.library.filter)
+                        .hint_text(tr("Search project")),
+                );
+                let q = self.panes.library.filter.to_lowercase();
+                for i in 0..self.panes.library.names.len() {
+                    let name = self.panes.library.names[i].clone();
+                    if !name.to_lowercase().contains(&q) {
+                        continue;
+                    }
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.link(&name).on_hover_text("Copy file name").clicked() {
+                            ui.ctx().copy_text(name.clone());
+                        }
+                        let ext = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+                        if matches!(ext.as_str(), "glb" | "gltf" | "obj") {
+                            if ui
+                                .add_enabled(editing, egui::Button::new("Import"))
+                                .clicked()
+                            {
+                                let result = self.import_model(&root.join(&name)).map(|_| ());
+                                self.result(result);
+                            }
+                        } else if let Some(id) = self
+                            .selection
+                            .filter(|&id| editing && !self.model.locked(id))
+                        {
+                            let keys: &[&str] = if matches!(ext.as_str(), "wav" | "ogg") {
+                                &["SoundId"]
+                            } else {
+                                &["Image", "Texture", "ColorMap"]
+                            };
+                            for &key in keys {
+                                if matches!(self.model.property(id, key), Some(Value::Text(_)))
+                                    && ui.small_button(key).clicked()
+                                {
+                                    let r =
+                                        self.model.set_property(id, key, Value::Text(name.clone()));
+                                    self.changed(r);
+                                }
+                            }
+                        }
+                    });
+                }
+            });
+    }
+}
+#[test]
+fn templates_survive_reopen_and_copies_are_independent() -> Result<()> {
+    let mut e = Editor::default();
+    let source = e.model.create(C::Model, e.model.service(C::Workspace))?;
+    let child = e.model.create(C::Part, source)?;
+    e.model.set_name(child, "Tile")?;
+    let script = e.model.create(C::Script, source)?;
+    e.model
+        .set_property(script, "Source", Value::Text("// start\n// Needle".into()))?;
+    assert_eq!(script_hits(&e.model, "Needle")[0].1, 2);
+    e.template_copy(source, true)?;
+    e.model = DataModel::from_purna(&e.model.to_purna()?)?;
+    let template = e.model.children(library(&e.model).unwrap())[0];
+    let copy = e.template_copy(template, false)?;
+    assert_eq!(e.model.parent(copy), Some(e.model.service(C::Workspace)));
+    let tile = e.model.child(copy, "Tile").unwrap();
+    e.model.destroy(tile)?;
+    assert!(e.model.child(template, "Tile").is_some());
+    Ok(())
+}

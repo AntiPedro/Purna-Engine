@@ -1,5 +1,6 @@
 // Adapted from yuxbie/engine (Sentez Engine), owner's permission
 mod explorer;
+mod library;
 mod output;
 mod properties;
 use super::*;
@@ -28,6 +29,7 @@ pub(super) struct Panes {
     insert: Option<(InstanceId, egui::Pos2, bool)>,
     search: String,
     mesh_path: String,
+    library: library::Library,
     prop: String,
     prop_mode: usize,
     pins: HashSet<&'static str>,
@@ -356,20 +358,10 @@ impl Editor {
         Ok(id)
     }
     pub(super) fn assets(&mut self, ui: &mut Ui) {
-        ui.add(
-            TextEdit::singleline(&mut self.panes.mesh_path)
-                .hint_text("Path to OBJ, GLB or glTF")
-                .desired_width(f32::INFINITY),
-        );
-        ui.horizontal_wrapped(|ui| {
-            if kit::button(ui, "Import MeshPart", Some("plus"), kit::Kind::Primary).clicked() {
-                let path = std::path::PathBuf::from(self.panes.mesh_path.trim().trim_matches('"'));
-                let result = self.import_model(&path).map(|_| ());
-                self.result(result);
-            }
-        });
-        ui.add_space(6.);
-        kit::caption(ui, "Project assets");
+        self.project_library(ui);
+        ui.collapsing("Studio icons", |ui| self.studio_icons(ui));
+    }
+    fn studio_icons(&mut self, ui: &mut Ui) {
         ScrollArea::vertical().show(ui, |ui| {
             for path in ["assets/brand", "assets/icons"] {
                 if let Ok(files) = std::fs::read_dir(path) {
