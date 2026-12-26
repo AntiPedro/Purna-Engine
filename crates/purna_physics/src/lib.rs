@@ -913,6 +913,57 @@ impl World {
         let _ = d.set_property(id, "Size", Value::Vector3(size));
         let _ = d.set_property(id, "Position", Value::Vector3(pos));
     }
+    /// Floats loose parts in Water, after the sample-point model of AntiPedro/water:
+    /// eight points per part each get their share of lift and drag, so parts tilt and settle.
+    fn buoyancy(&mut self, d: &DataModel) {
+        if self.mobile.is_empty() {
+            return;
+        }
+        let waters: Vec<_> = self
+            .links
+            .iter()
+            .filter(|(&id, _)| d.class(id) == Some(C::Water))
+            .map(|(_, l)| self.sim.colliders[l.col].compute_aabb())
+            .collect();
+        if waters.is_empty() {
+            return;
+        }
+        for id in &self.mobile {
+            let Some(link) = self.links.get(id) else {
+                continue;
+            };
+            let c = &self.sim.colliders[link.col];
+            let (volume, mass, pose) = (c.volume(), c.mass(), *c.position());
+            let local = c.shape().compute_local_aabb();
+            let half = local.half_extents();
+            let r = (half.x.min(half.y).min(half.z) * 0.5).max(0.05);
+            let rb = &mut self.sim.bodies[link.body];
+            if !rb.is_dynamic() {
+                continue;
+            }
+            for i in 0..8 {
+                let side = |bit: u32| if i & bit == 0 { -0.5 } else { 0.5 };
+                let offset = Vector::new(half.x * side(1), half.y * side(2), half.z * side(4));
+                let p = pose * (local.center() + offset);
+                let Some(water) = waters.iter().find(|w| {
+                    p.x >= w.mins.x
+                        && p.x <= w.maxs.x
+                        && p.z >= w.mins.z
+                        && p.z <= w.maxs.z
+                        && p.y >= w.mins.y - r
+                        && p.y <= w.maxs.y + r
+                }) else {
+                    continue;
+                };
+                let sub = ((water.maxs.y - p.y + r) / (2. * r)).clamp(0., 1.);
+                let v = rb.velocity_at_point(p);
+                let drag = Vector::new(v.x * 1.1, v.y * 2.4, v.z * 1.1) * (mass * sub / 8.);
+                // Water is 1.5 here, so default parts float and dense materials still sink.
+                let lift = Vector::Y * (volume * 1.5 * 90. * sub / 8.);
+                rb.apply_impulse_at_point((lift - drag) * STEP, p, true);
+            }
+        }
+    }
     /// One substep of the kinematic player: walking, climbing, steps, slopes and platforms.
     fn walk(
         &mut self,
@@ -1203,6 +1254,7 @@ impl World {
             self.apply_movers(d);
             self.control_vehicles(d);
             self.wheels();
+            self.buoyancy(d);
             self.jump = false;
             if substep == 0 {
                 for id in &self.mobile {

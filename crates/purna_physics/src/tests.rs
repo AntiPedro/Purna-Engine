@@ -1166,3 +1166,30 @@ fn water_slows_the_fall_and_holding_jump_swims_up() {
     }
     assert!(height(&d) > sunk + 4.);
 }
+
+#[test]
+fn a_light_loose_part_floats_at_the_water_surface() {
+    let mut d = DataModel::new();
+    let ws = d.service(C::Workspace);
+    let water = d.create(C::Water, ws).unwrap();
+    d.set_property(water, "Size", Value::Vector3([40., 20., 40.]))
+        .unwrap();
+    d.set_property(water, "Position", Value::Vector3([0., 30., 0.]))
+        .unwrap();
+    let part = d.create(C::Part, ws).unwrap();
+    d.set_property(part, "Size", Value::Vector3([4.; 3]))
+        .unwrap();
+    d.set_property(part, "Position", Value::Vector3([0., 34., 0.]))
+        .unwrap();
+    d.set_property(part, "Anchored", Value::Bool(false))
+        .unwrap();
+    let mut p = World::default();
+    for _ in 0..600 {
+        p.advance(&mut d, None, 1. / 60., [0.; 2], false);
+    }
+    let Some(Value::Vector3([_, y, _])) = d.property(part, "Position") else {
+        panic!("no position")
+    };
+    // The surface is at 40: a floating part rises to it instead of sinking to 20.
+    assert!((37. ..43.).contains(y), "got {y}");
+}
