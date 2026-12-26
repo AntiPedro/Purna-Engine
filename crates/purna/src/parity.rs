@@ -72,6 +72,7 @@ fn supported(class: &str, name: &str) -> bool {
         "Humanoid" => matches!(
             name,
             "TakeDamage"
+                | "MoveTo"
                 | "ApplyDescription"
                 | "GetAppliedDescription"
                 | "EquipTool"

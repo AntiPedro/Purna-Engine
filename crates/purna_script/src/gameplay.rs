@@ -294,6 +294,15 @@ impl Api {
                     self.set(&ScriptValue::obj(i), "Health", ScriptValue::Number(health))?;
                 }
             }
+            (C::Humanoid, "MoveTo") => {
+                let target = x.vec()?;
+                if !target.iter().all(|n| n.is_finite()) {
+                    return Err("MoveTo needs a finite position".into());
+                }
+                self.d
+                    .set_property(i, "MoveTarget", Value::Vector3(target))?;
+                self.d.set_property(i, "Moving", Value::Bool(true))?;
+            }
             (C::Humanoid, "EquipTool") => self.equip(Some(x.id()?), false)?,
             (C::Humanoid, "UnequipTools") => self.equip(None, false)?,
             (C::Tool, "Activate" | "Deactivate") => {

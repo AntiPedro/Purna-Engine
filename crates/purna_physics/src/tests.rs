@@ -813,3 +813,90 @@ fn vehicle_wheels_are_visible_spin_and_steer() {
     run(&mut w, &mut d, 2);
     assert!(d.child(ws, "FrontLeftWheel").is_none());
 }
+
+#[test]
+fn npc_move_to_walks_jumps_a_wall_and_restores_its_parts() {
+    let build = |auto_jump: bool| {
+        let mut d = DataModel::new();
+        let ws = d.service(C::Workspace);
+        let fixed = |d: &mut DataModel, pos, size| {
+            let id = block(d, pos);
+            d.set_property(id, "Size", Value::Vector3(size)).unwrap();
+            d.set_property(id, "Anchored", Value::Bool(true)).unwrap();
+            id
+        };
+        fixed(&mut d, [0., -1., 0.], [200., 2., 200.]);
+        // Too tall to step over, low enough to jump.
+        fixed(&mut d, [0., 1.5, -10.], [80., 3., 1.]);
+        let model = d.create(C::Model, ws).unwrap();
+        let root = d.create(C::Part, model).unwrap();
+        d.set_name(root, "HumanoidRootPart").unwrap();
+        d.set_property(root, "Size", Value::Vector3([2., 4., 1.]))
+            .unwrap();
+        d.set_property(root, "Position", Value::Vector3([0., 2.05, 0.]))
+            .unwrap();
+        d.set_property(root, "Anchored", Value::Bool(true)).unwrap();
+        let head = d.create(C::Part, model).unwrap();
+        d.set_property(head, "Size", Value::Vector3([1.; 3]))
+            .unwrap();
+        d.set_property(head, "Position", Value::Vector3([0., 4.6, 0.]))
+            .unwrap();
+        d.set_property(head, "Anchored", Value::Bool(true)).unwrap();
+        let h = d.create(C::Humanoid, model).unwrap();
+        d.set_property(h, "AutoJump", Value::Bool(auto_jump))
+            .unwrap();
+        d.set_property(h, "MoveTarget", Value::Vector3([4., 2., -20.]))
+            .unwrap();
+        d.set_property(h, "Moving", Value::Bool(true)).unwrap();
+        (d, root, head, h)
+    };
+    let (mut d, root, head, h) = build(true);
+    let mut w = World::default();
+    let mut highest = 0f32;
+    for _ in 0..600 {
+        run(&mut w, &mut d, 1);
+        highest = highest.max(vector(&d, root, "Position")[1]);
+    }
+    let end = vector(&d, root, "Position");
+    assert!(
+        (end[0] - 4.).abs() < 0.5 && (end[2] + 20.).abs() < 0.5,
+        "{end:?}"
+    );
+    assert!(highest > 4.5, "never jumped: {highest}");
+    let above = vector(&d, head, "Position");
+    assert!((above[1] - end[1] - 2.55).abs() < 0.05, "{above:?} {end:?}");
+    assert_eq!(d.property(h, "Moving"), Some(&Value::Bool(false)));
+    assert!(w.sim.bodies[w.links[&root].body].is_fixed());
+
+    // Without jumping the wall stops it until the eight second timeout.
+    let (mut d, root, _, h) = build(false);
+    let mut w = World::default();
+    run(&mut w, &mut d, 1100);
+    assert!(vector(&d, root, "Position")[2] > -10.);
+    assert_eq!(d.property(h, "Moving"), Some(&Value::Bool(false)));
+}
+
+#[test]
+fn jump_paths_cross_a_ledge_that_walking_paths_cannot() {
+    let mut d = DataModel::new();
+    for (pos, size) in [
+        ([0., -1., 0.], [60., 2., 60.]),
+        ([0., 1.5, -10.], [60., 3., 4.]),
+    ] {
+        let id = block(&mut d, pos);
+        d.set_property(id, "Size", Value::Vector3(size)).unwrap();
+        d.set_property(id, "Anchored", Value::Bool(true)).unwrap();
+    }
+    let mut w = World::default();
+    w.sync(&d);
+    w.refresh_queries(&d);
+    let find = |jump| {
+        let agent = Agent {
+            jump,
+            ..Default::default()
+        };
+        w.find_path([0., 1., 0.], [0., 1., -20.], &agent, &Default::default())
+    };
+    assert!(find(0.).is_empty());
+    assert!(find(5.).iter().any(|p| (p[1] - 3.).abs() < 0.1));
+}

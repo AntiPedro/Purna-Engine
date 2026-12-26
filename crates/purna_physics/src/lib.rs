@@ -188,6 +188,7 @@ struct Link {
     touch: bool,
 }
 mod bindings;
+mod npc;
 pub struct World {
     groups: policy::Groups,
     cursor: u64,
@@ -212,6 +213,8 @@ pub struct World {
     vehicles: BTreeMap<InstanceId, DynamicRayCastVehicleController>,
     /// Tyre and spoke parts created for each chassis.
     wheel_parts: BTreeMap<InstanceId, [(InstanceId, InstanceId); 4]>,
+    /// Characters in the middle of a `Humanoid:MoveTo`.
+    npcs: BTreeMap<InstanceId, npc::Npc>,
     jump: bool,
     respawn: [f32; 3],
     player: Option<InstanceId>,
@@ -1115,6 +1118,7 @@ impl World {
                     );
                 }
             }
+            self.walk_npcs(d, player);
             self.animate_motors();
             self.apply_movers(d);
             self.control_vehicles(d);

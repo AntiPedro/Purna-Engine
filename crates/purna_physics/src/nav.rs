@@ -13,6 +13,8 @@ pub struct Agent {
     pub height: f32,
     /// Highest ledge it walks up.
     pub step: f32,
+    /// Highest ledge it jumps onto; zero keeps paths walkable without jumping.
+    pub jump: f32,
     /// Highest ledge it walks off.
     pub drop: f32,
     pub max_slope: f32,
@@ -23,6 +25,7 @@ impl Default for Agent {
             radius: 1.,
             height: 5.,
             step: 1.,
+            jump: 0.,
             drop: 8.,
             max_slope: 45f32.to_radians(),
         }
@@ -125,7 +128,7 @@ impl World {
             let mut step_to = |dx: i32, dz: i32| -> Option<(Node, f32)> {
                 let (x, z) = (node.0 + dx, node.1 + dz);
                 let ground = *floors.entry((x, z, node.2)).or_insert_with(|| {
-                    let bounds = (y + agent.step + 0.1, y - agent.drop);
+                    let bounds = (y + agent.step.max(agent.jump) + 0.1, y - agent.drop);
                     self.floor(x as f32 * cell, z as f32 * cell, bounds, agent, ignore)
                 });
                 ground.map(|g| ((x, z, level(g)), g))
@@ -143,7 +146,13 @@ impl World {
                 }
             }
             for (n, g, length) in next {
-                let total = cost + length + (g - y).abs();
+                // Prefer walking around over jumping when the detour is short.
+                let hop = if g - y > agent.step + 0.01 {
+                    cell * 2.
+                } else {
+                    0.
+                };
+                let total = cost + length + (g - y).abs() + hop;
                 if seen.get(&n).is_none_or(|old| total < old.0 - 1e-4) {
                     seen.insert(n, (total, node, g));
                     let priority = ((total + estimate(n.0, n.1)) * 1000.) as u64;

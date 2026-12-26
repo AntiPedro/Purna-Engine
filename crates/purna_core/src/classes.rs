@@ -1474,6 +1474,9 @@ const HUMANOID_PROPS: &[PropDef] = &[
     p("MaxSlopeAngle", "Character", PropKind::Number(45.)),
     p("Ragdoll", "Character", PropKind::Bool(false)),
     p("RagdollOnDeath", "Character", PropKind::Bool(true)),
+    p("MoveTarget", "Character", PropKind::Vector3([0.; 3])),
+    p("Moving", "Character", PropKind::Bool(false)),
+    p("AutoJump", "Character", PropKind::Bool(true)),
 ];
 const ATTACHMENT_PROPS: &[PropDef] = &[
     p("Position", "Transform", PropKind::Vector3([0.; 3])),

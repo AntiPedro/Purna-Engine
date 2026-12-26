@@ -593,3 +593,29 @@ fn particle_example_creates_the_four_effects() {
         assert!(purna_core::anim::sample_curve::<1>(curve, 0.5).is_some());
     }
 }
+
+#[test]
+fn npc_example_move_to_jumps_the_wall() {
+    let source = include_str!("../../../examples/cpp/npc.cpp");
+    let Some(wasm) = compile("Npc", source) else {
+        return;
+    };
+    let mut vm = Runtime::new().unwrap();
+    let mut d = DataModel::new();
+    let ws = d.service(C::Workspace);
+    let logs = vm.run_wasm(&mut d, None, "Npc", &wasm);
+    assert!(logs.is_empty(), "{:?}", prints(&logs));
+    let guard = d.child(ws, "Guard").expect("guard");
+    let root = d.child(guard, "HumanoidRootPart").expect("root");
+    let humanoid = d.child(guard, "Humanoid").expect("humanoid");
+    assert_eq!(d.property(humanoid, "Moving"), Some(&Value::Bool(true)));
+    let mut world = purna_physics::World::default();
+    for _ in 0..300 {
+        world.advance(&mut d, None, 1. / 60., [0.; 2], false);
+    }
+    let Some(Value::Vector3(end)) = d.property(root, "Position") else {
+        panic!("no position")
+    };
+    assert!((end[2] + 20.).abs() < 0.5, "{end:?}");
+    assert_eq!(d.property(humanoid, "Moving"), Some(&Value::Bool(false)));
+}

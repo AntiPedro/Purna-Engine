@@ -1256,6 +1256,7 @@ impl Api {
                     agent.radius = positive(options.field("AgentRadius"), agent.radius);
                     agent.height = positive(options.field("AgentHeight"), agent.height);
                     agent.step = positive(options.field("AgentStep"), agent.step);
+                    agent.jump = positive(options.field("AgentJumpHeight"), 0.);
                     agent.max_slope = positive(options.field("AgentMaxSlope"), 45.)
                         .min(89.)
                         .to_radians();
