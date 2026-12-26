@@ -615,3 +615,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - IndirectLighting yakındaki yüzeylerden renk alıyor. Metal yansıması albedo ile renkleniyor. Yaklaşık tek ışın, 32 nesne ve 32 stud sınırı var. GPU testi eklendi.
 
 - Yoğun statik MeshPart için iki uzaklık seviyesi, bölge dışındaki çizim kopyalarının bırakılması ve Play geçişinde sahne önbelleği yenilemesi. Proje verisi RAM’de kalır, rig ve çarpışma ağı korunur. Performans ölçülmedi.
+
+- Properties üzerinden ParticleEmitter boyut, saydamlık ve renk grafikleri, KeyframeSequence kare taşıma ve kopyalama. Eğri örneklemesi ve kare çakışma testi eklendi. Fareyle denenmedi.

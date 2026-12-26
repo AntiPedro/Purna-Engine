@@ -1,5 +1,6 @@
 // Adapted from yuxbie/engine (Sentez Engine), owner's permission
 use super::*;
+mod curves;
 fn compatible(a: &PropKind, b: &PropKind) -> bool {
     match (a, b) {
         (PropKind::Enum(left, _), PropKind::Enum(right, _)) => left == right,
@@ -223,6 +224,34 @@ impl Editor {
         self.model = m;
         Ok(())
     }
+    fn place_key(
+        &mut self,
+        seq: InstanceId,
+        key: InstanceId,
+        time: f64,
+        copy: bool,
+    ) -> std::result::Result<bool, purna_core::CoreError> {
+        if self.model.parent(key)!=Some(seq) || self.model.class(key)!=Some(C::Keyframe)
+            || self.model.locked(key) || self.model.children(seq).iter().any(|&k|matches!(self.model.property(k,"Time"),Some(Value::Number(t)) if (*t-time).abs()<1e-6)) {
+            return Ok(false);
+        }
+        let mut m = self.model.clone();
+        let target = if copy {
+            let id = m.clone_tree(key)?;
+            m.reparent(id, seq)?;
+            id
+        } else {
+            key
+        };
+        m.set_property(target, "Time", Value::Number(time))?;
+        if m.name(target)
+            .is_some_and(|s| s.starts_with("Key ") && s[4..].parse::<f64>().is_ok())
+        {
+            m.set_name(target, &format!("Key {time:.3}"))?;
+        }
+        self.model = m;
+        Ok(true)
+    }
     fn pose_controls(&mut self, ui: &mut Ui, seq: InstanceId, sequence: bool) {
         let Some(part) = self.model.parent(seq) else {
             return;
@@ -244,26 +273,45 @@ impl Editor {
                     .fixed_decimals(3),
             );
             if sequence {
+                let pick = cursor.with("source");
+                let mut selected = ui
+                    .data(|d| d.get_temp::<InstanceId>(pick))
+                    .filter(|&key| self.model.parent(key) == Some(seq));
+                let mut keys: Vec<_> = self
+                    .model
+                    .children(seq)
+                    .iter()
+                    .filter_map(|&k| match self.model.property(k, "Time") {
+                        Some(Value::Number(t)) => Some((k, *t)),
+                        _ => None,
+                    })
+                    .collect();
+                keys.sort_by(|a, b| a.1.total_cmp(&b.1));
                 ui.horizontal_wrapped(|ui| {
-                    let mut times: Vec<_> = self
-                        .model
-                        .children(seq)
-                        .iter()
-                        .filter_map(|&child| match self.model.property(child, "Time") {
-                            Some(Value::Number(v)) => Some(*v),
-                            _ => None,
-                        })
-                        .collect();
-                    times.sort_by(f64::total_cmp);
-                    for at in times {
+                    for (key, at) in keys {
                         if ui
-                            .selectable_label(time == at, format!("{at:.3}"))
+                            .selectable_label(selected == Some(key), format!("{at:.3}"))
                             .clicked()
                         {
                             time = at.clamp(0., duration);
+                            selected = Some(key);
+                            ui.data_mut(|d| d.insert_temp(pick, key));
                         }
                     }
                 });
+                if let Some(key) = selected {
+                    ui.horizontal_wrapped(|ui| {
+                        for (label, copy) in [("Move key here", false), ("Copy key here", true)] {
+                            if ui.button(tr(label)).clicked() {
+                                match self.place_key(seq, key, time, copy) {
+                                    Ok(true) => self.session.dirty = true,
+                                    Ok(false) => self.panes.info(tr("Key locked or time occupied")),
+                                    Err(e) => self.panes.error(e.to_string()),
+                                }
+                            }
+                        }
+                    });
+                }
             }
             ui.data_mut(|d| d.insert_temp(cursor, time));
             ui.horizontal_wrapped(|ui| {
@@ -504,6 +552,10 @@ impl Editor {
                     ui.weak("Disabled");
                 }
             });
+        }
+        if class == C::ParticleEmitter && !multiple && self.play.is_none() && !self.model.locked(id)
+        {
+            self.particle_curves(ui, id);
         }
         let q = self.panes.prop.to_lowercase();
         let matches =
@@ -918,5 +970,21 @@ fn mixed_classes_compare_property_types_and_reset_their_own_defaults() -> Result
     e.edit_selection(a, "Position", Value::Vector3([15.; 3]))?;
     e.reset_selection(a, "Position")?;
     assert_eq!(e.model.property(b, "Position"), before.as_ref());
+    Ok(())
+}
+
+#[test]
+fn key_copy_preserves_pose_and_retime_rejects_collisions() -> Result<()> {
+    let mut e = Editor::default();
+    let p = e.model.create(C::Part, e.model.service(C::Workspace))?;
+    let seq = e.model.create(C::KeyframeSequence, p)?;
+    e.capture_pose(seq, p, 0.)?;
+    let source = e.model.children(seq)[0];
+    assert!(e.place_key(seq, source, 0.5, true)?);
+    let copy = e.model.children(seq)[1];
+    assert_eq!(e.model.children(copy).len(), 3);
+    assert!(!e.place_key(seq, source, 0.5, false)?);
+    assert!(e.place_key(seq, source, 1., false)?);
+    assert_eq!(e.model.property(source, "Time"), Some(&Value::Number(1.)));
     Ok(())
 }
