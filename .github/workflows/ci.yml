@@ -32,7 +32,7 @@ jobs:
           shared-key: purna-ci
       - name: Linux system deps
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev mesa-vulkan-drivers
       - name: Install pinned wasi-sdk (checksum verified)
         shell: bash
         run: |
@@ -51,6 +51,9 @@ jobs:
             grep -E -B25 -A20 "^(error|warning)|^Diff in|panicked at|^failures:" ci.log | head -n 600
             exit 1
           fi
+      - name: Verify water rendering on software Vulkan
+        if: runner.os == 'Linux'
+        run: PURNA_REQUIRE_GPU=1 cargo test --locked -p purna_renderer water_ -- --test-threads=1
       - name: Publish log to ci-logs branch
         if: always() && github.event_name == 'push'
         shell: bash

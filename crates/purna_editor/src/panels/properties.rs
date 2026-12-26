@@ -793,7 +793,8 @@ impl Editor {
                     self.result(r);
                     return;
                 }
-                if all
+                if self.play.is_none()
+                    && self.compiling.is_none()
                     && (q.is_empty()
                         || [
                             "TextureId",
@@ -802,13 +803,34 @@ impl Editor {
                             "Assign model",
                             "Apply texture",
                             "ColorMap",
+                            "Doku",
+                            "Model ata",
                         ]
                         .iter()
                         .any(|key| matches(key)))
-                    && self.play.is_none()
-                    && self.compiling.is_none()
                 {
                     self.media_controls(ui, id, class, multiple);
+                }
+                if tools && class == C::Water && !multiple && !self.model.locked(id) {
+                    ui.horizontal_wrapped(|ui| {
+                        for (label, height, foam, speed, drag) in [
+                            ("Pool", 0.08, 0.4, 7., 2.),
+                            ("Lake", 0.55, 0.8, 11., 1.),
+                            ("Ocean", 1.5, 1.8, 18., 0.85),
+                        ] {
+                            if ui.button(tr(label)).clicked() {
+                                for (key, n) in [
+                                    ("WaveHeight", height),
+                                    ("FoamAmount", foam),
+                                    ("RippleSpeed", speed),
+                                    ("WaterDrag", drag),
+                                ] {
+                                    let r = self.edit_selection(id, key, Value::Number(n));
+                                    self.changed(r);
+                                }
+                            }
+                        }
+                    });
                 }
                 if tools && class == C::Lighting && !multiple {
                     kit::caption(ui, tr("Graphics quality"));
@@ -1019,32 +1041,34 @@ impl Editor {
                                             || changed
                                             || reset
                                         {
-                                            // A typed image path must load the file, not only its name.
                                             let image = match &v {
                                                 Value::Text(t)
                                                     if !reset
-                                                        && matches!(
-                                                            p.name,
-                                                            "TextureId" | "Texture" | "ColorMap"
-                                                        ) =>
+                                                        && media::texture_key(&self.model, id)
+                                                            == Some(p.name) =>
                                                 {
-                                                    let path = std::path::PathBuf::from(
+                                                    let path = std::path::Path::new(
                                                         t.trim().trim_matches('"'),
                                                     );
-                                                    let ext = path
-                                                        .extension()
+                                                    path.extension()
                                                         .and_then(|e| e.to_str())
-                                                        .unwrap_or("")
-                                                        .to_ascii_lowercase();
-                                                    (matches!(ext.as_str(), "png" | "jpg" | "jpeg")
-                                                        && path.is_file())
-                                                    .then_some(path)
+                                                        .is_some_and(|ext| {
+                                                            matches!(
+                                                                ext.to_ascii_lowercase().as_str(),
+                                                                "png" | "jpg" | "jpeg"
+                                                            )
+                                                        })
+                                                        .then_some(t.clone())
                                                 }
                                                 _ => None,
                                             };
                                             if let Some(path) = image {
-                                                let r = self.assign_image(&path, id);
-                                                self.result(r)
+                                                if let Err(err) =
+                                                    self.import_texture_path(id, &path)
+                                                {
+                                                    self.panes.texture_input =
+                                                        Some((id, path, err.to_string()));
+                                                }
                                             } else {
                                                 let r = if reset {
                                                     self.reset_selection(id, p.name)

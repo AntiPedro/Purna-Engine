@@ -86,6 +86,7 @@ impl Editor {
             }
         }
         self.model = m;
+        self.panes.texture_input = None;
         self.session.dirty = true;
         Ok(())
     }
@@ -107,8 +108,20 @@ impl Editor {
             .ok_or("Invalid file name")?;
         self.set_image(id, name, Some(bytes.into()))
     }
+    pub(super) fn import_texture_path(&mut self, id: InstanceId, text: &str) -> Result<()> {
+        let path = Path::new(text.trim().trim_matches('"').trim());
+        let root = Path::new(self.filename())
+            .parent()
+            .unwrap_or(Path::new("."));
+        let file = root.join(path);
+        if !file.is_file() {
+            return Err(format!("{} · {}", tr("Image not found"), file.display()).into());
+        }
+        self.assign_image(&file, id)
+    }
     pub(super) fn media_controls(&mut self, ui: &mut Ui, id: InstanceId, class: C, multiple: bool) {
-        if texture_key(&self.model, id).is_none()
+        if class == C::Water
+            || texture_key(&self.model, id).is_none()
             || self
                 .history
                 .extra
@@ -134,22 +147,71 @@ impl Editor {
                     }
                     ui.checkbox(&mut self.panes.fit_model, tr("Use model dimensions"));
                 }
+                let key = texture_key(&self.model, id).unwrap();
+                let current = match self.model.property(id, key) {
+                    Some(Value::Text(s)) => s.clone(),
+                    _ => String::new(),
+                };
+                ui.strong(format!("{} · PNG / JPG", tr("Texture")));
+                if ui
+                    .add_sized(
+                        [ui.available_width(), 27.],
+                        egui::Button::new(tr("Apply texture")),
+                    )
+                    .clicked()
+                {
+                    self.browse(id, false);
+                }
+                let (_, mut draft, mut error) = self
+                    .panes
+                    .texture_input
+                    .take()
+                    .filter(|t| t.0 == id)
+                    .unwrap_or((id, String::new(), String::new()));
+                let response = ui.add(
+                    TextEdit::singleline(&mut draft)
+                        .hint_text(tr("Paste file path"))
+                        .desired_width(f32::INFINITY),
+                );
+                let mut apply =
+                    response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                 ui.horizontal_wrapped(|ui| {
-                    if ui.button(tr("Apply texture")).clicked() {
-                        self.browse(id, false);
-                    }
+                    apply |= ui
+                        .add_enabled(
+                            !draft.is_empty() || !current.is_empty(),
+                            egui::Button::new(tr("Embed image")),
+                        )
+                        .clicked();
                     if ui.small_button(tr("Clear texture")).clicked() {
                         let r = self.set_image(id, "", None);
                         self.result(r);
+                        draft.clear();
+                        error.clear();
                     }
                 });
-                if !multiple {
-                    if let Some(Value::Text(name)) =
-                        texture_key(&self.model, id).and_then(|k| self.model.property(id, k))
+                if apply {
+                    match self
+                        .import_texture_path(id, if draft.is_empty() { &current } else { &draft })
                     {
-                        if !name.is_empty() {
-                            ui.weak(name);
+                        Ok(()) => {
+                            draft.clear();
+                            error.clear();
                         }
+                        Err(e) => error = e.to_string(),
+                    }
+                }
+                if !error.is_empty() {
+                    ui.colored_label(theme::pal().red, &error);
+                }
+                self.panes.texture_input = Some((id, draft, error));
+                if let Some(Value::Text(name)) = self.model.property(id, key) {
+                    if !name.is_empty() {
+                        let state = if self.model.texture_image(id).is_some() {
+                            "Embedded"
+                        } else {
+                            "External file"
+                        };
+                        ui.label(format!("{} · {name}", tr(state)));
                     }
                 }
             });
@@ -294,5 +356,29 @@ fn model_assignment_keeps_identity_children_and_transform() -> Result<()> {
     assert_eq!(e.model.geometry(id).unwrap().len(), 3);
     e.model.end_edit().apply(&mut e.model);
     assert!(e.model.geometry(id).is_none());
+    Ok(())
+}
+
+#[test]
+fn pasted_texture_path_embeds_and_survives_missing_source() -> Result<()> {
+    let mut e = Editor::default();
+    let id = e.model.create(C::Part, e.model.service(C::Workspace))?;
+    let dir = tempfile::tempdir()?;
+    let file = dir.path().join("green tile.png");
+    image::RgbaImage::from_pixel(2, 2, image::Rgba([0u8, 255, 0, 255])).save(&file)?;
+    e.import_texture_path(id, &format!(r#""{}""#, file.display()))?;
+    drop(dir);
+    assert!(e.import_texture_path(id, "not-a-texture.png").is_err());
+    let m = DataModel::from_purna(&e.model.to_purna()?)?;
+    let part = m
+        .children(m.service(C::Workspace))
+        .iter()
+        .copied()
+        .find(|&i| m.texture_image(i).is_some())
+        .unwrap();
+    assert_eq!(
+        m.property(part, "TextureId"),
+        Some(&Value::Text("green tile.png".into()))
+    );
     Ok(())
 }

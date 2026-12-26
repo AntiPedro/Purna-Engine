@@ -663,3 +663,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Water now refracts the opaque scene with the original's absorption constants (second pass after opaque). Seen on software Vulkan only. Still missing vs AntiPedro/water: ripples, underwater pass, foam texture, sky/clouds, capillary noise, sun glitter roughness; physics still uses the flat surface.
 
 - Water: AntiPedro/Water yüzey, köpük ve ripple kodu uyarlandı. Sabit fizik adımında darbe, yayılma, sürüklenme ve kaldırma hesabı. FFT hızı ilk Water'dan ortak, en fazla dört görünür hacim. Doğrulama CI'da.
+
+- Properties: Water hazır ayarları ve tam dosya yolu ile doku gömme. PNG/JPG yolu ve kaydetme testi eklendi.

@@ -32,6 +32,7 @@ pub(super) struct Panes {
     mesh_path: String,
     media: Option<media::Browser>,
     fit_model: bool,
+    texture_input: Option<(InstanceId, String, String)>,
     library: library::Library,
     prop: String,
     prop_mode: usize,

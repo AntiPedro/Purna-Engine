@@ -125,3 +125,14 @@ Play'i durdurup projeyi kaydet. Geçerli işletim sistemi için Dosya menüsünd
 Platformlar menüsünden Windows x64, Linux x64 veya macOS Apple Silicon seç. Output'ta bildirilen klasörün tamamını taşı. PurnaGame ve PurnaGame.purnapkg aynı dizinde olmalı. Oyun C++ kodunu aktarım sırasında Wasm olarak derler. Hedef makinede SDK gerekmez. Projede dosya adıyla kullanılan harici görselleri ve sesleri proje kökünde tut. Dinamik oluşturulan dosya adlarını kendin paketle.
 
 Linux ve macOS'ta klasör içinden `chmod +x PurnaGame && ./PurnaGame` çalıştır. macOS çıktısı geliştirici sertifikalı bir .app veya noter onaylı dağıtım değildir.
+
+## Su ve doku
+
+Part seç → Properties → Doku seç… ile PNG/JPG aç. Tam dosya yolunu üstteki alana yapıştırıp Dokuyu uygula düğmesine de basabilirsin. Projeye gömülü yazısını görüp kaydet. C++ ile verilen harici TextureId proje klasörüne göre okunur.
+
+Home → Water ile su ekle. Properties'te Havuz, Göl veya Okyanus hazır ayarlarından birini seç. Yüzmek için suyu derinleştir ve Play'de Space basılı tut. Darbe denemesi için Anchored kapalı bir Part'ı yüzeyin üstüne koy.
+
+- WaveSpeed ilk görünür Water üzerinden ortak FFT hızını, WaveHeight hacmin kendi dalga yüksekliğini değiştirir.
+- ImpactStrength darbenin gücünü, RippleSpeed yayılmayı (stud/s), RippleDamping sönümü, FoamAmount köpüğü ayarlar.
+- WaterDensity kaldırma kuvvetini, WaterDrag sürüklenmeyi değiştirir. Çarpma hızı ve kütlesi büyüdükçe darbe artar.
+- Aynı anda dört su yüzeyi ve en son 32 darbe çizilir. Sabit adım fiziği temas halkalarını hesaba katar. FFT okyanus dalgaları görseldir. Su hacimlerini yatay tut.
