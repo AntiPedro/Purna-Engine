@@ -23,7 +23,7 @@ pub(super) fn paint(
     painter: &egui::Painter,
     images: &mut Images,
 ) {
-    let n = |key| gui::number(m, id, key, 0.);
+    let n = |key: &str| gui::number(m, id, key, 0.);
     let tint = color(gui::vector(m, id, "Color3"), n("Transparency"));
     let stroke = egui::Stroke::new(n("Thickness").clamp(0., 32.), tint);
     let line = |a, b| {
