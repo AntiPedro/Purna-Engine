@@ -262,7 +262,7 @@ fn interpreter_speed() {
         ),
         (
             "1000 property gets",
-            "Instance p; void Start() { p = Instance::New(\"Part\", purna::workspace()); } void Update(float) { float acc = 0; for (int i = 0; i < 1000; ++i) { Vector3 v = p[\"Position\"]; acc += v.Y; } volatile float keep = acc; }",
+            "Instance p; void Start() { p = Instance::New(\"Part\", purna::workspace()); } void Update(float) { float acc = 0; for (int i = 0; i < 1000; ++i) { Vector3 v = p[\"Position\"]; acc += v.y; } volatile float keep = acc; }",
         ),
         (
             "1000 FindFirstChild",
