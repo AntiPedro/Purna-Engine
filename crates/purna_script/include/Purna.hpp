@@ -659,6 +659,22 @@ inline std::vector<Vector3> FindJumpPath(Vector3 start, Vector3 goal, Instance i
 // Walks a character (a Model with a Humanoid) there, jumping over what blocks it.
 inline void MoveTo(Instance humanoid, Vector3 position) { humanoid.Call("MoveTo", {position}); }
 inline bool IsMoving(Instance humanoid) { return humanoid.Get<bool>("Moving"); }
+// Graphics switches, stored on Lighting. shadows: 0 off, 1 low, 2 high.
+struct Graphics {
+    int shadows = 2;
+    bool ambientOcclusion = false;
+    bool fog = true;
+    bool reflections = true;
+    bool indirectLighting = false;
+};
+inline void SetGraphics(const Graphics& g) {
+    auto lighting = game().GetService("Lighting");
+    lighting.Set("ShadowQuality", g.shadows);
+    lighting.Set("AmbientOcclusion", g.ambientOcclusion);
+    lighting.Set("FogEnabled", g.fog);
+    lighting.Set("ReflectionsEnabled", g.reflections);
+    lighting.Set("IndirectLighting", g.indirectLighting);
+}
 inline bool CanSee(Instance eye, Instance target, float range = 60, float fov = 120) {
     return game().GetService("PathfindingService")
         .Call("CanSee", {Value(eye), Value(target), range, fov}).As<bool>();

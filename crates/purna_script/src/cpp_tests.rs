@@ -619,3 +619,27 @@ fn npc_example_move_to_jumps_the_wall() {
     assert!((end[2] + 20.).abs() < 0.5, "{end:?}");
     assert_eq!(d.property(humanoid, "Moving"), Some(&Value::Bool(false)));
 }
+
+#[test]
+fn graphics_example_switches_lighting_options() {
+    let source = include_str!("../../../examples/cpp/graphics.cpp");
+    let Some(wasm) = compile("Graphics", source) else {
+        return;
+    };
+    let mut vm = Runtime::new().unwrap();
+    let mut d = DataModel::new();
+    let lighting = d.service(C::Lighting);
+    let logs = vm.run_wasm(&mut d, None, "Graphics", &wasm);
+    assert!(logs.is_empty(), "{:?}", prints(&logs));
+    assert_eq!(d.property(lighting, "ShadowQuality"), Some(&Value::Enum(1)));
+    assert_eq!(
+        d.property(lighting, "AmbientOcclusion"),
+        Some(&Value::Bool(true))
+    );
+    vm.input(&["3"], [0.; 2]).unwrap();
+    vm.tick(&mut d, 0.1);
+    assert_eq!(
+        d.property(lighting, "FogEnabled"),
+        Some(&Value::Bool(false))
+    );
+}
