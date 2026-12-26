@@ -13,6 +13,9 @@ fn search_hit(query: &str, key: &str) -> bool {
     if query.is_empty() {
         return true;
     }
+    if query.contains("++") {
+        return key.contains(query);
+    }
     let q = normalized(query);
     if q.is_empty() {
         return key.contains(query);

@@ -8,6 +8,8 @@ pub(super) struct Library {
     names: Vec<String>,
     filter: String,
     query: String,
+    hit_revision: Option<u64>,
+    hits: Vec<(InstanceId, usize, String)>,
 }
 fn files(root: &Path) -> std::io::Result<Vec<String>> {
     let mut names = Vec::new();
@@ -133,22 +135,32 @@ impl Editor {
             .id_salt("project-assets")
             .show(ui, |ui| {
                 ui.collapsing(tr("Project search"), |ui| {
-                    ui.add(TextEdit::singleline(&mut self.panes.library.query).hint_text("C++"));
-                    let hits = script_hits(&self.model, &self.panes.library.query);
-                    if !self.panes.library.query.is_empty() {
-                        ui.weak(format!("{} / 100", hits.len()));
+                    let lib = &mut self.panes.library;
+                    let changed = ui
+                        .add(TextEdit::singleline(&mut lib.query).hint_text("C++"))
+                        .changed();
+                    if changed || lib.hit_revision != Some(self.model.revision()) {
+                        lib.hits = script_hits(&self.model, &lib.query);
+                        lib.hit_revision = Some(self.model.revision());
                     }
-                    for (id, line, preview) in hits {
+                    if !lib.query.is_empty() {
+                        ui.weak(format!("{} / 100", lib.hits.len()));
+                    }
+                    let mut open = None;
+                    for &(id, line, ref preview) in &lib.hits {
                         let name = self.model.name(id).unwrap_or("Script");
                         if ui
                             .link(format!("{name} · {line}  {preview}"))
                             .on_hover_text(self.model.path_of(id).unwrap_or_default())
                             .clicked()
                         {
-                            self.panes.script(id);
-                            self.panes.jump = Some((id, line));
-                            self.panes.reveal = Some(id);
+                            open = Some((id, line));
                         }
+                    }
+                    if let Some((id, line)) = open {
+                        self.panes.script(id);
+                        self.panes.jump = Some((id, line));
+                        self.panes.reveal = Some(id);
                     }
                 });
                 kit::caption(ui, tr("Templates"));

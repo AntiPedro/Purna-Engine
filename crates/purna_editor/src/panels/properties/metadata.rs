@@ -15,8 +15,28 @@ fn initial(kind: usize, text: &str) -> Option<Value> {
             "false" | "0" | "" => false,
             _ => return None,
         }),
-        3 => Value::Vector3([0.; 3]),
-        4 => Value::Color3([1.; 3]),
+        3 | 4 => {
+            let xyz = if v.is_empty() {
+                [if kind == 3 { 0. } else { 1. }; 3]
+            } else {
+                let parts = v
+                    .split(',')
+                    .map(|s| s.trim().parse::<f32>().ok().filter(|n| n.is_finite()))
+                    .collect::<Option<Vec<_>>>()?;
+                match parts.as_slice() {
+                    [n] => [*n; 3],
+                    [x, y, z] => [*x, *y, *z],
+                    _ => return None,
+                }
+            };
+            if kind == 3 {
+                Value::Vector3(xyz)
+            } else if xyz.iter().all(|n| (0.0..=1.).contains(n)) {
+                Value::Color3(xyz)
+            } else {
+                return None;
+            }
+        }
         _ => return None,
     })
 }
@@ -102,10 +122,21 @@ impl Editor {
                                     }
                                 });
                         }
+                        let hint = if !attr {
+                            "Tag"
+                        } else {
+                            match self.panes.attribute_kind {
+                                1 => "Speed=12",
+                                2 => "Ready=true",
+                                3 => "Dir=1,0,0",
+                                4 => "Tint=1,0.5,0",
+                                _ => "name=value",
+                            }
+                        };
                         ui.add(
                             TextEdit::singleline(&mut self.panes.meta[index])
                                 .desired_width(108.)
-                                .hint_text(if attr { "name=value" } else { "Tag" }),
+                                .hint_text(hint),
                         );
                         if ui.button(tr("Add")).clicked() {
                             let text = self.panes.meta[index].trim();
@@ -154,5 +185,8 @@ fn typed_attributes_round_trip() -> Result<()> {
         .unwrap();
     assert_eq!(m.attributes(a)?, restored.attributes(b)?);
     assert!(initial(1, "NaN").is_none());
+    assert_eq!(initial(3, "-1, 2, 4"), Some(Value::Vector3([-1., 2., 4.])));
+    assert_eq!(initial(4, "0,0.5,1"), Some(Value::Color3([0., 0.5, 1.])));
+    assert!(initial(4, "0,3,0").is_none());
     Ok(())
 }
