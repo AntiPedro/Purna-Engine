@@ -155,6 +155,10 @@ fn editor_starters_play_without_errors() -> Result<(), Box<dyn std::error::Error
         }
         assert!(!play.has_errors(), "{index}: {:?}", play.output);
         assert!(play.root(&d).is_some());
+        if index == 3 {
+            let first = d.child(d.service(C::Workspace), "Step1").unwrap();
+            assert!(matches!(d.property(first,"Position"),Some(Value::Vector3(p)) if p[0]>1.9));
+        }
     }
     Ok(())
 }

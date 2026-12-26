@@ -10,21 +10,35 @@ struct KeyPoint {
 }
 type Tracks = BTreeMap<&'static str, Vec<KeyPoint>>;
 
-fn sample(keys: &mut [KeyPoint], time: f64, mode: usize) -> Vec3 {
-    keys.sort_by(|a, b| a.time.total_cmp(&b.time));
-    let i = keys.partition_point(|k| k.time <= time);
-    if i == 0 {
-        return keys[0].vector;
+fn sample(keys: &[KeyPoint], time: f64, mode: usize) -> Vec3 {
+    // Equal times keep tree order: approach the first, depart from the last.
+    let mut left: Option<&KeyPoint> = None;
+    let mut right: Option<&KeyPoint> = None;
+    for key in keys {
+        if key.time <= time {
+            if left.is_none_or(|k| key.time >= k.time) {
+                left = Some(key);
+            }
+        } else if right.is_none_or(|k| key.time < k.time) {
+            right = Some(key);
+        }
     }
-    let from = keys[i - 1];
-    if i == keys.len() || mode == 2 || time == from.time {
+    let Some(from) = left else {
+        return right.map_or(Vec3::ZERO, |k| k.vector);
+    };
+    let Some(to) = right else { return from.vector };
+    if mode == 2 || time == from.time {
         return from.vector;
     }
-    let to = keys[i];
-    let mut t = ((time - from.time) / (to.time - from.time)) as f32;
-    if mode == 1 {
-        t = t * t * (3. - 2. * t);
-    }
+    let t = ((time - from.time) / (to.time - from.time)) as f32;
+    let t = match mode {
+        1 => t * t * (3. - 2. * t),
+        3 => t * t,
+        4 => t * (2. - t),
+        5 => t * t * t * (t * (t * 6. - 15.) + 10.),
+        6 => 0.5 - 0.5 * (std::f32::consts::PI * t).cos(),
+        _ => t,
+    };
     if from.rotation && to.rotation {
         let q = |v: Vec3| {
             Quat::from_euler(
@@ -101,8 +115,8 @@ fn evaluate(
             });
         }
     }
-    for (key, mut points) in tracks {
-        let value = sample(&mut points, time, mode);
+    for (key, points) in tracks {
+        let value = sample(&points, time, mode);
         let v = match key {
             "Color" => Value::Color3(value.clamp(Vec3::ZERO, Vec3::ONE).to_array()),
             "Position" | "Rotation" | "Size" => Value::Vector3(value.to_array()),
@@ -179,7 +193,7 @@ impl Api {
 }
 #[test]
 fn step_smooth_and_unwrapped_euler_interpolation() {
-    let mut keys = [
+    let keys = [
         KeyPoint {
             time: 1.,
             vector: Vec3::Y * 360.,
@@ -191,7 +205,23 @@ fn step_smooth_and_unwrapped_euler_interpolation() {
             rotation: false,
         },
     ];
-    assert_eq!(sample(&mut keys, 0.25, 2), Vec3::ZERO);
-    assert_eq!(sample(&mut keys, 0.25, 1).y, 56.25);
-    assert_eq!(sample(&mut keys, 0.5, 0).y, 180.);
+    assert_eq!(sample(&keys, 0.25, 2), Vec3::ZERO);
+    assert_eq!(sample(&keys, 0.25, 1).y, 56.25);
+    assert_eq!(sample(&keys, 0.5, 0).y, 180.);
+}
+
+#[test]
+fn transition_shapes_and_unsorted_duplicate_times() {
+    let point = |time, x| KeyPoint {
+        time,
+        vector: Vec3::splat(x),
+        rotation: false,
+    };
+    let keys = [point(1., 1.), point(0., 0.), point(2., 4.), point(1., 2.)];
+    for (mode, expected) in [(3, 0.0625), (4, 0.4375), (5, 106. / 1024.), (6, 0.14644662)] {
+        assert!((sample(&keys, 0.25, mode).x - expected).abs() < 1e-6);
+    }
+    for (time, expected) in [(-1., 0.), (0.5, 0.5), (1., 2.), (1.5, 3.), (3., 4.)] {
+        assert_eq!(sample(&keys, time, 0).x, expected);
+    }
 }

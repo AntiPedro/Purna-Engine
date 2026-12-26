@@ -504,3 +504,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Workspace NetworkSettings ve UnreliableRemoteEvent için yerel iki VM arasında gecikme/kayıp simülasyonu, Lighting ColorGradingEffect ile ton eşleme ve pozlama. İnternet sunucusu yok.
 
 - Paket yokken ağ ayarı taraması atlanıyor. Bekleyen paketler teslim edilmeye devam ediyor. Süre ölçülmedi.
+
+- Motion Run, dört yeni geçiş, tek geçişli anahtar seçimi ve Türkçe Studio rehberi eklendi. Şablonun kaydı ve Play konumu CI testlerinde. Yerelde derleme ve test yapılmadı.

@@ -51,7 +51,7 @@ impl Template {
     }
 }
 /// Ready-to-play starting points offered by the editor's File > New menu.
-pub const STARTERS: [&str; 3] = ["Empty World", "Obby", "Coin Run"];
+pub const STARTERS: [&str; 4] = ["Empty World", "Obby", "Coin Run", "Motion Run"];
 
 /// A starter project and the files (sounds) that belong next to it.
 pub struct Starter {
@@ -76,7 +76,8 @@ const COIN_RUN_FILES: &[(&str, &[u8])] = &[
 
 pub fn starter(index: usize) -> Result<Starter, CoreError> {
     let (model, files): (_, &'static [(&str, &[u8])]) = match index {
-        1 => (obby()?, &[]),
+        1 => (obby(false)?, &[]),
+        3 => (obby(true)?, &[]),
         2 => (
             crate::games::from_cpp_sources(&[
                 (
@@ -95,7 +96,7 @@ pub fn starter(index: usize) -> Result<Starter, CoreError> {
     Ok(Starter { model, files })
 }
 
-fn obby() -> Result<DataModel, CoreError> {
+fn obby(moving: bool) -> Result<DataModel, CoreError> {
     let mut m = Template::Empty.instantiate()?;
     let ws = m.service(C::Workspace);
     let mut block = |name: &str, pos: [f32; 3], size: [f32; 3], color: [f32; 3], solid: bool| {
@@ -110,19 +111,22 @@ fn obby() -> Result<DataModel, CoreError> {
         ] {
             m.set_property(id, key, value)?;
         }
-        Ok::<_, CoreError>(())
+        Ok::<_, CoreError>(id)
     };
     block("Start", [0., 0., 0.], [12., 1., 12.], [0.3, 0.5, 0.9], true)?;
+    let mut steps = Vec::new();
     for i in 1..=6 {
         let n = i as f32;
         let x = if i % 2 == 0 { 2. } else { -2. };
-        block(
+        let pos = [x, n * 0.6, -4. - n * 7.];
+        let step = block(
             &format!("Step{i}"),
-            [x, n * 0.6, -4. - n * 7.],
+            pos,
             [4., 1., 4.],
             [0.6, 0.35, 0.95],
             true,
         )?;
+        steps.push((step, pos));
     }
     block(
         "Finish",
@@ -138,6 +142,21 @@ fn obby() -> Result<DataModel, CoreError> {
         [0.95, 0.2, 0.1],
         false,
     )?;
+    if moving {
+        let effect = m.create(C::ColorGradingEffect, m.service(C::Lighting))?;
+        m.set_property(effect, "Exposure", Value::Number(0.25))?;
+        for (step, [x, y, z]) in steps {
+            let track = m.create(C::KeyframeSequence, step)?;
+            m.set_property(track, "Duration", Value::Number(4.))?;
+            m.set_property(track, "Interpolation", Value::Enum(6))?;
+            for (time, offset) in [(0., x), (2., -x), (4., x)] {
+                let key = m.create(C::Keyframe, track)?;
+                m.set_property(key, "Time", Value::Number(time))?;
+                let pose = m.create(C::Pose, key)?;
+                m.set_property(pose, "Vector", Value::Vector3([offset, y, z]))?;
+            }
+        }
+    }
     let spawn = m.create(C::SpawnLocation, ws)?;
     m.set_property(spawn, "Size", Value::Vector3([6., 1., 6.]))?;
     m.set_property(spawn, "Position", Value::Vector3([0., 1., 2.]))?;
@@ -150,7 +169,14 @@ fn obby() -> Result<DataModel, CoreError> {
     m.set_property(
         label,
         "Text",
-        Value::Text("Reach the green platform".into()),
+        Value::Text(
+            if moving {
+                "Time your jumps to reach the green platform"
+            } else {
+                "Reach the green platform"
+            }
+            .into(),
+        ),
     )?;
     let scripts = m.service(C::ServerScriptService);
     for id in m.children(scripts).to_vec() {

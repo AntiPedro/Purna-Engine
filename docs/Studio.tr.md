@@ -75,3 +75,14 @@ Explorer’da sabitlenmiş bir Part altına CurveAnimation ekle. Altına Vector3
 - Frame veya diğer ekran öğelerini sürükleyerek taşı. UIListLayout ve UIGridLayout konumu yönetiyorsa LayoutOrder veya yerleşim ayarlarını değiştir.
 - Properties panelinde birden çok nesne seçiliyken sadece değiştirdiğin koordinat güncellenir. Sağ tıkla varsayılana döndürme her sınıfın kendi değerini kullanır. Parent bağlantısı üst nesneyi seçer.
 - Play sırasında F11 tam ekranı açıp kapatır. Esc, oyunu durdurmadan düzenleyiciye döner.
+
+## Motion Run ile hareketli parkur
+
+File → New → Motion Run ile projeyi oluştur. Play sırasında altı basamak sağa sola kayar. Yeşil platforma ulaşınca süreyi Output panelinde görürsün. Stop sonrasında Workspace → Step1 → KeyframeSequence altında orta Keyframe'i seç. Time değeri 2 olan bu anahtarın Pose → Vector değerindeki X koordinatını değiştir. Kaydet, yeniden aç ve Play ile dene.
+
+- **Animasyon** — Duration döngünün saniye cinsinden süresidir. Interpolation seçeneklerinden EaseIn yavaş başlar, EaseOut yavaş biter. Sine ve Smoother iki uçta da yavaşlar. C++ ile örneğin `sequence["Interpolation"] = 6;` Sine seçer.
+- **Görüntü** — Lighting altındaki ColorGradingEffect üzerinde Exposure ve TonemapperPreset değerlerini değiştir. Aynı sahnede Default, Reinhard ve Linear seçeneklerini karşılaştır.
+- **Arazi** — Model → Terrain brush menüsünden yarıçap ve malzeme seç. Sculpt ile ekle, Carve ile oy. Paint terrain sadece dolu hücrelerin malzemesini değiştirir. Esc ile çık.
+- **Araç** — Vehicle üzerinde SuspensionStiffness yay sertliğini, Compression ve Rebound sıkışma ve geri açılma sönümünü belirler. TireGrip ve LateralGrip ile tekerlek tutuşunu ayarla.
+- **Yerel ağ deneyi** — Workspace altına NetworkSettings ekle. OutboundNetworkMinDelayMs değerini 100 yaparak istemciden sunucuya gönderimi geciktir. OutboundNetworkLossPercent değerini 100 yapınca UnreliableRemoteEvent mesajları düşer, RemoteEvent mesajları ulaşır. Bu seçenekler aynı Play oturumundaki iki sanal makineyi etkiler.
+- **Kurtarma** — Kaydedilmemiş düzenlemeler için editör açıkken yaklaşık 30 saniyede bir kurtarma kopyası alınır. Çökme sonrasında File → Recover project ile kopyayı aç ve değişiklikleri kontrol ederek kaydet.

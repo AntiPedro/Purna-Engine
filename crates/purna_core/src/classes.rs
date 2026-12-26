@@ -1848,7 +1848,9 @@ const TIMELINE: &[PropDef] = &[
     choice(
         "Interpolation",
         "Animation",
-        &["Linear", "Smooth", "Step"],
+        &[
+            "Linear", "Smooth", "Step", "EaseIn", "EaseOut", "Smoother", "Sine",
+        ],
         0,
     ),
     text("LastMarker", "Animation", ""),
