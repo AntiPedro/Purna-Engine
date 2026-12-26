@@ -635,3 +635,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Camera altında KeyframeSequence ile bakış ve konum kaydı, FieldOfView için NumberPose ve ScriptControlled eklendi. Editör ve Play testleri CI üzerinde.
 
 - File → Export folder ayrı klasör ve proje kökünden açık adla başvurulan ses ve görüntüleri paketler. Dinamik adlar ve alt klasörler kapsam dışı. Türkçe kullanım notları docs/Studio.tr.md içinde.
+
+- Patrol Lab yeni proje şablonu. C++ FindPath ve MoveTo ile hareket, kaydet/aç ve gidiş-dönüş Play testleri. Derleme yalnız CI'da.

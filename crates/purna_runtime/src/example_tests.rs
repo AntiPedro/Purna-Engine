@@ -162,3 +162,31 @@ fn editor_starters_play_without_errors() -> Result<(), Box<dyn std::error::Error
     }
     Ok(())
 }
+
+#[test]
+fn patrol_lab_walks_around_the_barrier_and_returns() -> Result<(), Box<dyn std::error::Error>> {
+    if purna_script::find_wasi_sdk().is_none() && std::env::var_os("PURNA_REQUIRE_WASI").is_none() {
+        return Ok(());
+    }
+    let mut m = purna_core::templates::starter(4)?.model;
+    let guard = m.child(m.service(C::Workspace), "Guard").unwrap();
+    let body = m.child(guard, "HumanoidRootPart").unwrap();
+    let mut play = Play::start(&mut m, Mode::Test)?;
+    let mut reached = false;
+    let mut detour = false;
+    let mut last = [0.; 3];
+    for _ in 0..600 {
+        play.advance(&mut m, 1. / 60., &Input::default());
+        assert!(!play.has_errors(), "{:?}", play.output);
+        let Some(Value::Vector3(p)) = m.property(body, "Position") else {
+            panic!("missing guard")
+        };
+        last = *p;
+        detour |= p[0].abs() < 2. && (p[2] + 14.).abs() > 3.;
+        reached |= p[0] > 9.;
+        if reached && p[0] < -9. && detour {
+            return Ok(());
+        }
+    }
+    panic!("Patrol did not complete: {last:?} east={reached} detour={detour}")
+}

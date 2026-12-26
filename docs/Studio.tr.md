@@ -105,3 +105,7 @@ File → New → Motion Run ile projeyi oluştur. Play sırasında altı basamak
 - Workspace → Camera altına KeyframeSequence ekle. Görünümde istediğin açıya gel, süreyi seç ve Görünüm kamerasını kaydet düğmesine bas. Kamera FieldOfView değeri de kaydedilir. Başka bir zamanda tekrarla ve Play ile izle. Oyuncuya geri dönmek için sekansın Playing ve kameranın ScriptControlled değerlerini kapat.
 - Part veya Attachment altındaki Sound için RollOffMinDistance ve RollOffMaxDistance arasında ses şiddeti kameraya olan mesafeye göre değişir. SoundService altındaki sesler genel ses olarak kalır.
 - File → Export folder, kayıtlı projenin yanında yeni bir klasör oluşturur. Proje kökünde duran ve adı açıkça kullanılan PNG, JPEG, WAV ve OGG dosyalarını kopyalar. Alt klasörleri ve C++ kodunun çalışma anında birleştirdiği dosya adlarını ayrıca kontrol et.
+
+## NPC devriyesi
+
+File → New → Patrol Lab projesinde Play düğmesine bas. Guard karakteri East ve West arasında yürür. Stop ile dönüp Barrier parçasını taşı. İki işaretçiye de geçilebilen bir yol bırak. ServerScriptService → Patrol içindeki C++ kodu yeni yolu hesaplar. Guard → Humanoid altında WalkSpeed ile hızı düzenle.

@@ -51,7 +51,13 @@ impl Template {
     }
 }
 /// Ready-to-play starting points offered by the editor's File > New menu.
-pub const STARTERS: [&str; 4] = ["Empty World", "Obby", "Coin Run", "Motion Run"];
+pub const STARTERS: [&str; 5] = [
+    "Empty World",
+    "Obby",
+    "Coin Run",
+    "Motion Run",
+    "Patrol Lab",
+];
 
 /// A starter project and the files (sounds) that belong next to it.
 pub struct Starter {
@@ -78,6 +84,7 @@ pub fn starter(index: usize) -> Result<Starter, CoreError> {
     let (model, files): (_, &'static [(&str, &[u8])]) = match index {
         1 => (obby(false)?, &[]),
         3 => (obby(true)?, &[]),
+        4 => (patrol()?, &[]),
         2 => (
             crate::games::from_cpp_sources(&[
                 (
@@ -94,6 +101,81 @@ pub fn starter(index: usize) -> Result<Starter, CoreError> {
         _ => (Template::Baseplate.instantiate()?, &[]),
     };
     Ok(Starter { model, files })
+}
+
+fn patrol() -> Result<DataModel, CoreError> {
+    let mut m = Template::Baseplate.instantiate()?;
+    let ws = m.service(C::Workspace);
+    let guard = m.create(C::Model, ws)?;
+    m.set_name(guard, "Guard")?;
+    let h = m.create(C::Humanoid, guard)?;
+    m.set_property(h, "WalkSpeed", Value::Number(10.))?;
+    for (parent, name, pos, size, color, solid) in [
+        (
+            guard,
+            "HumanoidRootPart",
+            [-10., 2.05, -14.],
+            [1.5, 4., 1.5],
+            [0.12, 0.32, 0.76],
+            true,
+        ),
+        (
+            guard,
+            "Head",
+            [-10., 4.7, -14.],
+            [1.4; 3],
+            [1., 0.68, 0.25],
+            false,
+        ),
+        (
+            ws,
+            "West",
+            [-10., 0.1, -14.],
+            [4., 0.2, 4.],
+            [0.1, 0.8, 0.6],
+            false,
+        ),
+        (
+            ws,
+            "East",
+            [10., 0.1, -14.],
+            [4., 0.2, 4.],
+            [1., 0.45, 0.1],
+            false,
+        ),
+        (
+            ws,
+            "Barrier",
+            [0., 3., -14.],
+            [4., 6., 6.],
+            [0.22, 0.28, 0.4],
+            true,
+        ),
+    ] {
+        let id = m.create(C::Part, parent)?;
+        m.set_name(id, name)?;
+        for (k, v) in [
+            ("Position", Value::Vector3(pos)),
+            ("Size", Value::Vector3(size)),
+            ("Color", Value::Color3(color)),
+            ("CanCollide", Value::Bool(solid)),
+            ("Anchored", Value::Bool(true)),
+        ] {
+            m.set_property(id, k, v)?;
+        }
+    }
+    let scripts = m.service(C::ServerScriptService);
+    for id in m.children(scripts).to_vec() {
+        m.destroy(id)?;
+    }
+    let script = m.create(C::Script, scripts)?;
+    m.set_name(script, "Patrol")?;
+    m.set_property(
+        script,
+        "Source",
+        Value::Text(include_str!("templates/patrol.cpp").into()),
+    )?;
+    Ok(m)
 }
 
 fn obby(moving: bool) -> Result<DataModel, CoreError> {
