@@ -641,3 +641,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Vektör ve renk başlangıç değerleri virgülle girilebilir. C++ arama sonucu sorgu veya model değişince yenileniyor.
 
 - Eski Camera ekleme menüsü testi korundu. Properties → Kamera animasyonu mevcut sekansı açar, yoksa oluşturur.
+
+- Insert Object boyutu ekran sınırına göre sabitlenir. Windows Studio menüsü özel başlık çubuğunda. Pencere işlemleri sunumdan sonra yapılır. Oyun penceresi değişmedi.

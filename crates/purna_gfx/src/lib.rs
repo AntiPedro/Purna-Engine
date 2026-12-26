@@ -86,6 +86,7 @@ impl Graphics {
 }
 /// Hooks supplied by a runtime or editor.
 pub trait Client: Sized {
+    const NATIVE_TITLE: bool = true;
     /// Prefer hardware sRGB conversion when compositing linear output.
     fn srgb() -> bool {
         false
@@ -120,6 +121,7 @@ impl<C: Client> Host<C> {
             el.create_window(
                 Window::default_attributes()
                     .with_title(&self.title)
+                    .with_decorations(C::NATIVE_TITLE)
                     .with_maximized(true),
             )?,
         );

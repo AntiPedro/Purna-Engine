@@ -43,6 +43,14 @@ pub(super) struct Panes {
     wrap: bool,
     cmd: String,
 }
+fn insert_rect(screen: egui::Rect, at: egui::Pos2) -> egui::Rect {
+    let size =
+        egui::vec2(286., 374.).min((screen.size() - egui::vec2(12., 12.)).max(egui::Vec2::ZERO));
+    let pos = at
+        .min(screen.max - size - egui::vec2(6., 6.))
+        .max(screen.min + egui::vec2(6., 6.));
+    egui::Rect::from_min_size(pos, size)
+}
 impl Panes {
     pub(super) fn push(&mut self, context: &'static str, level: usize, text: String) {
         if let Some(row) = self
@@ -194,103 +202,115 @@ impl Editor {
         };
         let mut selected = None;
         let mut cpp = false;
+        let popup = insert_rect(ctx.screen_rect(), pos);
         let area = egui::Area::new("Insert Object".into())
             .order(egui::Order::Foreground)
-            .fixed_pos(pos)
+            .fixed_pos(popup.min)
+            .default_size(popup.size())
+            .constrain(false)
             .show(ctx, |ui| {
-                egui::Frame::popup(ui.style()).show(ui, |ui| {
-                    ui.set_width(226.);
-                    let r = kit::search_field(ui, &mut self.panes.search, tr("Insert Object"));
-                    ui.add_space(4.);
-                    if first {
-                        r.request_focus();
-                        self.panes.insert = Some((parent, pos, false))
-                    }
-                    let choices = options(class, &self.panes.search);
-                    let q = self.panes.search.trim().to_lowercase();
-                    let show_cpp = class.accepts_child(C::Script)
-                        && ["script", "c++", "cpp", "wasm"]
-                            .iter()
-                            .any(|k| k.contains(&q));
-                    if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                        selected = choices.first().copied();
-                        cpp = selected.is_none() && show_cpp;
-                    }
-                    ScrollArea::vertical().max_height(285.).show(ui, |ui| {
-                        if choices.is_empty() && !show_cpp {
-                            ui.weak(tr("No matching objects"));
+                egui::Frame::popup(ui.style())
+                    .inner_margin(8.)
+                    .show(ui, |ui| {
+                        ui.set_width((popup.width() - 20.).max(1.));
+                        kit::caption(ui, class.name());
+                        let r = kit::search_field(ui, &mut self.panes.search, tr("Insert Object"));
+                        ui.add_space(4.);
+                        if first {
+                            r.request_focus();
+                            self.panes.insert = Some((parent, pos, false))
                         }
-                        for label in groups(&choices) {
-                            kit::caption(ui, tr(label));
-                            for c in choices.iter().filter(|&&c| category(c) == label) {
-                                if ui
-                                    .add_sized(
-                                        [ui.available_width(), 21.],
-                                        egui::Button::image_and_text(
-                                            icon(ui, c.name(), 15.),
-                                            RichText::new(c.name()),
-                                        )
-                                        .frame(false),
-                                    )
-                                    .on_hover_text(tr(
-                                        if purna_core::schema::support(c.name())
-                                            == purna_core::schema::Support::Full
+                        let choices = options(class, &self.panes.search);
+                        let q = self.panes.search.trim().to_lowercase();
+                        let show_cpp = class.accepts_child(C::Script)
+                            && ["script", "c++", "cpp", "wasm"]
+                                .iter()
+                                .any(|k| k.contains(&q));
+                        if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                            selected = choices.first().copied();
+                            cpp = selected.is_none() && show_cpp;
+                        }
+                        ScrollArea::vertical()
+                            .id_salt(("insert-list", parent, self.panes.search.is_empty()))
+                            .auto_shrink([false, false])
+                            .max_height((popup.height() - 84.).max(30.))
+                            .show(ui, |ui| {
+                                if choices.is_empty() && !show_cpp {
+                                    ui.weak(tr("No matching objects"));
+                                }
+                                for label in groups(&choices) {
+                                    kit::caption(ui, tr(label));
+                                    for c in choices.iter().filter(|&&c| category(c) == label) {
+                                        if ui
+                                            .add_sized(
+                                                [ui.available_width(), 21.],
+                                                egui::Button::image_and_text(
+                                                    icon(ui, c.name(), 15.),
+                                                    RichText::new(c.name()),
+                                                )
+                                                .frame(false),
+                                            )
+                                            .on_hover_text(tr(
+                                                if purna_core::schema::support(c.name())
+                                                    == purna_core::schema::Support::Full
+                                                {
+                                                    "Full"
+                                                } else {
+                                                    "Partial"
+                                                },
+                                            ))
+                                            .clicked()
                                         {
-                                            "Full"
-                                        } else {
-                                            "Partial"
-                                        },
-                                    ))
-                                    .clicked()
-                                {
-                                    selected = Some(*c)
+                                            selected = Some(*c)
+                                        }
+                                    }
                                 }
-                            }
-                        }
 
-                        if show_cpp {
-                            kit::caption(ui, tr("Scripts"));
-                            if ui
-                                .add_sized(
-                                    [ui.available_width(), 21.],
-                                    egui::Button::image_and_text(
-                                        icon(ui, "Script", 15.),
-                                        RichText::new("Script (C++)"),
-                                    )
-                                    .frame(false),
-                                )
-                                .on_hover_text("C++ compiled to WebAssembly (needs wasi-sdk)")
-                                .clicked()
-                            {
-                                cpp = true
-                            }
-                        }
-                        if !self.panes.search.is_empty() {
-                            let api = &*purna_core::schema::API;
-                            let mut stubs: Vec<_> = api
-                                .classes
-                                .keys()
-                                .filter(|n| {
-                                    purna_core::schema::support(n)
-                                        == purna_core::schema::Support::Placeholder
-                                        && n.to_lowercase().contains(&q)
-                                })
-                                .collect();
-                            stubs.sort();
-                            if !stubs.is_empty() {
-                                ui.separator();
-                                ui.weak(format!("{} ({})", tr("Placeholder"), stubs.len()));
-                                for n in stubs.iter().take(24) {
-                                    ui.add_enabled(
-                                        false,
-                                        egui::Button::new(n.as_str()).frame(false),
-                                    )
-                                    .on_disabled_hover_text(api.icon(n).unwrap_or(""));
+                                if show_cpp {
+                                    kit::caption(ui, tr("Scripts"));
+                                    if ui
+                                        .add_sized(
+                                            [ui.available_width(), 21.],
+                                            egui::Button::image_and_text(
+                                                icon(ui, "Script", 15.),
+                                                RichText::new("Script (C++)"),
+                                            )
+                                            .frame(false),
+                                        )
+                                        .on_hover_text(
+                                            "C++ compiled to WebAssembly (needs wasi-sdk)",
+                                        )
+                                        .clicked()
+                                    {
+                                        cpp = true
+                                    }
                                 }
-                            }
-                        }
+                                if !self.panes.search.is_empty() {
+                                    let api = &*purna_core::schema::API;
+                                    let mut stubs: Vec<_> = api
+                                        .classes
+                                        .keys()
+                                        .filter(|n| {
+                                            purna_core::schema::support(n)
+                                                == purna_core::schema::Support::Placeholder
+                                                && n.to_lowercase().contains(&q)
+                                        })
+                                        .collect();
+                                    stubs.sort();
+                                    if !stubs.is_empty() {
+                                        ui.separator();
+                                        ui.weak(format!("{} ({})", tr("Placeholder"), stubs.len()));
+                                        for n in stubs.iter().take(24) {
+                                            ui.add_enabled(
+                                                false,
+                                                egui::Button::new(n.as_str()).frame(false),
+                                            )
+                                            .on_disabled_hover_text(api.icon(n).unwrap_or(""));
+                                        }
+                                    }
+                                }
+                            });
                     });
-                });
             });
         if selected.is_some() || cpp {
             let added = match selected {
@@ -668,4 +688,13 @@ mod interactions {
         let ws = editor.model.service(C::Workspace);
         assert!(editor.panes.rows.iter().any(|r| r.0 == ws));
     }
+}
+
+#[test]
+fn insert_popup_stays_sized_at_bottom_right() {
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900., 620.));
+    let rect = insert_rect(screen, egui::pos2(888., 612.));
+    assert!(screen.contains_rect(rect));
+    assert_eq!(rect.size(), egui::vec2(286., 374.));
+    assert_eq!(rect, insert_rect(screen, rect.min));
 }

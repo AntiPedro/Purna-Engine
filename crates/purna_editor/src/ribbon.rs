@@ -642,6 +642,7 @@ if ui.button(tr("Run Benchmark")).clicked(){match std::env::current_exe().and_th
                     });
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if cfg!(windows) { self.caption_buttons(ui); }
                     let light = theme::is_light();
                     if kit::icon_btn(ui, if light { "moon" } else { "sun" }, 30., 17., false)
                         .on_hover_text(tr("Appearance"))
@@ -653,7 +654,12 @@ if ui.button(tr("Run Benchmark")).clicked(){match std::env::current_exe().and_th
                     let filename=self.filename();
                     let short=std::path::Path::new(filename).file_name().and_then(|s|s.to_str()).unwrap_or(filename);
                     if self.session.dirty{dot(ui);}
-                    ui.add(egui::Label::new(egui::RichText::new(short).font(theme::font_m(12.)).color(p.muted)).truncate()).on_hover_text(filename);
+                    let title=ui.add(egui::Label::new(egui::RichText::new(short).font(theme::font_m(12.)).color(p.muted)).truncate().sense(egui::Sense::click_and_drag())).on_hover_text(filename);
+                    if cfg!(windows) {
+                        let gap=ui.allocate_response(egui::vec2(ui.available_width(),28.),egui::Sense::click_and_drag());
+                        if gap.double_clicked() || title.double_clicked() {self.caption=Some(caption::Command::Maximize);}
+                        else if gap.drag_started() || title.drag_started(){self.caption=Some(caption::Command::Move);}
+                    }
                 });
             });
             ui.horizontal(|ui| {

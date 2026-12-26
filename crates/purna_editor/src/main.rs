@@ -2,6 +2,7 @@
 mod assistant;
 mod i18n;
 use i18n::tr;
+mod caption;
 mod capture;
 mod code;
 mod gui_view;
@@ -61,6 +62,8 @@ fn layout() -> DockState<Panel> {
 type CompileWorker = std::thread::JoinHandle<std::result::Result<(), String>>;
 #[derive(Default)]
 struct Editor {
+    caption: Option<caption::Command>,
+    maximized: bool,
     assistant: assistant::Assistant,
     play: Option<play::Running>,
     full_play: bool,
@@ -227,6 +230,9 @@ impl Editor {
                     .show(ctx, |ui| self.document(ui));
                 return;
             }
+        }
+        if cfg!(windows) && !self.maximized {
+            self.resize_edges(ctx);
         }
         self.menu(ctx, dock);
         self.simulate(ctx);
@@ -469,6 +475,7 @@ struct Studio {
     dock: DockState<Panel>,
 }
 impl Client for Studio {
+    const NATIVE_TITLE: bool = !cfg!(windows);
     fn request_close(&mut self) -> bool {
         self.editor.full_play = false;
         if self.editor.session.dirty {
@@ -547,6 +554,9 @@ impl Client for Studio {
         }
     }
     fn presented(&mut self, g: &Graphics, times: [std::time::Instant; 4]) -> Result<()> {
+        if let Some(cmd) = self.editor.caption.take() {
+            caption::apply(&g.window, cmd);
+        }
         // Never change the native client area while a surface frame is in use.
         // Windows can resize immediately, before the Resized event reaches the host.
         if self.fullscreen_applied != self.editor.full_play {
@@ -574,6 +584,7 @@ impl Client for Studio {
     }
     fn draw(&mut self, g: &Graphics, target: &wgpu::TextureView) -> Result<()> {
         let start = std::time::Instant::now();
+        self.editor.maximized = g.window.is_maximized();
         let mut raw = self.input.take_egui_input(&g.window);
         raw.events.retain(|event| {
             !matches!(

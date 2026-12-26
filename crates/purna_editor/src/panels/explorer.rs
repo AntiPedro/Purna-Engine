@@ -256,7 +256,7 @@ impl Editor {
                                 })
                                 .clicked()
                             {
-                                self.insert_at(id, egui::pos2(row.right() - 241., row.bottom()))
+                                self.insert_at(id, egui::pos2(row.right() - 286., row.bottom()))
                             }
                         }
                     }
