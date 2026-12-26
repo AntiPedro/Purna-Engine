@@ -643,3 +643,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Eski Camera ekleme menüsü testi korundu. Properties → Kamera animasyonu mevcut sekansı açar, yoksa oluşturur.
 
 - Insert Object boyutu ekran sınırına göre sabitlenir. Windows Studio menüsü özel başlık çubuğunda. Pencere işlemleri sunumdan sonra yapılır. Oyun penceresi değişmedi.
+
+- Başlık çizgisi f32 olarak belirtildi. Doğrulama CI'da.

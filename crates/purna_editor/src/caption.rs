@@ -97,7 +97,7 @@ impl Editor {
                 }
                 let c = rect.center();
                 let stroke = egui::Stroke::new(
-                    1.3,
+                    1.3_f32,
                     if r.hovered() && i == 0 {
                         Color32::WHITE
                     } else {
