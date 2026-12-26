@@ -611,3 +611,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
   donanım GPU'da ölçüm yok.
 
 - UI düzenleyici Scale/Offset, hizalama ve snap için Play ile aynı iç alanı kullanır. UIPadding ve kaydırılmış ScrollingFrame için dönüşüm testi eklendi. Yerelde test yapılmadı. Elle kontrol için kaydırılmış panelde düğmeyi Scale ve Offset arasında dönüştür.
+
+- IndirectLighting yakındaki yüzeylerden renk alıyor. Metal yansıması albedo ile renkleniyor. Yaklaşık tek ışın, 32 nesne ve 32 stud sınırı var. GPU testi eklendi.

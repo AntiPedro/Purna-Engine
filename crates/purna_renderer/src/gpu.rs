@@ -741,7 +741,9 @@ impl Renderer {
                     specular
                 };
             let mut candidates = Vec::new();
-            if specular > 0. && world.reflection.iter().any(|r| r[0] > 0.) {
+            if lighting_on("IndirectLighting")
+                || (specular > 0. && world.reflection.iter().any(|r| r[0] > 0.))
+            {
                 for (i, &id) in world.ids.iter().enumerate() {
                     if !world.enabled[i]
                         || world.colors[i][3] < 0.99

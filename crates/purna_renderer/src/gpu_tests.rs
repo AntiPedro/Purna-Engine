@@ -543,3 +543,27 @@ fn graphics_options_change_the_picture() {
         .count();
     assert!(darker > 0, "no pixel was occluded");
 }
+
+#[test]
+fn diffuse_bounce_sees_an_offscreen_emitter_without_mirrors() {
+    let Some(g) = gpu() else { return };
+    let mut m = empty_scene();
+    let lighting = m.service(C::Lighting);
+    m.set_property(lighting, "IndirectLighting", Value::Bool(true))
+        .unwrap();
+    m.set_property(lighting, "ReflectionsEnabled", Value::Bool(false))
+        .unwrap();
+    let wall = red_part(&mut m, C::Part, [0., 0., 6.], [8., 8., 1.]);
+    m.set_property(wall, "Color", Value::Color3([0.6; 3]))
+        .unwrap();
+    let mut r = Renderer::new(&g.d);
+    let mut pixel = |m: &DataModel| render(&g, &mut r, m, test_camera(), [96, 64])[32 * 96 + 48];
+    let before = pixel(&m);
+    let glow = red_part(&mut m, C::Part, [0., 0., -2.], [8., 8., 1.]);
+    m.set_property(glow, "Material", Value::Enum(6)).unwrap();
+    let after = pixel(&m);
+    assert!(
+        after[0] > before[0] && after[1].abs_diff(before[1]) <= 1,
+        "{before:?} {after:?}"
+    );
+}

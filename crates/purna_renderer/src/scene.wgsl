@@ -76,12 +76,12 @@ fn lamps_at(pos:vec3f,n:vec3f)->vec3f {
 }
 // One reflected ray per polished surface. Work in object space so rotated
 // parts and non-uniformly scaled spheres retain their silhouettes.
-fn reflected_light(pos:vec3f,dir:vec3f,blur:f32)->vec3f {
+fn trace_light(pos:vec3f,dir:vec3f,blur:f32,bounce:bool)->vec3f {
     let sky=sky_light(dir);
     let environment=mix(s.ambient.rgb*0.42,sky,smoothstep(-0.35,0.05,dir.y));
     var best=32u;
     var normal=vec3f(0.);
-    var nearest=1e6;
+    var nearest=select(1e6,32.,bounce);
     for(var j=0u;j<u32(s.reflection.x);j++){
         let item=s.reflectors[j];
         let origin=(item.inverse_model*vec4f(pos,1.)).xyz;
@@ -127,7 +127,7 @@ fn reflected_light(pos:vec3f,dir:vec3f,blur:f32)->vec3f {
             normal=local;
         }
     }
-    if best==32u {return environment;}
+    if best==32u {return select(environment,vec3f(0.),bounce);}
     let obj=s.reflectors[best];
     let n=normalize((transpose(obj.inverse_model)*vec4f(normal,0.)).xyz);
     let at=pos+dir*nearest;
@@ -136,7 +136,13 @@ fn reflected_light(pos:vec3f,dir:vec3f,blur:f32)->vec3f {
     let diffuse=max(dot(n,normalize(s.light.xyz)),0.)*s.light.w*occlusion(at,n,level);
     let light=s.ambient.rgb+vec3f(0.12+0.07*n.y+0.64*diffuse)+lamps_at(pos+dir*nearest,n);
     let surface=linear(obj.tint_shape.rgb)*select(light,vec3f(2.5),obj.tint_shape.w>=4.);
+    if bounce {
+        return surface*(0.24*max(dot(n,-dir),0.)*(1.-smoothstep(0.,32.,nearest)));
+    }
     return mix(mix(surface,linear(s.fog_color.rgb),fog_amount(nearest)),environment,blur*blur);
+}
+fn reflected_light(pos:vec3f,dir:vec3f,blur:f32)->vec3f {
+    return trace_light(pos,dir,blur,false);
 }
 @fragment fn fragment(v:Out)->@location(0) vec4f {
     let sun=normalize(s.light.xyz);
@@ -221,7 +227,9 @@ fn reflected_light(pos:vec3f,dir:vec3f,blur:f32)->vec3f {
         // One bounce, approximated: blue light from the sky above, warm light off the ground.
         let above=linear(s.zenith.rgb)*0.3;
         let below=linear(s.horizon.rgb)*vec3f(0.22,0.17,0.11)*s.light.w;
-        c+=albedo*surface.b*(1.-metallic)*mix(below,above,n.y*0.5+0.5);
+        // Short diffuse ray includes off-screen emissive and sunlit neighbours.
+        let bounce=trace_light(v.world+face*0.003,face,0.,true);
+        c+=albedo*surface.b*(1.-metallic)*(mix(below,above,n.y*0.5+0.5)+bounce);
     }
     switch select(u32(v.material),0u,own) {
         case 1u: { c*=0.94+0.06*sin(25.*v.world.z+noise(v.world.xz)*8.); }
@@ -259,7 +267,8 @@ fn reflected_light(pos:vec3f,dir:vec3f,blur:f32)->vec3f {
         }
         let fresnel=pow(1.-saturate(dot(face,view_dir)),5.);
         let amount=saturate(v.mirror.x*(1.+fresnel)*s.reflection.y*(1.-0.75*v.mirror.y));
-        c=mix(c,env,amount);
+        // Conductors tint the reflected environment with their base colour.
+        c=mix(c,env*mix(vec3f(1.),albedo,metallic),amount);
     }
     let grid=mask*select(0.,1.,n.y>0.99 && abs(v.world.y)<0.002);
     return vec4f(mix(tone_map(c*0.79)*(1.-0.018*grid),linear(s.fog_color.rgb),fog_amount(dist)),alpha);
