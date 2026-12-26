@@ -90,16 +90,24 @@ fn weld(d: &DataModel, id: InstanceId) -> Option<Spec> {
         Joint::Fixed([x, y, z]),
     ))
 }
+fn is_weld(c: C) -> bool {
+    matches!(
+        c,
+        C::WeldConstraint | C::Weld | C::ManualWeld | C::ManualGlue | C::Glue | C::Snap
+    )
+}
+pub(super) fn affects_bindings(c: C) -> bool {
+    is_weld(c)
+        || is_joint(c)
+        || is_mover(c)
+        || matches!(c, C::Constraint | C::Motor6D | C::Attachment | C::Vehicle)
+}
 fn welds(d: &DataModel) -> Vec<InstanceId> {
     let mut found = vec![];
     let mut stack = vec![d.service(C::Workspace)];
     while let Some(i) = stack.pop() {
         stack.extend(d.children(i));
-        if matches!(
-            d.class(i),
-            Some(C::WeldConstraint | C::Weld | C::ManualWeld | C::ManualGlue | C::Glue | C::Snap)
-        ) && d.property(i, "Enabled") == Some(&Value::Bool(true))
-        {
+        if d.class(i).is_some_and(is_weld) && d.property(i, "Enabled") == Some(&Value::Bool(true)) {
             found.push(i);
         }
     }

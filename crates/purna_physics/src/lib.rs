@@ -466,37 +466,9 @@ impl World {
             .filter(|c| !c.iter().any(|&id| d.class(id) == Some(C::Terrain)));
         let mut bindings = delta.is_none();
         let live = if let Some(mut changes) = delta {
-            bindings = changes.iter().any(|&id| {
-                matches!(
-                    d.class(id),
-                    Some(
-                        C::Constraint
-                            | C::HingeConstraint
-                            | C::BallSocketConstraint
-                            | C::PrismaticConstraint
-                            | C::SpringConstraint
-                            | C::RopeConstraint
-                            | C::RodConstraint
-                            | C::BodyThrust
-                            | C::BodyGyro
-                            | C::BodyForce
-                            | C::BodyVelocity
-                            | C::BodyAngularVelocity
-                            | C::BodyPosition
-                            | C::LinearVelocity
-                            | C::AngularVelocity
-                            | C::VectorForce
-                            | C::Torque
-                            | C::AlignPosition
-                            | C::AlignOrientation
-                            | C::Motor6D
-                            | C::Attachment
-                            | C::Vehicle
-                            | C::WeldConstraint
-                            | C::Weld
-                    )
-                )
-            });
+            bindings = changes
+                .iter()
+                .any(|&id| d.class(id).is_some_and(bindings::affects_bindings));
             changes.retain(|id| self.links.contains_key(id));
             changes
         } else {

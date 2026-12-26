@@ -478,3 +478,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - BlockMesh, CylinderMesh ve SpecialMesh görsel ölçek, konum ve renk alır. Fizik şekli korunur. Yalnızca ilk etkin görsel mesh kullanılır.
 
 - 12 kısmi animasyon sınıfı eklendi. Parça hareketi, renk, saydamlık, yansıma, işaretler ve ters oynatma. Studio.tr.md örnekleri ve C++ kayıt testi eklendi. Yerelde derlenmedi.
+
+- Ubuntu CI yeni eklem kapatma testini yakaladı. Oluşturma ve güncelleme aynı sınıf kontrollerini kullanıyor. Test korundu.
