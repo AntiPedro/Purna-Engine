@@ -388,3 +388,27 @@ fn reused_shadow_maps_match_a_fresh_renderer() {
         assert!(diff < 16, "step {step}: {diff} pixels differ");
     }
 }
+
+#[test]
+fn mirror_sees_an_offscreen_object_and_updates_after_removal() {
+    let Some(g) = gpu() else { return };
+    let mut r = Renderer::new(&g.d);
+    let mut m = empty_scene();
+    let mirror = red_part(&mut m, C::Part, [0., 0., 6.], [8., 8., 0.25]);
+    m.set_property(mirror, "Color", Value::Color3([0.15; 3]))
+        .unwrap();
+    m.set_property(mirror, "Reflectance", Value::Number(1.))
+        .unwrap();
+    let behind = red_part(&mut m, C::Part, [0., 0., -4.], [5., 5., 2.]);
+    let center =
+        |r: &mut Renderer, m: &DataModel| render(&g, r, m, test_camera(), [64, 64])[32 * 64 + 32];
+    let reflected = center(&mut r, &m);
+    assert!(red(reflected), "{reflected:?}");
+    m.set_property(mirror, "Reflectance", Value::Number(0.))
+        .unwrap();
+    assert!(!red(center(&mut r, &m)));
+    m.set_property(mirror, "Reflectance", Value::Number(1.))
+        .unwrap();
+    m.destroy(behind).unwrap();
+    assert!(!red(center(&mut r, &m)));
+}

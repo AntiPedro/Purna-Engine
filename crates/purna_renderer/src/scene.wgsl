@@ -3,7 +3,8 @@
 @group(0) @binding(5) var repeat_uv:sampler;
 struct Light { pos:vec4f, tint:vec4f, cone:vec4f }
 @group(0) @binding(3) var<uniform> cascade:mat4x4f;
-struct Scene { vp:mat4x4f, inv:mat4x4f, eye:vec4f, light:vec4f, light_vp:array<mat4x4f,4>, lights:array<Light,8>, ambient:vec4f, fog_color:vec4f, fog:vec4f, horizon:vec4f, zenith:vec4f, cloud_color:vec4f, cloud:vec4f }
+struct Reflector { inverse_model:mat4x4f, tint_shape:vec4f }
+struct Scene { vp:mat4x4f, inv:mat4x4f, eye:vec4f, light:vec4f, light_vp:array<mat4x4f,4>, lights:array<Light,8>, ambient:vec4f, fog_color:vec4f, fog:vec4f, horizon:vec4f, zenith:vec4f, cloud_color:vec4f, cloud:vec4f, reflection:vec4f, reflectors:array<Reflector,32> }
 @group(0) @binding(0) var<uniform> s:Scene;
 @group(0) @binding(1) var shadow_map:texture_depth_2d_array;
 @group(0) @binding(2) var shadow_sampler:sampler_comparison;
@@ -13,11 +14,11 @@ struct Input { @location(0) p:vec3f,@location(1) n:vec3f,@location(2) uv:vec2f,@
 @group(2) @binding(0) var user_maps:texture_2d_array<f32>;
 @group(2) @binding(1) var user_sampler:sampler;
 @vertex fn shadow_vertex(i:Input)->@builtin(position) vec4f {return cascade*(objects[i.slot].model*vec4f(i.p,1.));}
-struct Out { @builtin(position) pos:vec4f, @location(0) world:vec3f, @location(1) normal:vec3f, @location(2) tint:vec4f, @location(3) @interpolate(flat) material:f32, @location(4) uv:vec2f, @location(5) color:vec4f, @location(6) @interpolate(flat) extra:vec4u }
+struct Out { @builtin(position) pos:vec4f, @location(0) world:vec3f, @location(1) normal:vec3f, @location(2) tint:vec4f, @location(3) @interpolate(flat) material:f32, @location(4) uv:vec2f, @location(5) color:vec4f, @location(6) @interpolate(flat) extra:vec4u, @location(7) @interpolate(flat) mirror:vec2f }
 @vertex fn vertex(i:Input)->Out {
  let obj=objects[i.slot];let p=obj.model*vec4f(i.p,1.);
- if obj.tint.a<0. {return Out(p,(s.inv*p).xyz,i.n,obj.tint,obj.material.x,i.uv,i.color,i.extra);}
- return Out(s.vp*p,p.xyz,normalize((obj.normal*vec4f(i.n,0.)).xyz),obj.tint,obj.material.x,i.uv,i.color,i.extra);
+ if obj.tint.a<0. {return Out(p,(s.inv*p).xyz,i.n,obj.tint,obj.material.x,i.uv,i.color,i.extra,vec2f(0.));}
+ return Out(s.vp*p,p.xyz,normalize((obj.normal*vec4f(i.n,0.)).xyz),obj.tint,obj.material.x,i.uv,i.color,i.extra,obj.normal[3].xy);
 }
 fn occlusion(world:vec3f,n:vec3f,level:i32)->f32 {
  let light_pos=(s.light_vp[level]*vec4f(world+n*(0.018*exp2(f32(level))),1.)).xyz;
@@ -40,6 +41,40 @@ fn linear(c:vec3f)->vec3f {return select(pow((c+0.055)/1.055,vec3f(2.4)),c/12.92
 fn aces(x:vec3f)->vec3f {return saturate((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14));}
 fn hash(p:vec2f)->f32 {let v=fract(vec3f(p.xyx)*0.1031);let w=v+dot(v,v.yzx+33.33);return fract((w.x+w.y)*w.z);}
 fn noise(p:vec2f)->f32 {let i=floor(p);let t=smoothstep(vec2f(0.),vec2f(1.),fract(p));return mix(mix(hash(i),hash(i+vec2f(1.,0.)),t.x),mix(hash(i+vec2f(0.,1.)),hash(i+1.),t.x),t.y);}
+// One reflected ray per polished surface. Work in object space so rotated
+// parts and non-uniformly scaled spheres retain their silhouettes.
+fn reflected_light(pos:vec3f,dir:vec3f,blur:f32)->vec3f {
+    let sky=linear(mix(s.horizon.rgb,s.zenith.rgb,pow(saturate(dir.y),0.78)));
+    let environment=mix(s.ambient.rgb*0.42,sky,smoothstep(-0.35,0.05,dir.y));
+    var result=environment;
+    var nearest=1e6;
+    for(var j=0u;j<u32(s.reflection.x);j++){
+        let item=s.reflectors[j];
+        let origin=(item.inverse_model*vec4f(pos,1.)).xyz;
+        let ray=(item.inverse_model*vec4f(dir,0.)).xyz;
+        var hit=-1.;
+        if item.tint_shape.w>0.5 {
+            let a=max(dot(ray,ray),1e-12);
+            let b=dot(origin,ray);
+            let disc=b*b-a*(dot(origin,origin)-0.25);
+            if disc>=0. { hit=(-b-sqrt(disc))/a; }
+        }else{
+            let inv=select(vec3f(-1.),vec3f(1.),ray>=vec3f(0.))/max(abs(ray),vec3f(1e-8));
+            let a=(-0.5-origin)*inv;
+            let b=(0.5-origin)*inv;
+            let near=min(a,b);
+            let far=max(a,b);
+            let entry=max(near.x,max(near.y,near.z));
+            if entry<=min(far.x,min(far.y,far.z)){hit=entry;}
+        }
+        if hit>0.001 && hit<nearest {
+            nearest=hit;
+            let surface=linear(item.tint_shape.rgb)*(s.ambient.rgb+vec3f(0.65));
+            result=mix(surface,environment,saturate(blur*blur+fog_amount(hit)));
+        }
+    }
+    return result;
+}
 @fragment fn fragment(v:Out)->@location(0) vec4f {
     let sun=normalize(s.light.xyz);
     let ray=normalize(v.world-s.eye.xyz*(s.inv*vec4f(0.,0.,1.,1.)).w);
@@ -142,6 +177,13 @@ fn noise(p:vec2f)->f32 {let i=floor(p);let t=smoothstep(vec2f(0.),vec2f(1.),frac
         let cone=smoothstep(lamp.cone.w,lamp.cone.w+0.05,dot(lamp.cone.xyz,-l));
         let fall=saturate(1.-len/lamp.pos.w);
         c+=albedo*lamp.tint.rgb*lamp.tint.a*fall*fall*cone*max(dot(n,l),0.);
+    }
+    if v.mirror.x>0. && s.reflection.y>0. {
+        let direction=reflect(-view_dir,face);
+        let env=reflected_light(v.world+face*0.002,direction,v.mirror.y);
+        let fresnel=pow(1.-saturate(dot(face,view_dir)),5.);
+        let amount=saturate(v.mirror.x*(1.+fresnel)*s.reflection.y*(1.-0.75*v.mirror.y));
+        c=mix(c,env,amount);
     }
     let grid=mask*select(0.,1.,n.y>0.99 && abs(v.world.y)<0.002);
     return vec4f(mix(aces(c*0.79)*(1.-0.018*grid),linear(s.fog_color.rgb),fog_amount(dist)),alpha);

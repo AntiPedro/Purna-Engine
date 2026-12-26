@@ -98,17 +98,32 @@ impl Editor {
         if std::mem::take(&mut self.bar.focus) {
             filter.request_focus()
         }
-        let Some(id) = self.selection else { return };
+        let Some(id) = self.selection else {
+            ui.add_space(18.);
+            ui.vertical_centered(|ui| {
+                ui.weak(tr("Select an object in Explorer or the viewport."));
+            });
+            return;
+        };
         let Some(class) = self.model.class(id) else {
             return;
         };
         let multiple = !self.history.extra.is_empty();
-        if multiple {
-            ui.weak(format!(
-                "{} selected · shared properties",
-                self.history.extra.len() + 1
-            ));
-        }
+        ui.horizontal(|ui| {
+            ui.add(icon(ui, class.name(), 18.));
+            if multiple {
+                ui.label(format!(
+                    "{} · {}",
+                    self.history.extra.len() + 1,
+                    tr("Shared properties")
+                ));
+            } else {
+                let name = self.model.name(id).unwrap_or_default();
+                ui.add(egui::Label::new(RichText::new(name).font(theme::font_sb(13.))).truncate())
+                    .on_hover_text(name);
+            }
+        });
+        ui.separator();
         if !multiple
             && self.play.is_none()
             && matches!(class, C::ParticleEmitter | C::Fire | C::Smoke | C::Sparkles)
@@ -182,9 +197,9 @@ impl Editor {
                         .position(|k| k == p.name)
                         .unwrap_or(usize::MAX)
                 });
-                if !q.is_empty()
-                    && props.is_empty()
-                    && !(group == "Data" && (matches("Name") || matches("ClassName")))
+                if props.is_empty()
+                    && !(group == "Permissions" && q.is_empty())
+                    && !(group == "Data" && !multiple && (matches("Name") || matches("ClassName")))
                 {
                     continue;
                 }
@@ -194,7 +209,8 @@ impl Editor {
                         .color(theme::pal().fg),
                 )
                 .default_open(
-                    group != "Permissions" && !layout.collapsed.iter().any(|k| k == group),
+                    !q.is_empty()
+                        || (group != "Permissions" && !layout.collapsed.iter().any(|k| k == group)),
                 )
                 .id_salt((id, group, q.is_empty()))
                 .show(ui, |ui| {
@@ -205,10 +221,13 @@ impl Editor {
                             "Unlocked"
                         });
                     }
-                    ui.spacing_mut().text_edit_width = 105.;
+                    let width = ui.available_width();
+                    ui.spacing_mut().text_edit_width = (width * 0.5).clamp(54., 160.);
+                    ui.spacing_mut().slider_width = (width * 0.5 - 46.).clamp(38., 112.);
                     ui.spacing_mut().interact_size.x = 32.;
                     egui::Grid::new((id, group))
-                        .min_col_width(84.)
+                        .min_col_width((width * 0.33).clamp(44., 84.))
+                        .max_col_width((width * 0.55).max(74.))
                         .spacing([10., 6.])
                         .striped(true)
                         .show(ui, |ui| {
@@ -277,7 +296,9 @@ impl Editor {
                                         }
                                     });
                                     if ui
-                                        .horizontal(|ui| edit_value(ui, p.name, &p.kind, &mut v))
+                                        .horizontal_wrapped(|ui| {
+                                            edit_value(ui, p.name, &p.kind, &mut v)
+                                        })
                                         .inner
                                         || changed
                                     {

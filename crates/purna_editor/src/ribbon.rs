@@ -44,6 +44,11 @@ fn choose(ui: &mut Ui, id: &str, x: &mut &'static str, all: &[&'static str]) {
 }
 /// A ribbon command: icon above a caption. The plate fades in on hover, the
 /// icon lifts a little and a toggled command keeps a stronger plate.
+/// Keep a hit target for the window picker even when localized labels expand.
+fn tab_gap(available: f32, tabs: f32, centered: f32) -> Option<f32> {
+    let spare = available - tabs - 48.;
+    (spare >= 0.).then_some(centered.max(0.).min(spare.max(0.)))
+}
 fn ribbon_button(ui: &mut Ui, label: &str, selected: bool) -> bool {
     let p = theme::pal();
     let caption = ui
@@ -159,6 +164,21 @@ impl Editor {
         self.session.dirty = true;
         Ok(())
     }
+    fn insert_mirror(&mut self) -> Result<()> {
+        self.insert(C::Part)?;
+        let id = self.selection.ok_or("Mirror missing")?;
+        for (key, value) in [
+            ("Size", Value::Vector3([8., 5., 0.2])),
+            ("Anchored", Value::Bool(true)),
+            ("Color", Value::Color3([0.26, 0.32, 0.4])),
+            ("Reflectance", Value::Number(0.96)),
+            ("ReflectionRoughness", Value::Number(0.04)),
+        ] {
+            self.model.set_property(id, key, value)?;
+        }
+        self.viewport.camera.place(&mut self.model, id, None)?;
+        Ok(())
+    }
     fn insert_drivable_seat(&mut self) -> Result<()> {
         self.insert(C::VehicleSeat)?;
         let id = self.selection.ok_or("Vehicle seat missing")?;
@@ -212,6 +232,16 @@ impl Editor {
                 ui,
                 egui::Button::image(kit::image("chevron-down", 13., theme::pal().muted)),
                 |ui| {
+                    if ui
+                        .button(tr("Mirror"))
+                        .on_hover_text(tr("Insert a polished, anchored panel"))
+                        .clicked()
+                    {
+                        let result = self.insert_mirror();
+                        self.result(result);
+                        ui.close_menu();
+                    }
+                    ui.separator();
                     for (shape, index) in [
                         ("Block", 0),
                         ("Sphere", 1),
@@ -499,6 +529,8 @@ impl Editor {
                             ui.checkbox(&mut self.bar.grid, tr("Grid"));
                             ui.checkbox(&mut self.bar.command, tr("Command Bar"));
                             ui.checkbox(&mut self.viewport.stats, "FPS / GPU");
+                            ui.separator();
+                            kit::caption(ui,tr("Rendering"));
 if ui.button(tr("Run Benchmark")).clicked(){match std::env::current_exe().and_then(|path| std::process::Command::new(path).arg("--bench").spawn()){Ok(_)=>self.panes.info("Benchmark launched in separate process • bench-result.txt / JSON"), Err(e)=>self.panes.error(e.to_string())} ui.close_menu();}
                             ui.checkbox(&mut self.viewport.x4, "MSAA 4×");
                             ui.checkbox(&mut self.viewport.bloom, "Bloom");
@@ -569,15 +601,10 @@ if ui.button(tr("Run Benchmark")).clicked(){match std::env::current_exe().and_th
                         theme::set_light(ui.ctx(), !light);
                     }
                     ui.add_space(4.);
-                    ui.label(
-                        egui::RichText::new(format!(
-                            "{}{}",
-                            self.filename(),
-                            if self.session.dirty { "  •" } else { "" }
-                        ))
-                        .font(theme::font_m(12.))
-                        .color(p.muted),
-                    );
+                    let filename=self.filename();
+                    let short=std::path::Path::new(filename).file_name().and_then(|s|s.to_str()).unwrap_or(filename);
+                    if self.session.dirty{dot(ui);}
+                    ui.add(egui::Label::new(egui::RichText::new(short).font(theme::font_m(12.)).color(p.muted)).truncate()).on_hover_text(filename);
                 });
             });
             ui.horizontal(|ui| {
@@ -629,12 +656,13 @@ if ui.button(tr("Run Benchmark")).clicked(){match std::env::current_exe().and_th
                 let labels: Vec<&str> = names.iter().map(|n| tr(n)).collect();
                 let total = kit::segmented_width(ui, &labels);
                 let gap = ui.max_rect().center().x - total / 2. - ui.cursor().left();
-                if gap > 0. {
-                    ui.add_space(gap);
+                if let Some(space)=tab_gap(ui.available_width(),total,gap){
+                    ui.add_space(space);
+                    let options:Vec<_>=names.into_iter().zip(labels).collect();
+                    kit::segmented(ui,&mut self.bar.tab,&options);
+                }else{
+                    choose(ui,"ribbon-section",&mut self.bar.tab,&names);
                 }
-                let options: Vec<(&'static str, &str)> =
-                    names.iter().copied().zip(labels.iter().copied()).collect();
-                kit::segmented(ui, &mut self.bar.tab, &options);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     egui::menu::menu_custom_button(
                         ui,
@@ -671,7 +699,7 @@ if ui.button(tr("Run Benchmark")).clicked(){match std::env::current_exe().and_th
                 .inner_margin(egui::Margin::symmetric(2, 5))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    egui::ScrollArea::horizontal()
+                    egui::ScrollArea::horizontal().id_salt(("tools",self.bar.tab))
                         .auto_shrink([false, true])
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
@@ -841,5 +869,28 @@ fn driving_preset_is_dynamic_and_persistent() -> Result<()> {
         .ok_or("seat")?;
     assert_eq!(d.property(id, "Anchored"), Some(&Value::Bool(false)));
     assert_eq!(d.property(id, "Size"), Some(&Value::Vector3([4., 1., 6.])));
+    Ok(())
+}
+
+#[test]
+fn narrow_ribbon_keeps_panel_menu_reachable() {
+    assert_eq!(tab_gap(280., 330., 80.), None);
+    assert_eq!(tab_gap(400., 330., 80.), Some(22.));
+    assert_eq!(tab_gap(800., 330., 80.), Some(80.));
+}
+
+#[test]
+fn mirror_preset_is_anchored_and_undoable() -> Result<()> {
+    let mut e = Editor::default();
+    e.model.begin_edit();
+    e.insert_mirror()?;
+    let id = e.selection.ok_or("missing mirror")?;
+    assert_eq!(e.model.property(id, "Anchored"), Some(&Value::Bool(true)));
+    assert_eq!(
+        e.model.property(id, "Reflectance"),
+        Some(&Value::Number(0.96))
+    );
+    e.model.end_edit().apply(&mut e.model);
+    assert!(e.model.class(id).is_none());
     Ok(())
 }

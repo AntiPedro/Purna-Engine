@@ -1055,6 +1055,8 @@ const fn p(name: &'static str, category: &'static str, kind: PropKind) -> PropDe
 }
 
 const PART_PROPS: &[PropDef] = &[
+    num("Reflectance", "Appearance", 0.),
+    num("ReflectionRoughness", "Appearance", 0.),
     p("CastShadow", "Appearance", PropKind::Bool(true)),
     p("Color", "Appearance", PropKind::Color3([0.63, 0.65, 0.68])),
     p("Material", "Appearance", PropKind::Enum(MATERIALS, 0)),
@@ -1463,6 +1465,7 @@ const SUN_RAYS_PROPS: &[PropDef] = &[
     p("Spread", "Appearance", PropKind::Number(1.)),
 ];
 const LIGHTING_PROPS: &[PropDef] = &[
+    num("EnvironmentSpecularScale", "Appearance", 1.),
     p("ShadowSoftness", "Appearance", PropKind::Number(0.6)),
     p("Brightness", "Appearance", PropKind::Number(2.0)),
     p("ClockTime", "Appearance", PropKind::Number(14.0)),
