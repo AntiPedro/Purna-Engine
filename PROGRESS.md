@@ -459,3 +459,8 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Yansıma ayarları Türkçeleştirildi. Son revizyonda yerel derleme veya test yok. CI için PR #22.
 
 - Yansımalar gökyüzü, yerel ışık, neon ve silindir kesişimi kullanıyor. 32 nesne ve tek yansıma sınırı sürüyor. Yerel derleme yok.
+
+## Yansımalarda güneş gölgesi
+
+- Aynada görünen yüzeyler artık güneş gölgesi alıyor; güneş gölgesi kenarları 3x3 örneklemeyle yumuşatıldı.
+- Yerelde derlenmedi; doğrulama CI'da. Ekranda gözle kontrol edilmedi.
