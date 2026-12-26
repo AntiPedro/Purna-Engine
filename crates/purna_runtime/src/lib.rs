@@ -40,6 +40,8 @@ pub struct Play {
     pub output: Vec<(&'static str, Message)>,
     /// Elapsed simulation steps.
     pub ticks: u64,
+    /// Wall time per call to advance, excluding rendering and audio.
+    pub frame_ms: [f64; 2],
     network: network::Bridge,
     /// Whether the scene has a ClickDetector, so hosts only pick under the cursor when needed.
     pub detectors: bool,
@@ -85,6 +87,7 @@ impl Play {
             paused: false,
             output: vec![("Studio", Message::Print("Play started".into()))],
             ticks: 0,
+            frame_ms: [0.; 2],
             network: Default::default(),
             networked: false,
             detectors: has_detectors(d),
@@ -157,6 +160,7 @@ impl Play {
     }
     /// Advance a bounded number of fixed steps; consume mouse motion once.
     pub fn advance(&mut self, d: &mut DataModel, dt: f64, input: &Input<'_>) {
+        self.frame_ms = [0.; 2];
         if self.paused || !dt.is_finite() {
             return;
         }
@@ -165,6 +169,7 @@ impl Play {
         for (a, b) in self.mouse.iter_mut().zip(input.mouse) {
             *a += b;
         }
+        let frame_start = std::time::Instant::now();
         while self.acc >= DT {
             self.acc -= DT;
             self.ticks += 1;
@@ -189,7 +194,9 @@ impl Play {
             self.physics.running = flag("Sprinting");
             self.physics.crouch = flag("Crouching");
             let jump = flag("Jump");
+            let start = std::time::Instant::now();
             self.physics.advance(d, root, DT as f32, dir, jump);
+            self.frame_ms[0] += start.elapsed().as_secs_f64() * 1000.;
             let logs = self.server.post_simulation(d, DT as f32);
             self.log("Server", logs);
             let logs = self.client.post_simulation(d, DT as f32);
@@ -205,6 +212,7 @@ impl Play {
                 self.detectors = has_detectors(d);
             }
         }
+        self.frame_ms[1] = (frame_start.elapsed().as_secs_f64() * 1000. - self.frame_ms[0]).max(0.);
     }
     /// Moves queued remote events, invokes and signals between the server and client VMs.
     fn pump(&mut self, d: &mut DataModel) {
@@ -504,3 +512,16 @@ fn resident_mb() -> f64 {
 }
 #[cfg(test)]
 mod example_tests;
+
+#[test]
+fn paused_play_clears_frame_timings() -> Result<(), Box<dyn std::error::Error>> {
+    let mut m = DataModel::new();
+    clear_starter_script(&mut m);
+    let mut sim = Play::start(&mut m, Mode::Test)?;
+    sim.advance(&mut m, 1. / 60., &Input::default());
+    assert!(sim.frame_ms.iter().all(|ms| ms.is_finite() && *ms >= 0.));
+    sim.paused = true;
+    sim.advance(&mut m, 1. / 60., &Input::default());
+    assert_eq!(sim.frame_ms, [0.; 2]);
+    Ok(())
+}

@@ -171,6 +171,12 @@ impl Editor {
                     "Shadow {a:.2}  Scene {b:.2} ms"
                 ))
             );
+            let text = if let Some(play) = &self.play {
+                let [physics, other] = play.sim.frame_ms;
+                format!("{text}\nPhysics {physics:.2} ms  Other sim {other:.2} ms")
+            } else {
+                text
+            };
             let galley = painter.layout(text, theme::mono(12.), p.fg, f32::INFINITY);
             let card = egui::Rect::from_min_size(
                 egui::pos2(rect.right() - 12. - galley.size().x - 24., rect.top() + 12.),

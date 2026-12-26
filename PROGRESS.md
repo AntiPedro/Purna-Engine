@@ -629,3 +629,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Assets proje klasöründeki medya ve modelleri listeler. C++ araması ilk 100 eşleşmeye gider. ServerStorage/StudioTemplates içindeki şablonlar bağımsız kopya olarak eklenir, canlı bağlantı yok.
 
 - Sound için Part ve Attachment konumuna göre dört uzaklık eğrisi. Depodaki şablon sesleri çalmaz. Donanım hoparlöründe dinlenmedi.
+
+- FPS/GPU panelinde fizik ve kalan simülasyon süreleri ayrı gösteriliyor. Duraklatma testi eklendi.
