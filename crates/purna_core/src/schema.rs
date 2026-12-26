@@ -10,6 +10,7 @@ pub enum Support {
 }
 /// Classes implemented natively after the imported catalog was written.
 const NATIVE: &[&str] = &[
+    "Water",
     "WedgePart",
     "CornerWedgePart",
     "TrussPart",

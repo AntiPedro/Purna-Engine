@@ -667,3 +667,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Properties: Water hazır ayarları ve tam dosya yolu ile doku gömme. PNG/JPG yolu ve kaydetme testi eklendi.
 
 - Vulkan CI: kırılma için sahne rengi okuması geri eklendi. LOD ve streaming artık world ölçeğini kullanıyor.
+
+- Water sınıfı C++ oluşturma için native listesine eklendi. Vulkan kontrolleri seri ve ayrıntılı, tüm çalışma alanı testleri korunuyor.
