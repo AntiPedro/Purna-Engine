@@ -160,3 +160,10 @@ The grid is sampled from the current collision world on every search, so moved o
 obstacles apply immediately. Agent options: `AgentRadius`, `AgentHeight`, `AgentStep`,
 `AgentMaxSlope`, `Ignore`. Noises stay within the script side that made them.
 Example: `examples/cpp/chaser.cpp`.
+
+## Particles
+
+`ParticleEmitter` adds `SizeCurve` (`"0 1; 1 3"`), `TransparencyCurve` and `ColorCurve`
+(`"0 1 1 0; 1 1 0 0"`, time then RGB), with time 0..1 over each particle's life.
+`LightEmission` blends from normal (0) to additive (1). `Acceleration` is gravity.
+`emitter.Call("Emit", {40})` bursts. Fire, smoke, sparks and pickup: `examples/cpp/particles.cpp`.

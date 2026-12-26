@@ -572,3 +572,24 @@ fn chaser_example_walks_around_the_wall_to_the_player() {
     let end = at(&d);
     assert!(end[2] > 8., "did not arrive: {end:?}");
 }
+
+#[test]
+fn particle_example_creates_the_four_effects() {
+    let source = include_str!("../../../examples/cpp/particles.cpp");
+    let Some(wasm) = compile("Particles", source) else {
+        return;
+    };
+    let mut vm = Runtime::new().unwrap();
+    let mut d = DataModel::new();
+    let ws = d.service(C::Workspace);
+    let logs = vm.run_wasm(&mut d, None, "Particles", &wasm);
+    assert!(logs.is_empty(), "{:?}", prints(&logs));
+    for name in ["Fire", "Smoke", "Sparks", "Pickup"] {
+        let base = d.child(ws, &format!("{name}Base")).expect("base");
+        let emitter = d.child(base, name).expect("emitter");
+        let Some(Value::Text(curve)) = d.property(emitter, "SizeCurve") else {
+            panic!("{name} has no curve")
+        };
+        assert!(purna_core::anim::sample_curve::<1>(curve, 0.5).is_some());
+    }
+}

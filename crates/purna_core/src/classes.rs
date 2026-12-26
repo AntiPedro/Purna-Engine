@@ -1725,6 +1725,9 @@ const FIRE_PROPS: &[PropDef] = &[
     p("Size", "Appearance", PropKind::Number(5.)),
     p("Heat", "Appearance", PropKind::Number(9.)),
     p("TimeScale", "Behavior", PropKind::Number(1.)),
+    text("SizeCurve", "Curves", ""),
+    text("TransparencyCurve", "Curves", ""),
+    text("ColorCurve", "Curves", ""),
 ];
 const SMOKE_PROPS: &[PropDef] = &[
     p("Enabled", "Behavior", PropKind::Bool(true)),

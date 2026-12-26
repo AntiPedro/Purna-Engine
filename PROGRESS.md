@@ -538,3 +538,10 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Kalan: pişirilmiş navmesh yok (her aramada örneklenir), zıplama bağlantısı yok, NPC
   Humanoid:MoveTo yok, yol yumuşatma yalnız doğrusal nokta atma.
 - Doğrulanmadı: büyük haritada süre ölçülmedi; Terrain üzerinde test yok.
+
+## feat/eksikler — Aşama 5: parçacıklar
+
+- Yapıldı: ömür eğrileri (boyut, saydamlık, renk), `LightEmission` ile eklemeli karışım,
+  ateş/duman/kıvılcım/toplama örneği (`examples/cpp/particles.cpp`).
+- Kalan: parçacıklar hâlâ egui üzerinde çizilir (derinlik yalnız merkez testi), eğri editörü yok.
+- Doğrulanmadı: görünüm gözle kontrol edilmedi.

@@ -72,3 +72,44 @@ fn layer_and_goal_text_round_trips() {
     assert_eq!(goals.len(), 1);
     assert_eq!(goals[0].target, [1., 2., 3.]);
 }
+
+/// A lifetime curve written as `time value...; time value...`, for example
+/// `0 1; 0.5 3; 1 0` (size) or `0 1 1 0; 1 1 0 0` (color). Returns the value at `u`,
+/// linearly interpolated and held outside the keys, or `None` for an empty or invalid curve.
+pub fn sample_curve<const N: usize>(text: &str, u: f32) -> Option<[f32; N]> {
+    let mut previous: Option<(f32, [f32; N])> = None;
+    for key in text.split(';').filter(|k| !k.trim().is_empty()).take(32) {
+        let mut numbers = key.split_whitespace().map(|n| n.parse::<f32>().ok());
+        let time = numbers.next()??;
+        let mut value = [0.; N];
+        for slot in &mut value {
+            *slot = numbers.next()??;
+        }
+        if !time.is_finite() || value.iter().any(|v| !v.is_finite()) {
+            return None;
+        }
+        if u <= time {
+            return Some(match previous {
+                Some((t, a)) if time > t => {
+                    let k = (u - t) / (time - t);
+                    std::array::from_fn(|i| a[i] + (value[i] - a[i]) * k)
+                }
+                _ => value,
+            });
+        }
+        previous = Some((time, value));
+    }
+    previous.map(|p| p.1)
+}
+#[test]
+fn curves_interpolate_and_clamp() {
+    let size = "0 1; 0.5 3; 1 0";
+    assert_eq!(sample_curve::<1>(size, 0.25), Some([2.]));
+    assert_eq!(sample_curve::<1>(size, 2.), Some([0.]));
+    assert_eq!(
+        sample_curve::<3>("0 1 0 0; 1 0 0 1", 0.5),
+        Some([0.5, 0., 0.5])
+    );
+    assert_eq!(sample_curve::<1>("", 0.5), None);
+    assert_eq!(sample_curve::<1>("nonsense", 0.5), None);
+}
