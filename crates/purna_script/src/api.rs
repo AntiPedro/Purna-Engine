@@ -435,6 +435,20 @@ impl Api {
             if old == Some(&next) {
                 return Ok(());
             }
+            if matches!(c, C::IntConstrainedValue | C::DoubleConstrainedValue)
+                && matches!(k, "MinValue" | "MaxValue" | "Value")
+            {
+                let keys = ["MinValue", "MaxValue", "Value"];
+                let before = keys.map(|key| d.property(id, key).cloned());
+                d.set_property(id, k, next)?;
+                let changed = keys.map(|key| d.property(id, key).cloned());
+                for ((key, from), to) in keys.into_iter().zip(before).zip(changed) {
+                    if from != to {
+                        self.changed(id, key);
+                    }
+                }
+                return Ok(());
+            }
             d.set_property(id, k, next)?;
         }
         self.changed(id, k);

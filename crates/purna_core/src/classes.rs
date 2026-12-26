@@ -154,6 +154,8 @@ pub enum ClassName {
     AudioFader,
     AudioLimiter,
     AudioFilter,
+    IntConstrainedValue,
+    DoubleConstrainedValue,
 }
 
 impl ClassName {
@@ -312,6 +314,8 @@ impl ClassName {
         ClassName::AudioFader,
         ClassName::AudioLimiter,
         ClassName::AudioFilter,
+        ClassName::IntConstrainedValue,
+        ClassName::DoubleConstrainedValue,
     ];
 
     /// The class name as shown to users.
@@ -428,6 +432,8 @@ impl ClassName {
             ClassName::AudioFader => "AudioFader",
             ClassName::AudioLimiter => "AudioLimiter",
             ClassName::AudioFilter => "AudioFilter",
+            ClassName::IntConstrainedValue => "IntConstrainedValue",
+            ClassName::DoubleConstrainedValue => "DoubleConstrainedValue",
 
             ClassName::BodyForce => "BodyForce",
             ClassName::BodyVelocity => "BodyVelocity",
@@ -480,6 +486,8 @@ impl ClassName {
         matches!(
             self,
             IntValue
+                | IntConstrainedValue
+                | DoubleConstrainedValue
                 | NumberValue
                 | StringValue
                 | BoolValue
@@ -532,8 +540,17 @@ impl ClassName {
             | Torque | BodyForce | BodyVelocity | BodyAngularVelocity | BodyPosition => {
                 Some("Physics")
             }
-            IntValue | NumberValue | StringValue | BoolValue | ObjectValue | Color3Value
-            | Vector3Value | CFrameValue | Configuration => Some("Values"),
+            IntValue
+            | IntConstrainedValue
+            | DoubleConstrainedValue
+            | NumberValue
+            | StringValue
+            | BoolValue
+            | ObjectValue
+            | Color3Value
+            | Vector3Value
+            | CFrameValue
+            | Configuration => Some("Values"),
             RemoteEvent | RemoteFunction | BindableEvent | BindableFunction => Some("Events"),
             TextBox
             | ImageButton
@@ -743,8 +760,16 @@ impl ClassName {
                     Part | MeshPart | SpawnLocation | Attachment | Model | Folder
                 )
             }
-            IntValue | NumberValue | StringValue | BoolValue | ObjectValue | Color3Value
-            | Vector3Value | CFrameValue => {
+            IntValue
+            | IntConstrainedValue
+            | DoubleConstrainedValue
+            | NumberValue
+            | StringValue
+            | BoolValue
+            | ObjectValue
+            | Color3Value
+            | Vector3Value
+            | CFrameValue => {
                 return matches!(
                     self,
                     Workspace
@@ -921,6 +946,14 @@ impl ClassName {
     /// The editable properties of this class, in display order.
     pub fn schema(self) -> &'static [PropDef] {
         match self {
+            ClassName::IntConstrainedValue | ClassName::DoubleConstrainedValue => {
+                const RANGE: &[PropDef] = &[
+                    num("MinValue", "Data", 0.),
+                    num("MaxValue", "Data", 100.),
+                    num("Value", "Data", 0.),
+                ];
+                RANGE
+            }
             ClassName::NumberValue => {
                 const PROPS: &[PropDef] = &[p("Value", "Data", PropKind::Number(0.))];
                 PROPS

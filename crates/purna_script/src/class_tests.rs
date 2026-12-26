@@ -1011,3 +1011,33 @@ fn sound_insert_chain_round_trip() {
         assert_eq!(saved.property(effect, "Priority"), Some(&Value::Number(7.)));
     }
 }
+
+#[test]
+fn bounded_numbers_round_clamp_and_reload() {
+    let mut d = DataModel::new();
+    let mut vm = Runtime::new().unwrap();
+    let src = cpp!(
+        r#"
+ auto lives=make("IntConstrainedValue");
+ lives["MinValue"]=2;
+ lives["MaxValue"]=6;
+ lives["Value"]=4.7;
+ P(num(lives,"Value"));
+ lives["MaxValue"]=3;
+ auto fuel=make("DoubleConstrainedValue");
+ fuel["Name"]="Tank";
+ fuel["MaxValue"]=-2.5;
+ fuel["MinValue"]=-12;
+ fuel["Value"]=-1;
+ P(num(lives,"Value"),num(fuel,"Value"));
+ "#
+    );
+    assert_eq!(
+        vm.run(&mut d, None, src),
+        [Message::Print("5".into()), Message::Print("3 -2.5".into())]
+    );
+    let saved = DataModel::from_purna(&d.to_purna().unwrap()).unwrap();
+    let tank = saved.child(saved.service(C::Workspace), "Tank").unwrap();
+    assert_eq!(saved.property(tank, "Value"), Some(&Value::Number(-2.5)));
+    assert_eq!(saved.property(tank, "MinValue"), Some(&Value::Number(-12.)));
+}

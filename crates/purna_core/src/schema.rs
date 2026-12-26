@@ -64,6 +64,8 @@ const PARTIAL: &[&str] = &[
     "AudioFader",
     "AudioLimiter",
     "AudioFilter",
+    "DoubleConstrainedValue",
+    "IntConstrainedValue",
     "BodyForce",
     "BodyVelocity",
     "BodyAngularVelocity",
