@@ -945,3 +945,39 @@ fn nav_cost() {
         );
     }
 }
+
+#[test]
+fn streaming_freezes_far_bodies_and_resumes_them() {
+    let mut d = DataModel::new();
+    let player = spawn(&mut d);
+    let far = block(&mut d, [500., 20., 0.]);
+    let near = block(&mut d, [20., 20., 0.]);
+    let ws = d.service(C::Workspace);
+    d.set_property(ws, "StreamingEnabled", Value::Bool(true))
+        .unwrap();
+    d.set_property(ws, "StreamingTargetRadius", Value::Number(100.))
+        .unwrap();
+    let mut w = World::default();
+    for _ in 0..30 {
+        w.advance(&mut d, Some(player), 1. / 60., [0.; 2], false);
+    }
+    assert_eq!(vector(&d, far, "Position")[1], 20.);
+    assert!(vector(&d, near, "Position")[1] < 19.);
+    d.set_property(ws, "StreamingEnabled", Value::Bool(false))
+        .unwrap();
+    for _ in 0..30 {
+        w.advance(&mut d, Some(player), 1. / 60., [0.; 2], false);
+    }
+    assert!(vector(&d, far, "Position")[1] < 19.);
+}
+#[test]
+fn anchored_parts_beyond_the_body_limit_still_collide() {
+    let mut d = DataModel::new();
+    for i in 0..6100 {
+        let id = block(&mut d, [i as f32 * 3., 0., 0.]);
+        d.set_property(id, "Anchored", Value::Bool(true)).unwrap();
+    }
+    let mut w = World::default();
+    w.refresh_queries(&d);
+    assert!(w.raycast([6099. * 3., 10., 0.], [0., -20., 0.]).is_some());
+}

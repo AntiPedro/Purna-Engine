@@ -195,6 +195,8 @@ pub struct World {
     cursor: u64,
     hierarchy: u64,
     mobile: BTreeSet<InstanceId>,
+    /// Bodies frozen because they are outside `Workspace.StreamingTargetRadius`.
+    frozen: BTreeSet<InstanceId>,
     bindings: bindings::Bindings,
     sim: PhysicsWorld,
     links: BTreeMap<InstanceId, Link>,
@@ -238,6 +240,7 @@ impl Default for World {
             cursor: 0,
             hierarchy: 0,
             mobile: Default::default(),
+            frozen: Default::default(),
             bindings: Default::default(),
             links: BTreeMap::new(),
             ids: HashMap::new(),
@@ -267,6 +270,8 @@ impl Default for World {
         }
     }
 }
+/// Most unanchored parts simulated at once.
+const MAX_DYNAMIC: usize = 6000;
 fn vector(d: &DataModel, id: InstanceId, key: &str) -> [f32; 3] {
     match d.property(id, key) {
         Some(Value::Vector3(a)) => *a,
@@ -592,6 +597,9 @@ impl World {
             let mut candidates = parts(d);
             candidates
                 .sort_by_key(|id| (Some(*id) != self.player, !self.links.contains_key(id), *id));
+            // The body limit counts unanchored parts only, so a large static world keeps all
+            // of its collision.
+            let mut dynamic = 0;
             let all: BTreeSet<_> = candidates
                 .into_iter()
                 .filter(|&id| {
@@ -603,9 +611,12 @@ impl World {
                     let key = vector(d, id, "Position").map(|n| n.floor() as i32);
                     let n = cells.entry(key).or_default();
                     *n += 1;
-                    *n <= 64 || self.links.contains_key(&id)
+                    if *n > 64 && !self.links.contains_key(&id) {
+                        return false;
+                    }
+                    dynamic += 1;
+                    dynamic <= MAX_DYNAMIC
                 })
-                .take(6000)
                 .collect();
             self.humanoids = humanoids(d);
             self.mobile.retain(|id| all.contains(id));
@@ -986,6 +997,39 @@ impl World {
         self.sim.bodies[body].set_next_kinematic_translation(next);
     }
     /// Read-only poses from the last two simulation samples. Never feed back into the solver.
+    /// Freeze unanchored bodies far from the player and resume them when the player returns.
+    /// Frozen bodies keep their velocity and take no part in contacts or queries.
+    fn stream(&mut self, d: &DataModel, player: Option<InstanceId>) {
+        let workspace = d.service(C::Workspace);
+        let center = player
+            .filter(|_| d.property(workspace, "StreamingEnabled") == Some(&Value::Bool(true)))
+            .and_then(|id| Some((id, self.sim.bodies[self.links.get(&id)?.body].translation())));
+        let Some((player, center)) = center else {
+            for id in std::mem::take(&mut self.frozen) {
+                if let Some(link) = self.links.get(&id) {
+                    self.sim.bodies[link.body].set_enabled(true);
+                }
+            }
+            return;
+        };
+        let radius = match d.property(workspace, "StreamingTargetRadius") {
+            Some(Value::Number(n)) if n.is_finite() => n.clamp(64., 1e6) as f32,
+            _ => 1024.,
+        };
+        for &id in &self.mobile {
+            let Some(link) = self.links.get(&id) else {
+                continue;
+            };
+            let body = &mut self.sim.bodies[link.body];
+            let distance = body.translation().distance(center);
+            if distance > radius && id != player {
+                body.set_enabled(false);
+                self.frozen.insert(id);
+            } else if distance < radius * 0.9 && self.frozen.remove(&id) {
+                body.set_enabled(true);
+            }
+        }
+    }
     pub fn presentation(
         &self,
         alpha: f32,
@@ -1070,6 +1114,7 @@ impl World {
         self.update_ragdolls(d);
         self.sync(d);
         self.join_ragdolls(d);
+        self.stream(d, player);
         for substep in 0..count {
             if let Some(l) = player.and_then(|id| self.links.get(&id)) {
                 let rb = &self.sim.bodies[l.body];
@@ -1145,7 +1190,7 @@ impl World {
                 continue;
             };
             let rb = &self.sim.bodies[l.body];
-            if rb.is_fixed() || rb.is_sleeping() {
+            if rb.is_fixed() || rb.is_sleeping() || !rb.is_enabled() {
                 continue;
             }
             let (x, y, z) = rb.rotation().to_euler(EulerRot::XYZ);
