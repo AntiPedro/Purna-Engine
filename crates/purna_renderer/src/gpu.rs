@@ -233,6 +233,8 @@ pub struct Renderer {
     pub submitted: [u64; 2],
     /// Enable shadow casters.
     pub shadows: bool,
+    /// Honour `Workspace.StreamingEnabled`. Off while editing, so no part is hidden.
+    pub streaming: bool,
     /// Bright-pass halo after tone mapping.
     pub bloom: bool,
     /// Apply a mild saturation and contrast adjustment.
@@ -467,6 +469,7 @@ impl Renderer {
             passes: None,
             submitted: [0; 2],
             shadows: true,
+            streaming: true,
             bloom: false,
             grade: false,
             post: None,
@@ -799,8 +802,8 @@ impl Renderer {
                 _ => default,
             };
             let workspace = model.service(C::Workspace);
-            let streaming = (model.property(workspace, "StreamingEnabled")
-                == Some(&Value::Bool(true)))
+            let streaming = (self.streaming
+                && model.property(workspace, "StreamingEnabled") == Some(&Value::Bool(true)))
             .then(|| number(workspace, "StreamingTargetRadius", 1024.).max(64.));
             let detail =
                 model.property(lighting_node, "LevelOfDetail") != Some(&Value::Bool(false));
