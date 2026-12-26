@@ -231,6 +231,9 @@ pub struct Renderer {
     /// Apply a mild saturation and contrast adjustment.
     pub grade: bool,
     post: Option<post::Post>,
+    particles: Option<sprites::Sprites>,
+    /// World-space particles drawn by the next frames.
+    pub sprites: Vec<Sprite>,
     world: World,
     /// CPU milliseconds for sync, culling, shadow lists + encoding, and scene encoding.
     pub cpu_ms: [f64; 4],
@@ -460,6 +463,8 @@ impl Renderer {
             bloom: false,
             grade: false,
             post: None,
+            particles: None,
+            sprites: vec![],
             world: World::default(),
             cpu_ms: [0.; 4],
             display: Vec::new(),
@@ -1059,6 +1064,13 @@ impl Renderer {
         if let Some(p) = &self.post {
             p.set(q, &effects);
         }
+        if !self.sprites.is_empty() && self.particles.is_none() {
+            let samples = if self.msaa.is_some() { 4 } else { 1 };
+            self.particles = Some(sprites::Sprites::new(d, COLOR, DEPTH, samples));
+        }
+        if let Some(p) = &mut self.particles {
+            p.prepare(q, &self.sprites, vp, camera.eye);
+        }
         let prepared = self.prepared.as_ref().ok_or("Missing scene buffers")?;
         let (buffer, batches, transparent) =
             (&prepared.vertices, &prepared.batches, prepared.transparent);
@@ -1176,7 +1188,26 @@ impl Renderer {
                 self.submitted[1] += (v.len() / 3) as u64 * i.len() as u64;
             }
             pass.set_bind_group(1, &prepared.object_groups[0], &[]);
-            for (v, i) in solid[..1].iter().chain(glass) {
+            for (v, i) in &solid[..1] {
+                pass.draw_indexed(v.clone(), 0, i.clone());
+                self.submitted[0] += 1;
+                self.submitted[1] += (v.len() / 3) as u64 * i.len() as u64;
+            }
+            // After the sky, which would otherwise paint over them, and before glass so
+            // that panes tint particles behind them.
+            if let Some(p) = &self.particles {
+                let drawn = p.draw(&mut pass);
+                if drawn > 0 {
+                    self.submitted[0] += 1;
+                    self.submitted[1] += 2 * u64::from(drawn);
+                    pass.set_pipeline(&self.pipeline);
+                    pass.set_bind_group(0, &self.group, &[]);
+                    pass.set_bind_group(1, &prepared.object_groups[0], &[]);
+                    pass.set_bind_group(2, &self.textures.group, &[]);
+                    pass.set_vertex_buffer(0, buffer.slice(..));
+                }
+            }
+            for (v, i) in glass {
                 pass.draw_indexed(v.clone(), 0, i.clone());
                 self.submitted[0] += 1;
                 self.submitted[1] += (v.len() / 3) as u64 * i.len() as u64;

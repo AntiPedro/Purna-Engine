@@ -10,6 +10,8 @@ mod materials;
 mod mesh;
 mod post;
 mod skin;
+mod sprites;
+pub use sprites::{Sprite, CROSS, DISC};
 mod spatial;
 mod textures;
 pub use glam;

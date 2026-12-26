@@ -459,3 +459,37 @@ fn exposure_and_mapper_change_the_same_surface() {
     m.set_property(fx, "Enabled", Value::Bool(false)).unwrap();
     assert_eq!(sample(&mut r, &m), before);
 }
+
+/// Particles respect the depth buffer: a wall in front hides them, one behind does not.
+#[test]
+fn particles_are_depth_tested_against_the_scene() {
+    let Some(g) = gpu() else { return };
+    let camera = test_camera();
+    let size = [160, 90];
+    let centre = 45 * 160 + 80;
+    let mut m = empty_scene();
+    let wall = red_part(&mut m, C::Part, [0., 0., 50.], [20., 20., 1.]);
+    let mut r = Renderer::new(&g.d);
+    let towards = (Vec3::new(0., 0., 50.) - camera.eye).normalize();
+    let sprite = |distance: f32| Sprite {
+        position: (camera.eye + towards * distance).to_array(),
+        radius: distance * 0.1,
+        color: [0, 255, 0, 255],
+        rotation: 0.,
+        shape: crate::DISC,
+        glow: 0.,
+        texture: None,
+    };
+    let reach = camera.eye.distance(Vec3::new(0., 0., 50.));
+    let green = |p: [u8; 4]| p[1] > 200 && p[0] < 60;
+    r.sprites = vec![sprite(reach * 0.5)];
+    let image = render(&g, &mut r, &m, camera, size);
+    assert!(green(image[centre]), "{:?}", image[centre]);
+    r.sprites = vec![sprite(reach * 1.5)];
+    let image = render(&g, &mut r, &m, camera, size);
+    assert!(red(image[centre]), "{:?}", image[centre]);
+    // Against the open sky the far sprite is still there.
+    m.destroy(wall).unwrap();
+    let image = render(&g, &mut r, &m, camera, size);
+    assert!(green(image[centre]), "{:?}", image[centre]);
+}
