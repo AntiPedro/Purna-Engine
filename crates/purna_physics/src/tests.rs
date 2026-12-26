@@ -1056,3 +1056,82 @@ fn stream_cost() {
         );
     }
 }
+
+#[test]
+fn anchored_frozen_part_rejoins_queries_and_deletion_forgets_stream_state() {
+    let mut d = DataModel::new();
+    let player = spawn(&mut d);
+    let far = block(&mut d, [500., 20., 0.]);
+    let ws = d.service(C::Workspace);
+    d.set_property(ws, "StreamingEnabled", Value::Bool(true))
+        .unwrap();
+    d.set_property(ws, "StreamingTargetRadius", Value::Number(100.))
+        .unwrap();
+    let mut w = World::default();
+    w.advance(&mut d, Some(player), 1. / 60., [0.; 2], false);
+    assert!(w.frozen.contains(&far));
+    d.set_property(far, "Anchored", Value::Bool(true)).unwrap();
+    w.advance(&mut d, Some(player), 1. / 60., [0.; 2], false);
+    assert!(w.sim.bodies[w.links[&far].body].is_enabled());
+    assert!(!w.frozen.contains(&far));
+    d.set_property(far, "Anchored", Value::Bool(false)).unwrap();
+    w.advance(&mut d, Some(player), 1. / 60., [0.; 2], false);
+    assert!(w.frozen.contains(&far));
+    d.destroy(far).unwrap();
+    w.advance(&mut d, Some(player), 1. / 60., [0.; 2], false);
+    assert!(!w.frozen.contains(&far));
+}
+
+#[test]
+fn jump_path_and_auto_jump_cross_a_short_gap() {
+    let mut d = DataModel::new();
+    clear_workspace(&mut d);
+    let ws = d.service(C::Workspace);
+    for z in [0., 12.] {
+        let floor = block(&mut d, [0., -1., z]);
+        d.set_property(floor, "Size", Value::Vector3([12., 2., 10.5]))
+            .unwrap();
+        d.set_property(floor, "Anchored", Value::Bool(true))
+            .unwrap();
+    }
+    let mut w = World::default();
+    w.sync(&d);
+    w.refresh_queries(&d);
+    let find = |jump| {
+        w.find_path(
+            [0., 1., 0.],
+            [0., 1., 12.],
+            &Agent {
+                jump,
+                ..Default::default()
+            },
+            &Default::default(),
+        )
+    };
+    assert!(find(0.).is_empty());
+    let path = find(5.);
+    assert!(path.iter().any(|p| p[1] > 1.), "{path:?}");
+    let model = d.create(C::Model, ws).unwrap();
+    let root = d.create(C::Part, model).unwrap();
+    d.set_name(root, "HumanoidRootPart").unwrap();
+    d.set_property(root, "Size", Value::Vector3([2., 4., 1.]))
+        .unwrap();
+    d.set_property(root, "Position", Value::Vector3([0., 2.05, 0.]))
+        .unwrap();
+    d.set_property(root, "Anchored", Value::Bool(true)).unwrap();
+    let h = d.create(C::Humanoid, model).unwrap();
+    d.set_property(h, "MoveTarget", Value::Vector3([0., 2., 12.]))
+        .unwrap();
+    d.set_property(h, "Moving", Value::Bool(true)).unwrap();
+    d.set_property(h, "AutoJump", Value::Bool(true)).unwrap();
+    let mut highest = 0f32;
+    for _ in 0..360 {
+        run(&mut w, &mut d, 1);
+        highest = highest.max(vector(&d, root, "Position")[1]);
+    }
+    let end = vector(&d, root, "Position");
+    assert!(
+        highest > 3. && end[2] > 11. && end[1] > 1.,
+        "{highest} {end:?}"
+    );
+}

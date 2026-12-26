@@ -104,8 +104,7 @@ impl World {
         } else {
             0.
         };
-        let own: Vec<ColliderHandle> = parts.iter().map(|p| p.2).collect();
-        let accept = |c: ColliderHandle, _: &Collider| !own.contains(&c);
+        let accept = |c: ColliderHandle, _: &Collider| !parts.iter().any(|p| p.2 == c);
         let filter = QueryFilter::default().exclude_sensors().predicate(&accept);
         let controller = KinematicCharacterController {
             offset: CharacterLength::Absolute(0.008),
@@ -135,8 +134,23 @@ impl World {
         {
             npc.vertical = 0.;
         }
-        if auto_jump && npc.grounded && npc.vertical <= 0. && stride > 1e-4 && blocked {
-            npc.vertical = jump_power;
+        if auto_jump && npc.grounded && npc.vertical <= 0. && stride > 1e-4 {
+            // Only jump a drop if there is a floor on the other side within reach.
+            // Sample at 30 Hz rather than casting rays every physics substep.
+            let gap = !blocked && npc.steps.is_multiple_of(8) && distance > 1.5 && {
+                let reach = (2. * jump_power * speed / 90.).min(distance);
+                let half = vector(d, root, "Size")[1] * 0.5;
+                let supported = |ahead: f32| {
+                    let ray = Ray::new(pose.translation + direction * ahead, Vector::NEG_Y);
+                    self.sim
+                        .cast_ray(&ray, half + step_height + 0.3, true, filter)
+                        .is_some()
+                };
+                reach > 2. && !supported(1.25) && supported(reach * 0.85)
+            };
+            if blocked || gap {
+                npc.vertical = jump_power;
+            }
         }
 
         // Turn the whole model to face where it walks; -Z is forward.

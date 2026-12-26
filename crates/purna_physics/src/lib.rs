@@ -620,6 +620,7 @@ impl World {
                 .collect();
             self.humanoids = humanoids(d);
             self.mobile.retain(|id| all.contains(id));
+            self.frozen.retain(|id| all.contains(id));
             self.links.retain(|id, l| {
                 if all.contains(id) {
                     return true;
@@ -646,6 +647,11 @@ impl World {
             let fixed = terrain || d.class(id) == Some(C::SpawnLocation) || flag("Anchored", false);
             if fixed {
                 self.mobile.remove(&id);
+                if self.frozen.remove(&id) {
+                    if let Some(link) = self.links.get(&id) {
+                        self.sim.bodies[link.body].set_enabled(true);
+                    }
+                }
             } else {
                 self.mobile.insert(id);
             }
@@ -1021,11 +1027,16 @@ impl World {
                 continue;
             };
             let body = &mut self.sim.bodies[link.body];
-            let distance = body.translation().distance(center);
-            if distance > radius && id != player {
-                body.set_enabled(false);
-                self.frozen.insert(id);
-            } else if distance < radius * 0.9 && self.frozen.remove(&id) {
+            let distance_sq = body.translation().distance_squared(center);
+            if distance_sq > radius * radius && id != player {
+                if body.is_enabled() {
+                    body.set_enabled(false);
+                    self.frozen.insert(id);
+                }
+            } else if (distance_sq < (radius * 0.9).powi(2) || id == player)
+                && !body.is_enabled()
+                && self.frozen.remove(&id)
+            {
                 body.set_enabled(true);
             }
         }
@@ -1176,7 +1187,9 @@ impl World {
                 for id in &self.mobile {
                     if let Some(link) = self.links.get_mut(id) {
                         let rb = &self.sim.bodies[link.body];
-                        link.previous = Some((rb.translation(), *rb.rotation()));
+                        if rb.is_enabled() {
+                            link.previous = Some((rb.translation(), *rb.rotation()));
+                        }
                     }
                 }
             }

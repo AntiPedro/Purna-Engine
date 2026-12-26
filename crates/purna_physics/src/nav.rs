@@ -121,13 +121,16 @@ impl World {
         let mut seen: HashMap<Node, (f32, Node, f32)> = HashMap::new();
         let mut floors: HashMap<Node, Option<f32>> = HashMap::new();
         seen.insert(first, (0., first, start_y));
-        open.push(Reverse((0u64, first)));
+        open.push(Reverse((0u64, first, 0u32)));
         // A long route around obstacles covers far more ground than a short one.
         let distance = estimate(first.0, first.1) / cell;
         let budget = ((distance * 400.) as usize).clamp(BUDGET, MAX_BUDGET);
         let mut expanded = 0;
-        while let Some(Reverse((_, node))) = open.pop() {
+        while let Some(Reverse((_, node, queued))) = open.pop() {
             let (cost, _, y) = seen[&node];
+            if cost.to_bits() != queued {
+                continue;
+            }
             let near = (node.0 - target.0).abs() <= 1 && (node.1 - target.1).abs() <= 1;
             if near && (y - goal_y).abs() <= agent.step + 0.5 {
                 let mut path = vec![[goal[0], goal_y, goal[2]]];
@@ -135,6 +138,17 @@ impl World {
                 while at != first {
                     let (_, parent, y) = seen[&at];
                     path.push([at.0 as f32 * cell, y, at.1 as f32 * cell]);
+                    // A level gap needs an apex or straightening would erase the jump.
+                    let rise = (y - seen[&parent].2).abs();
+                    if rise <= agent.step
+                        && ((at.0 - parent.0).abs() > 1 || (at.1 - parent.1).abs() > 1)
+                    {
+                        path.push([
+                            (at.0 + parent.0) as f32 * cell * 0.5,
+                            y.max(seen[&parent].2) + agent.jump.min(2.),
+                            (at.1 + parent.1) as f32 * cell * 0.5,
+                        ]);
+                    }
                     at = parent;
                 }
                 path.push([start[0], start_y, start[2]]);
@@ -175,13 +189,22 @@ impl World {
                         let Some((n, g)) = step_to(dx * k, dz * k) else {
                             continue;
                         };
-                        // Only onto or off a ledge, never through a wall on level ground.
+                        // A level jump is allowed only over an empty gap, never through a wall.
                         let top = g.max(y);
                         let open = (1..k).all(|i| {
                             let (x, z) = (node.0 + dx * i, node.1 + dz * i);
                             self.clear(x as f32 * cell, z as f32 * cell, top, agent, ignore)
                         });
-                        if (g - y).abs() > agent.step && open {
+                        let ledge = (g - y).abs() > agent.step;
+                        let gap = !ledge
+                            && agent.jump >= 1.
+                            && cell * k as f32 <= 4.
+                            && (1..k).all(|i| {
+                                let x = (node.0 + dx * i) as f32 * cell;
+                                let z = (node.1 + dz * i) as f32 * cell;
+                                self.clear(x, z, top + agent.jump.min(2.), agent, ignore)
+                            });
+                        if (ledge || gap) && open {
                             next.push((n, g, cell * k as f32));
                             break;
                         }
@@ -190,7 +213,7 @@ impl World {
             }
             for (n, g, length) in next {
                 // Prefer walking around over jumping when the detour is short.
-                let hop = if g - y > agent.step + 0.01 {
+                let hop = if g - y > agent.step + 0.01 || length > cell * 1.5 {
                     cell * 2.
                 } else {
                     0.
@@ -199,7 +222,7 @@ impl World {
                 if seen.get(&n).is_none_or(|old| total < old.0 - 1e-4) {
                     seen.insert(n, (total, node, g));
                     let priority = ((total + estimate(n.0, n.1)) * 1000.) as u64;
-                    open.push(Reverse((priority, n)));
+                    open.push(Reverse((priority, n, total.to_bits())));
                 }
             }
         }

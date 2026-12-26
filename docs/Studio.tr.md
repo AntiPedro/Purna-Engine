@@ -86,3 +86,11 @@ File → New → Motion Run ile projeyi oluştur. Play sırasında altı basamak
 - **Araç** — Vehicle üzerinde SuspensionStiffness yay sertliğini, Compression ve Rebound sıkışma ve geri açılma sönümünü belirler. TireGrip ve LateralGrip ile tekerlek tutuşunu ayarla.
 - **Yerel ağ deneyi** — Workspace altına NetworkSettings ekle. OutboundNetworkMinDelayMs değerini 100 yaparak istemciden sunucuya gönderimi geciktir. OutboundNetworkLossPercent değerini 100 yapınca UnreliableRemoteEvent mesajları düşer, RemoteEvent mesajları ulaşır. Bu seçenekler aynı Play oturumundaki iki sanal makineyi etkiler.
 - **Kurtarma** — Kaydedilmemiş düzenlemeler için editör açıkken yaklaşık 30 saniyede bir kurtarma kopyası alınır. Çökme sonrasında File → Recover project ile kopyayı aç ve değişiklikleri kontrol ederek kaydet.
+
+## Işık, uzak modeller ve hareket
+
+- Lighting içinde IndirectLighting açıldığında yakın yüzeylerden tek ışınla renk örneklenir. En yakın 32 opak nesne adaydır. 32 stud ötesinden dolaylı renk alınmaz. Metal yüzeyler yansımayı kendi renkleriyle tonlar.
+- LevelOfDetail açıkken en az 512 üçgenli, iskeletsiz MeshPart nesnelerinin ekrandaki yarıçapı 40 ve 12 pikselin altına düştükçe çizim ağı sadeleşir. StreamingEnabled bölgesi dışındaki paketlenmiş çizim kopyaları bırakılır. Proje geometrisi ve çarpışma verisi korunur.
+- ParticleEmitter seçip Properties içinde boyut, renk veya saydamlık eğrisini aç. İlk ekleme başlangıç ve bitişi oluşturur. Bir daha tıklayınca en geniş aralığa nokta eklenir. t değeri 0 ile 1 arasında ömrün hangi anını düzenlediğini gösterir. Son noktayı silince sabit özelliğe dönersin.
+- Motion Run içinde Step1 altındaki KeyframeSequence öğesini seç. Kaynak kareye tıkla, sürgüyle boş bir zamana gel, taşı veya kopyala. Kayıtlı bir karenin üzerine yazılmaz.
+- Kısa boşluklarda C++ FindJumpPath ara yükseklik noktası üretir. Humanoid üzerinde AutoJump açıkken MoveTo ileride zemin kesilirse iniş noktasını kontrol eder. Havada direksiyon, uzun atlayış veya aynı anda birden fazla engeli aşma garantisi yoktur.

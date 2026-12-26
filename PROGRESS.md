@@ -617,3 +617,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Yoğun statik MeshPart için iki uzaklık seviyesi, bölge dışındaki çizim kopyalarının bırakılması ve Play geçişinde sahne önbelleği yenilemesi. Proje verisi RAM’de kalır, rig ve çarpışma ağı korunur. Performans ölçülmedi.
 
 - Properties üzerinden ParticleEmitter boyut, saydamlık ve renk grafikleri, KeyframeSequence kare taşıma ve kopyalama. Eğri örneklemesi ve kare çakışma testi eklendi. Fareyle denenmedi.
+
+- Donmuş gövde Anchored olunca çarpışma geri gelir. AutoJump iniş zemini kontrolü, FindJumpPath kısa boşluk geçişi, A* eski kuyruk girdilerini atlama ve fizik alt adımlarında gereksiz işlemleri azaltma eklendi. Testler CI üzerinde, yerelde ölçüm yok.
