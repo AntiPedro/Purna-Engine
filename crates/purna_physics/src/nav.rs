@@ -49,13 +49,9 @@ impl World {
             .exclude_sensors()
             .predicate(&accept);
         let ray = Ray::new(Vector::new(x, top, z), Vector::NEG_Y);
-        let (handle, _) = self.sim.cast_ray(&ray, top - bottom, true, filter)?;
-        let hit = self.sim.colliders[handle].shape().cast_ray_and_get_normal(
-            self.sim.colliders[handle].position(),
-            &ray,
-            top - bottom,
-            true,
-        )?;
+        let (_, hit) = self
+            .sim
+            .cast_ray_and_get_normal(&ray, top - bottom, true, filter)?;
         // Starting inside a solid means the column is a wall here.
         if hit.time_of_impact < 1e-3 || hit.normal.y < agent.max_slope.cos() - 1e-3 {
             return None;
