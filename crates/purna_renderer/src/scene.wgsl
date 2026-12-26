@@ -41,23 +41,63 @@ fn linear(c:vec3f)->vec3f {return select(pow((c+0.055)/1.055,vec3f(2.4)),c/12.92
 fn aces(x:vec3f)->vec3f {return saturate((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14));}
 fn hash(p:vec2f)->f32 {let v=fract(vec3f(p.xyx)*0.1031);let w=v+dot(v,v.yzx+33.33);return fract((w.x+w.y)*w.z);}
 fn noise(p:vec2f)->f32 {let i=floor(p);let t=smoothstep(vec2f(0.),vec2f(1.),fract(p));return mix(mix(hash(i),hash(i+vec2f(1.,0.)),t.x),mix(hash(i+vec2f(0.,1.)),hash(i+1.),t.x),t.y);}
+fn sky_light(ray:vec3f)->vec3f {
+    let sun=normalize(s.light.xyz);
+    let sky=mix(s.horizon.rgb,s.zenith.rgb,pow(saturate(ray.y),0.78));
+    let p=ray.xz*2.4/max(0.05,ray.y);
+    let clouds=smoothstep(s.cloud.x,s.cloud.x+0.39,noise(p)*0.55+noise(2.4*p)*0.3+noise(6.*p)*0.15)*smoothstep(0.,0.15,ray.y);
+    let star_cell=floor(ray.xz/(max(ray.y,0.)+0.35)*240.);
+    let stars=select(0.,1.,hash(star_cell)>1.-s.horizon.w*0.004)*smoothstep(0.02,0.25,ray.y)*(1.-clouds);
+    let disc=select(0.,smoothstep(s.zenith.w,s.zenith.w+(1.-s.zenith.w)*0.4,dot(ray,sun)),s.zenith.w<1.);
+    let clear=linear(mix(mix(mix(sky,s.cloud_color.rgb,clouds*s.cloud.y),vec3f(1.),disc),vec3f(1.),stars));
+    return mix(clear,linear(s.fog_color.rgb),fog_amount(600./(1.+10.*max(ray.y,0.))));
+}
+fn lamps_at(pos:vec3f,n:vec3f)->vec3f {
+    var radiance=vec3f(0.);
+    for(var j=0;j<8;j++){
+        let lamp=s.lights[j];if lamp.pos.w<=0. { break; }
+        let delta=lamp.pos.xyz-pos;let len=max(0.001,length(delta));let l=delta/len;
+        let cone=smoothstep(lamp.cone.w,lamp.cone.w+0.05,dot(lamp.cone.xyz,-l));
+        let fall=saturate(1.-len/lamp.pos.w);
+        radiance+=lamp.tint.rgb*lamp.tint.a*fall*fall*cone*max(dot(n,l),0.);
+    }
+    return radiance;
+}
 // One reflected ray per polished surface. Work in object space so rotated
 // parts and non-uniformly scaled spheres retain their silhouettes.
 fn reflected_light(pos:vec3f,dir:vec3f,blur:f32)->vec3f {
-    let sky=linear(mix(s.horizon.rgb,s.zenith.rgb,pow(saturate(dir.y),0.78)));
+    let sky=sky_light(dir);
     let environment=mix(s.ambient.rgb*0.42,sky,smoothstep(-0.35,0.05,dir.y));
-    var result=environment;
+    var best=32u;
+    var normal=vec3f(0.);
     var nearest=1e6;
     for(var j=0u;j<u32(s.reflection.x);j++){
         let item=s.reflectors[j];
         let origin=(item.inverse_model*vec4f(pos,1.)).xyz;
         let ray=(item.inverse_model*vec4f(dir,0.)).xyz;
         var hit=-1.;
-        if item.tint_shape.w>0.5 {
+        let shape=u32(item.tint_shape.w)&3u;
+        var local=vec3f(0.);
+        if shape==2u {
+            let a=dot(ray.xz,ray.xz);
+            let b=dot(origin.xz,ray.xz);
+            let disc=b*b-a*(dot(origin.xz,origin.xz)-0.25);
+            if a>1e-12 && disc>=0. {
+                let t=(-b-sqrt(disc))/a;
+                let h=origin+ray*t;
+                if abs(h.y)<=0.5 {hit=t;local=vec3f(h.x,0.,h.z);}
+            }
+            if abs(ray.y)>1e-8 {
+                let side=-sign(ray.y);
+                let t=(side*0.5-origin.y)/ray.y;
+                let h=origin.xz+ray.xz*t;
+                if t>0. && dot(h,h)<=0.25 && (hit<0. || t<hit) {hit=t;local=vec3f(0.,side,0.);}
+            }
+        }else if shape==1u {
             let a=max(dot(ray,ray),1e-12);
             let b=dot(origin,ray);
             let disc=b*b-a*(dot(origin,origin)-0.25);
-            if disc>=0. { hit=(-b-sqrt(disc))/a; }
+            if disc>=0. { hit=(-b-sqrt(disc))/a;local=origin+ray*hit; }
         }else{
             let inv=select(vec3f(-1.),vec3f(1.),ray>=vec3f(0.))/max(abs(ray),vec3f(1e-8));
             let a=(-0.5-origin)*inv;
@@ -65,15 +105,24 @@ fn reflected_light(pos:vec3f,dir:vec3f,blur:f32)->vec3f {
             let near=min(a,b);
             let far=max(a,b);
             let entry=max(near.x,max(near.y,near.z));
-            if entry<=min(far.x,min(far.y,far.z)){hit=entry;}
+            if entry<=min(far.x,min(far.y,far.z)){
+                hit=entry;
+                local=select(vec3f(0.),-sign(ray),near==vec3f(entry));
+            }
         }
         if hit>0.001 && hit<nearest {
             nearest=hit;
-            let surface=linear(item.tint_shape.rgb)*(s.ambient.rgb+vec3f(0.65));
-            result=mix(surface,environment,saturate(blur*blur+fog_amount(hit)));
+            best=j;
+            normal=local;
         }
     }
-    return result;
+    if best==32u {return environment;}
+    let obj=s.reflectors[best];
+    let n=normalize((transpose(obj.inverse_model)*vec4f(normal,0.)).xyz);
+    let diffuse=max(dot(n,normalize(s.light.xyz)),0.)*s.light.w;
+    let light=s.ambient.rgb+vec3f(0.12+0.07*n.y+0.64*diffuse)+lamps_at(pos+dir*nearest,n);
+    let surface=linear(obj.tint_shape.rgb)*select(light,vec3f(2.5),obj.tint_shape.w>=4.);
+    return mix(mix(surface,linear(s.fog_color.rgb),fog_amount(nearest)),environment,blur*blur);
 }
 @fragment fn fragment(v:Out)->@location(0) vec4f {
     let sun=normalize(s.light.xyz);
@@ -91,17 +140,8 @@ fn reflected_light(pos:vec3f,dir:vec3f,blur:f32)->vec3f {
     let du=dpdx(v.uv);
     let dv=dpdy(v.uv);
     if v.tint.a<0. {
-        let sky=mix(s.horizon.rgb,s.zenith.rgb,pow(saturate(ray.y),0.78));
-        let p=ray.xz*2.4/max(0.05,ray.y);
-        let clouds=smoothstep(s.cloud.x,s.cloud.x+0.39,noise(p)*0.55+noise(2.4*p)*0.3+noise(6.*p)*0.15)*smoothstep(0.,0.15,ray.y);
-        let star_cell=floor(ray.xz/(max(ray.y,0.)+0.35)*240.);
-        let stars=select(0.,1.,hash(star_cell)>1.-s.horizon.w*0.004)*smoothstep(0.02,0.25,ray.y)*(1.-clouds);
-        let disc=select(0.,smoothstep(s.zenith.w,s.zenith.w+(1.-s.zenith.w)*0.4,dot(ray,sun)),s.zenith.w<1.);
         let grid=select(0.,mask,ray.y<0. && plane_t>0.);
-        let clear=(1.-0.05*grid)*linear(mix(mix(mix(sky,s.cloud_color.rgb,clouds*s.cloud.y),vec3f(1.),disc),vec3f(1.),stars));
-        // The sky fogs like a surface 600 studs away at the horizon and ever nearer overhead,
-        // so distant objects and the horizon end in the same colour.
-        return vec4f(mix(clear,linear(s.fog_color.rgb),fog_amount(600./(1.+10.*max(ray.y,0.)))),1.);
+        return vec4f(sky_light(ray)*(1.-0.05*grid),1.);
     }
     let face=normalize(v.normal);
     let axis=select(vec3f(0.,1.,0.),vec3f(0.,0.,1.),abs(face.y)>0.7);
@@ -171,13 +211,7 @@ fn reflected_light(pos:vec3f,dir:vec3f,blur:f32)->vec3f {
         case 6u: { c=albedo*2.5; }
         default: {}
     }
-    for(var j=0;j<8;j++){
-        let lamp=s.lights[j];if lamp.pos.w<=0. { break; }
-        let delta=lamp.pos.xyz-v.world;let len=max(0.001,length(delta));let l=delta/len;
-        let cone=smoothstep(lamp.cone.w,lamp.cone.w+0.05,dot(lamp.cone.xyz,-l));
-        let fall=saturate(1.-len/lamp.pos.w);
-        c+=albedo*lamp.tint.rgb*lamp.tint.a*fall*fall*cone*max(dot(n,l),0.);
-    }
+    c+=albedo*lamps_at(v.world,n);
     if v.mirror.x>0. && s.reflection.y>0. {
         let direction=reflect(-view_dir,face);
         let env=reflected_light(v.world+face*0.002,direction,v.mirror.y);

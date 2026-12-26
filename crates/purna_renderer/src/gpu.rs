@@ -716,7 +716,17 @@ impl Renderer {
                     m * Mat4::from_scale((world.local_half(i) * 2.).max(Vec3::splat(0.001)));
                 params.extend(bounds.inverse().to_cols_array());
                 let [r, g, b, _] = world.colors[i];
-                params.extend([r, g, b, if world.shapes[i] == 1 { 1. } else { 0. }]);
+                let shape = match world.shapes[i] {
+                    1 => 1.,
+                    2 => 2.,
+                    _ => 0.,
+                };
+                params.extend([
+                    r,
+                    g,
+                    b,
+                    shape + if world.materials[i] == 6. { 4. } else { 0. },
+                ]);
             }
             q.write_buffer(&self.uniform, 0, bytemuck::cast_slice(&params));
             self.vertices.clear();
