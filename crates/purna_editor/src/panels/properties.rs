@@ -38,7 +38,7 @@ impl Editor {
                 ("Matte", 0., 1.),
                 ("Satin", 0.25, 0.65),
                 ("Polished", 0.8, 0.15),
-                ("Mirror", 0.96, 0.),
+                ("Mirror", 0.96, 0.04),
             ] {
                 let active = self
                     .history
