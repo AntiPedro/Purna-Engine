@@ -62,6 +62,7 @@ type CompileWorker = std::thread::JoinHandle<std::result::Result<(), String>>;
 struct Editor {
     assistant: assistant::Assistant,
     play: Option<play::Running>,
+    full_play: bool,
     /// Background C++ build that Play is waiting for.
     compiling: Option<(CompileWorker, String)>,
     /// Last wasi-sdk install message copied to Output.
@@ -208,6 +209,23 @@ impl Editor {
             0.0,
             theme::pal().canvas,
         );
+        if self.play.is_some() {
+            if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F11)) {
+                self.full_play = !self.full_play;
+            }
+            if self.full_play
+                && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+            {
+                self.full_play = false;
+            }
+            if self.full_play {
+                self.simulate(ctx);
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE)
+                    .show(ctx, |ui| self.document(ui));
+                return;
+            }
+        }
         self.menu(ctx, dock);
         self.simulate(ctx);
         self.sync_tabs(dock);
@@ -477,9 +495,19 @@ impl Client for Studio {
         let start = std::time::Instant::now();
         let raw = self.input.take_egui_input(&g.window);
         let ctx = self.input.egui_ctx().clone();
+        let before = self.editor.full_play;
         let out = ctx.run(raw, |ctx| {
             self.editor.frame(ctx, &mut self.dock);
         });
+        if before != self.editor.full_play {
+            use purna_gfx::winit::window::Fullscreen;
+            g.window.set_fullscreen(
+                self.editor
+                    .full_play
+                    .then(|| Fullscreen::Borderless(g.window.current_monitor())),
+            );
+            g.window.request_redraw();
+        }
         self.trace.ui_ms = start.elapsed().as_secs_f64() * 1000.;
         let scene = std::time::Instant::now();
         self.editor

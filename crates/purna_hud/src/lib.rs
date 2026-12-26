@@ -529,6 +529,14 @@ pub fn picks(m: &DataModel, layers: &[Layer], pointer: Option<Pos2>) -> Picks {
 }
 
 /// Screen rectangle of one item, for hosts that place a native control over it.
+pub fn canvas_delta(layers: &[Layer], id: InstanceId, start: Pos2, end: Pos2) -> Option<[f32; 2]> {
+    let layer = layers
+        .iter()
+        .find(|l| l.items.iter().any(|item| item.id == id))?;
+    let a = layer.map.canvas_point(start)?;
+    let b = layer.map.canvas_point(end)?;
+    Some([b[0] - a[0], b[1] - a[1]])
+}
 pub fn screen_rect(layers: &[Layer], id: InstanceId) -> Option<Rect> {
     layers.iter().find_map(|layer| {
         layer.items.iter().find(|i| i.id == id).map(|i| {

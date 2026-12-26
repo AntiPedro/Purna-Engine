@@ -123,7 +123,8 @@ impl Editor {
         let vp = v.camera.matrix(rect.aspect_ratio());
         for &id in &v.markers {
             let class = self.model.class(id);
-            if !matches!(class, Some(C::Camera | C::SpawnLocation))
+            if self.full_play
+                || !matches!(class, Some(C::Camera | C::SpawnLocation))
                 || matches!(self.model.property(id, "Visible"), Some(Value::Bool(false)))
             {
                 continue;
@@ -150,7 +151,7 @@ impl Editor {
                 painter.circle_stroke(center, 3., stroke);
             }
         }
-        if v.stats {
+        if v.stats && !self.full_play {
             let p = theme::pal();
             let ms = scene
                 .gpu_ms

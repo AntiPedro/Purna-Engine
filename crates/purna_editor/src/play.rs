@@ -21,6 +21,7 @@ impl Editor {
     pub(super) fn control(&mut self, label: &str) -> Result<()> {
         match label {
             "Stop" => {
+                self.full_play = false;
                 self.compiling = None;
                 if let Some(state) = self.play.take() {
                     state.sim.stop(&mut self.model);
@@ -334,5 +335,16 @@ fn invalid_cpp_does_not_leave_play_running() -> Result<()> {
     }
     assert!(result.unwrap_err().to_string().contains("invalid_game"));
     assert!(e.play.is_none());
+    Ok(())
+}
+
+#[test]
+fn stop_exits_fullscreen_even_during_startup() -> Result<()> {
+    let mut editor = Editor {
+        full_play: true,
+        ..Default::default()
+    };
+    editor.control("Stop")?;
+    assert!(!editor.full_play);
     Ok(())
 }

@@ -9,9 +9,100 @@ pub(super) struct History {
     saved: u64,
     sequence: u64,
     pub extra: Vec<InstanceId>,
-    clipboard: Option<(InstanceId, purna_core::Subtree)>,
+    clipboard: Vec<(InstanceId, purna_core::Subtree)>,
 
-    drag: Option<(usize, egui::Pos2, Vec3, &'static str)>,
+    drag: Option<AxisDrag>,
+    pub(super) gui_drag: Vec<(InstanceId, [f32; 4])>,
+}
+struct AxisDrag {
+    axis: usize,
+    start: egui::Pos2,
+    unit: egui::Vec2,
+    direction: Vec3,
+    key: &'static str,
+    targets: Vec<(InstanceId, Vec3)>,
+}
+fn edit_bounds(m: &DataModel, id: InstanceId) -> Option<(Vec3, Vec3)> {
+    if matches!(m.class(id), Some(C::SpotLight | C::PointLight | C::Camera)) {
+        let Some(Value::Vector3(p)) = m.property(id, "Position") else {
+            return None;
+        };
+        let parent = m
+            .parent(id)
+            .and_then(|i| bounds(m, i))
+            .map_or(Vec3::ZERO, |b| b.0);
+        return Some((parent + Vec3::from(*p), Vec3::splat(0.3)));
+    }
+    bounds(m, id)
+}
+impl Editor {
+    pub(super) fn selected(&self, id: InstanceId) -> bool {
+        self.selection == Some(id) || self.history.extra.contains(&id)
+    }
+    pub(super) fn selection_roots(&self) -> Vec<InstanceId> {
+        self.selection
+            .into_iter()
+            .chain(self.history.extra.iter().copied())
+            .filter(|&id| {
+                let mut cursor = self.model.parent(id);
+                while let Some(p) = cursor {
+                    if self.selected(p) {
+                        return false;
+                    }
+                    cursor = self.model.parent(p);
+                }
+                self.model.class(id).is_some()
+            })
+            .collect()
+    }
+    fn transform_targets(&self, key: &str) -> Vec<(InstanceId, Vec3)> {
+        let mut stack = self.selection_roots();
+        let mut targets = Vec::new();
+        while let Some(id) = stack.pop() {
+            if self.model.locked(id) {
+                continue;
+            }
+            if matches!(self.model.class(id), Some(C::Model | C::Folder)) {
+                stack.extend_from_slice(self.model.children(id));
+                continue;
+            }
+            if let Some(Value::Vector3(v)) = self.model.property(id, key) {
+                targets.push((id, Vec3::from(*v)));
+            }
+        }
+        targets
+    }
+    fn update_drag(&mut self, pos: egui::Pos2) {
+        let Some(d) = &self.history.drag else { return };
+        let angle = usize::from(d.key == "Rotation");
+        let mut amount = (pos - d.start).dot(d.unit.normalized());
+        if angle == 0 {
+            amount /= d.unit.length();
+        }
+        if self.bar.snap[angle] {
+            let step = self.bar.steps[angle].max(0.001);
+            amount = (amount / step).round() * step;
+        }
+        for &(id, initial) in &d.targets {
+            let mut value = initial;
+            if d.key == "Position" {
+                value += d.direction * amount;
+            } else {
+                value[d.axis] += amount;
+                if d.key == "Size" {
+                    value[d.axis] = value[d.axis].max(0.05);
+                }
+            }
+            if let Err(e) = self
+                .model
+                .set_property(id, d.key, Value::Vector3(value.to_array()))
+            {
+                self.panes.error(e.to_string());
+                break;
+            }
+            self.session.dirty = true;
+        }
+    }
 }
 impl Editor {
     pub(super) fn checkpoint(&mut self) {
@@ -89,25 +180,43 @@ impl Editor {
     }
     fn clipboard(&mut self, action: &str) -> Result<()> {
         if matches!(action, "Copy" | "Cut") {
-            let id = self.selection.ok_or("Select an instance")?;
-            let parent = self.model.parent(id).ok_or("Missing parent")?;
-            let tree = self.model.copy_subtree(id)?;
+            let mut copied = vec![];
+            for id in self.selection_roots() {
+                copied.push((
+                    self.model.parent(id).ok_or("Missing parent")?,
+                    self.model.copy_subtree(id)?,
+                ));
+            }
+            if copied.is_empty() {
+                return Err("Select an instance".into());
+            }
             if action == "Cut" {
                 self.model_action("Delete")?;
             }
-            self.history.clipboard = Some((parent, tree));
-        } else if let Some((source, tree)) = &self.history.clipboard {
-            let parent = if action == "Paste Into" {
-                self.selection.ok_or("Select a parent")?
-            } else if self.model.class(*source).is_some() {
-                *source
-            } else {
-                self.model.service(C::Workspace)
-            };
-            let id = self.model.paste_subtree(parent, tree)?;
-            self.viewport.camera.place(&mut self.model, id, None)?;
-            self.select(Some(id), false);
-            self.show_new(id, parent);
+            self.history.clipboard = copied;
+        } else if !self.history.clipboard.is_empty() {
+            let mut m = self.model.clone();
+            let mut pasted = Vec::new();
+            for (source, tree) in &self.history.clipboard {
+                let parent = if action == "Paste Into" {
+                    self.selection.ok_or("Select a parent")?
+                } else if m.class(*source).is_some() {
+                    *source
+                } else {
+                    m.service(C::Workspace)
+                };
+                let id = m.paste_subtree(parent, tree)?;
+                self.viewport.camera.place(&mut m, id, None)?;
+                pasted.push(id);
+            }
+            self.model = m;
+            self.selection = pasted.pop();
+            self.history.extra = pasted;
+            if let Some(id) = self.selection {
+                if let Some(parent) = self.model.parent(id) {
+                    self.show_new(id, parent);
+                }
+            }
             self.session.dirty = true;
         }
         Ok(())
@@ -122,7 +231,7 @@ impl Editor {
             );
             ui.close_menu();
         }
-        if self.history.clipboard.is_some() {
+        if !self.history.clipboard.is_empty() {
             for name in ["Paste", "Paste Into"] {
                 if ui.button(name).clicked() {
                     let result = self.clipboard(name);
@@ -216,6 +325,47 @@ impl Editor {
         };
         let mods = ui.input(|i| i.modifiers);
         let add = mods.ctrl || mods.shift;
+        let mut marker_hit = None;
+        let mut distance = 12.;
+        for &id in &self.viewport.markers {
+            if !matches!(self.model.class(id), Some(C::SpotLight | C::PointLight)) {
+                continue;
+            }
+            let Some((p, _)) = edit_bounds(&self.model, id) else {
+                continue;
+            };
+            if purna_renderer::clip_line(vp, p, p).is_none() {
+                continue;
+            }
+            let center = project(p);
+            let color = if self.selected(id) {
+                Color32::LIGHT_BLUE
+            } else {
+                Color32::from_rgb(255, 207, 84)
+            };
+            paint.circle_filled(center, 5., color);
+            paint.circle_stroke(center, 9., (1.5, color));
+            if self.model.class(id) == Some(C::SpotLight) {
+                let dir = -purna_renderer::axis(&self.model, id, 2, true);
+                if let Some([_, tip]) = purna_renderer::clip_line(vp, p, p + dir * 2.) {
+                    paint.line_segment(
+                        [
+                            center,
+                            rect.center()
+                                + egui::vec2(tip.x * rect.width(), -tip.y * rect.height()) * 0.5,
+                        ],
+                        (2., color),
+                    );
+                }
+            }
+            if let Some(point) = r.interact_pointer_pos() {
+                let d = point.distance(center);
+                if d < distance && !self.model.locked(id) {
+                    distance = d;
+                    marker_hit = Some(id);
+                }
+            }
+        }
         if (r.clicked() || r.secondary_clicked()) && !mods.alt {
             if let Some(p) = r.interact_pointer_pos() {
                 let xy = (p - rect.center()) / rect.size() * 2.;
@@ -226,7 +376,10 @@ impl Editor {
                     .pick(&self.model, cam.eye, dir)
                     .map(|(id, _)| id)
                     .filter(|&id| !self.model.locked(id));
-                self.select(hit, add);
+                let hit = marker_hit.or(hit);
+                if !(r.secondary_clicked() && hit.is_some_and(|i| self.selected(i))) {
+                    self.select(hit, add);
+                }
             }
         }
         r.context_menu(|ui| self.object_menu(ui));
@@ -238,7 +391,7 @@ impl Editor {
             .into_iter()
             .chain(self.history.extra.iter().copied())
         {
-            let Some((center, h)) = bounds(&self.model, id) else {
+            let Some((center, h)) = edit_bounds(&self.model, id) else {
                 continue;
             };
             let corner = |i: usize| {
@@ -271,7 +424,7 @@ impl Editor {
             .selection
             .filter(|&i| !self.model.locked(i) && self.bar.tool != "Select")
         {
-            if let Some((center, _)) = bounds(&self.model, id)
+            if let Some((center, _)) = edit_bounds(&self.model, id)
                 .filter(|(p, _)| purna_renderer::clip_line(vp, *p, *p).is_some())
             {
                 let origin = project(center);
@@ -308,44 +461,24 @@ impl Editor {
                                 "Transform" if mods.ctrl => "Rotation",
                                 _ => "Position",
                             };
-                            if let Some(Value::Vector3(v)) = self.model.property(id, key) {
-                                self.history.drag = Some((axis, p, Vec3::from(*v), key));
-                            }
-                        }
-                    }
-                    if let Some((_, p, initial, key)) =
-                        self.history.drag.filter(|(a, ..)| *a == axis)
-                    {
-                        if let Some(pos) = pointer {
-                            let angle = usize::from(key == "Rotation");
-                            let mut amount = (pos - p).dot(unit.normalized());
-                            if angle == 0 {
-                                amount /= unit.length();
-                            }
-                            if self.bar.snap[angle] {
-                                let step = self.bar.steps[angle].max(0.001);
-                                amount = (amount / step).round() * step;
-                            }
-                            let mut value = initial;
-                            if key == "Position" {
-                                value += direction * amount;
-                            } else {
-                                value[axis] += amount;
-                                if key == "Size" {
-                                    value[axis] = value[axis].max(0.05)
-                                }
-                            }
-                            match self
-                                .model
-                                .set_property(id, key, Value::Vector3(value.to_array()))
-                            {
-                                Ok(()) => self.session.dirty = true,
-                                Err(e) => self.panes.error(e.to_string()),
+                            let targets = self.transform_targets(key);
+                            if !targets.is_empty() {
+                                self.history.drag = Some(AxisDrag {
+                                    axis,
+                                    start: p,
+                                    unit,
+                                    direction,
+                                    key,
+                                    targets,
+                                });
                             }
                         }
                     }
                 }
             }
+        }
+        if let Some(pos) = pointer {
+            self.update_drag(pos);
         }
         if self.history.drag.is_none() && !mods.alt && r.dragged_by(primary) {
             if let (Some(a), Some(b)) = (start, pointer) {
@@ -357,7 +490,7 @@ impl Editor {
                 let mut stack = vec![self.model.service(C::Workspace)];
                 while let Some(id) = stack.pop() {
                     stack.extend_from_slice(self.model.children(id));
-                    if let Some((p, _)) = bounds(&self.model, id) {
+                    if let Some((p, _)) = edit_bounds(&self.model, id) {
                         if !self.model.locked(id)
                             && !matches!(
                                 self.model.property(id, "Visible"),
@@ -406,5 +539,64 @@ fn undo_to_new_project_still_needs_save() -> Result<()> {
     assert!(e.session.dirty);
     e.request(Pending::Close)?;
     assert!(matches!(e.session.pending, Some(Pending::Close)));
+    Ok(())
+}
+
+#[test]
+fn light_and_parts_move_from_their_own_starting_positions() -> Result<()> {
+    let mut e = Editor::default();
+    let ws = e.model.service(C::Workspace);
+    let a = e.model.create(C::Part, ws)?;
+    let light = e.model.create(C::SpotLight, ws)?;
+    e.model
+        .set_property(a, "Position", Value::Vector3([1., 2., 3.]))?;
+    e.model
+        .set_property(light, "Position", Value::Vector3([4., 5., 6.]))?;
+    e.select(Some(a), false);
+    e.select(Some(light), true);
+    e.bar.snap = [false; 2];
+    e.history.drag = Some(AxisDrag {
+        axis: 0,
+        start: egui::Pos2::ZERO,
+        unit: egui::vec2(10., 0.),
+        direction: Vec3::X,
+        key: "Position",
+        targets: e.transform_targets("Position"),
+    });
+    e.update_drag(egui::pos2(10., 0.));
+    e.update_drag(egui::pos2(20., 0.));
+    assert_eq!(
+        e.model.property(a, "Position"),
+        Some(&Value::Vector3([3., 2., 3.]))
+    );
+    assert_eq!(
+        edit_bounds(&e.model, light).unwrap().0,
+        Vec3::new(6., 5., 6.)
+    );
+    Ok(())
+}
+#[test]
+fn selection_actions_apply_once_per_root() -> Result<()> {
+    let mut e = Editor::default();
+    let ws = e.model.service(C::Workspace);
+    let a = e.model.create(C::Part, ws)?;
+    let b = e.model.create(C::Part, ws)?;
+    e.select(Some(a), false);
+    e.select(Some(b), true);
+    e.model_action("Anchor")?;
+    assert_eq!(
+        e.model.property(a, "Anchored"),
+        e.model.property(b, "Anchored")
+    );
+    e.model_action("Group")?;
+    let group = e.selection.unwrap();
+    assert_eq!(e.model.children(group).len(), 2);
+    e.model_action("Ungroup")?;
+    assert_eq!(e.selection_roots().len(), 2);
+    e.clipboard("Copy")?;
+    e.model_action("Delete")?;
+    assert!(e.model.class(a).is_none() && e.model.class(b).is_none());
+    e.clipboard("Paste")?;
+    assert_eq!(e.selection_roots().len(), 2);
     Ok(())
 }

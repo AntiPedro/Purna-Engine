@@ -17,6 +17,32 @@ impl Editor {
         self.model = next;
         Ok(())
     }
+    fn edit_components(
+        &mut self,
+        id: InstanceId,
+        key: &str,
+        old: &Value,
+        value: Value,
+    ) -> std::result::Result<(), purna_core::CoreError> {
+        if self.history.extra.is_empty() {
+            return self.edit_selection(id, key, value);
+        }
+        let mut next = self.model.clone();
+        for &target in self.history.extra.iter().chain(std::iter::once(&id)) {
+            let updated = match (old, &value, next.property(target, key)) {
+                (Value::Vector3(a), Value::Vector3(b), Some(Value::Vector3(v))) => Value::Vector3(
+                    std::array::from_fn(|i| if a[i] == b[i] { v[i] } else { b[i] }),
+                ),
+                (Value::UDim2(a), Value::UDim2(b), Some(Value::UDim2(v))) => Value::UDim2(
+                    std::array::from_fn(|i| if a[i] == b[i] { v[i] } else { b[i] }),
+                ),
+                _ => value.clone(),
+            };
+            next.set_property(target, key, updated)?;
+        }
+        self.model = next;
+        Ok(())
+    }
     fn apply_finish(
         &mut self,
         id: InstanceId,
@@ -428,6 +454,7 @@ impl Editor {
                             }
                             for p in props {
                                 if let Some(mut v) = self.model.property(id, p.name).cloned() {
+                                    let original = v.clone();
                                     let mixed = self.history.extra.iter().any(|&other| {
                                         self.model.property(other, p.name) != Some(&v)
                                     });
@@ -480,7 +507,11 @@ impl Editor {
                                         .inner
                                         || changed
                                     {
-                                        let r = self.edit_selection(id, p.name, v);
+                                        let r = if changed {
+                                            self.edit_selection(id, p.name, v)
+                                        } else {
+                                            self.edit_components(id, p.name, &original, v)
+                                        };
                                         self.changed(r)
                                     }
                                     ui.end_row();
@@ -625,6 +656,28 @@ fn pose_capture_updates_existing_keys_and_undoes_as_one_edit() -> Result<()> {
     assert_eq!(
         e.model.property(p, "Position"),
         Some(&Value::Vector3([9.; 3]))
+    );
+    Ok(())
+}
+
+#[test]
+fn mixed_axis_edits_preserve_other_coordinates() -> Result<()> {
+    let mut e = Editor::default();
+    let ws = e.model.service(C::Workspace);
+    let a = e.model.create(C::Part, ws)?;
+    let b = e.model.create(C::Part, ws)?;
+    e.history.extra.push(b);
+    e.model
+        .set_property(b, "Position", Value::Vector3([1., 2., 3.]))?;
+    e.edit_components(
+        a,
+        "Position",
+        &Value::Vector3([0.; 3]),
+        Value::Vector3([0., 8., 0.]),
+    )?;
+    assert_eq!(
+        e.model.property(b, "Position"),
+        Some(&Value::Vector3([1., 8., 3.]))
     );
     Ok(())
 }

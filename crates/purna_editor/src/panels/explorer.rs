@@ -227,7 +227,7 @@ impl Editor {
                                 }
                             }
                         }
-                        if r.secondary_clicked() {
+                        if r.secondary_clicked() && !self.selected(id) {
                             self.select(Some(id), false);
                         }
                         if self.play.is_none() {

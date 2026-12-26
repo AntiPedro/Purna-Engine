@@ -10,7 +10,99 @@ fn text_of(m: &DataModel, id: InstanceId, key: &str) -> String {
     }
 }
 
+fn offset_position(mut position: [f32; 4], delta: [f32; 2], scale: f32) -> [f32; 4] {
+    position[1] += delta[0] / scale;
+    position[3] += delta[1] / scale;
+    position
+}
 impl Editor {
+    fn drag_gui(
+        &mut self,
+        layers: &[purna_hud::Layer],
+        response: &egui::Response,
+        ui: &Ui,
+    ) -> bool {
+        let primary = egui::PointerButton::Primary;
+        let (origin, pointer, add, alt) = ui.input(|i| {
+            (
+                i.pointer.press_origin(),
+                i.pointer.interact_pos(),
+                i.modifiers.ctrl || i.modifiers.shift,
+                i.modifiers.alt,
+            )
+        });
+        if response.drag_started_by(primary) && !alt {
+            self.history.gui_drag.clear();
+            if let Some((item, _)) = purna_hud::picks(&self.model, layers, origin).top {
+                if !self.selected(item.id) {
+                    self.select(Some(item.id), add);
+                }
+                let mut managed = false;
+                for id in self.selection_roots() {
+                    if self.model.locked(id) {
+                        continue;
+                    }
+                    if self.model.parent(id).is_some_and(|parent| {
+                        self.model.children(parent).iter().any(|&child| {
+                            matches!(
+                                self.model.class(child),
+                                Some(C::UIListLayout | C::UIGridLayout)
+                            )
+                        })
+                    }) {
+                        managed = true;
+                        continue;
+                    }
+                    if let Some(Value::UDim2(v)) = self.model.property(id, "Position") {
+                        self.history.gui_drag.push((id, *v));
+                    }
+                }
+                if managed {
+                    self.panes.info("UIListLayout / UIGridLayout controls Position. Change LayoutOrder instead.");
+                }
+            }
+        }
+        let active = !self.history.gui_drag.is_empty();
+        if active {
+            if let (Some(start), Some(end)) = (origin, pointer) {
+                for &(id, position) in &self.history.gui_drag {
+                    let Some(delta) = purna_hud::canvas_delta(layers, id, start, end) else {
+                        continue;
+                    };
+                    let mut scale = 1.;
+                    let mut parent = self.model.parent(id);
+                    while let Some(p) = parent {
+                        if let Some(&s) = self
+                            .model
+                            .children(p)
+                            .iter()
+                            .find(|&&child| self.model.class(child) == Some(C::UIScale))
+                        {
+                            scale *= gui::number(&self.model, s, "Scale", 1.).max(0.);
+                        }
+                        parent = self.model.parent(p);
+                    }
+                    if scale <= 0.0001 {
+                        continue;
+                    }
+                    let result = self.model.set_property(
+                        id,
+                        "Position",
+                        Value::UDim2(offset_position(position, delta, scale)),
+                    );
+                    match result {
+                        Ok(()) => self.session.dirty = true,
+                        Err(e) => self.panes.error(e.to_string()),
+                    }
+                }
+            }
+            if !ui.input(|i| i.pointer.primary_down()) {
+                self.history.gui_drag.clear();
+            }
+        }
+        active
+    }
+
     /// Paints every GUI layer and handles its input. Returns true when the GUI took the pointer,
     /// so the 3D scene must ignore it.
     pub(super) fn gui_overlay(
@@ -70,13 +162,29 @@ impl Editor {
             self.selection.filter(|_| !playing),
         );
         if !playing {
-            return match (response.clicked(), picks.top) {
-                (true, Some((item, _))) => {
-                    self.selection = Some(item.id);
-                    true
+            for &id in &self.history.extra {
+                if let Some(rect) = purna_hud::screen_rect(&layers, id) {
+                    base.rect_stroke(
+                        rect,
+                        0.,
+                        (1.5, Color32::LIGHT_BLUE),
+                        egui::StrokeKind::Inside,
+                    );
                 }
-                _ => false,
-            };
+            }
+            if self.drag_gui(&layers, response, ui) {
+                return true;
+            }
+            if response.clicked() {
+                if let Some((item, _)) = picks.top {
+                    self.select(
+                        Some(item.id),
+                        ui.input(|i| i.modifiers.shift || i.modifiers.ctrl),
+                    );
+                    return true;
+                }
+            }
+            return false;
         }
         // The focused TextBox is edited with a native egui field placed over it.
         let field = editing.and_then(|id| purna_hud::screen_rect(&layers, id));
@@ -144,4 +252,12 @@ impl Editor {
         }
         picks.opaque
     }
+}
+
+#[test]
+fn moving_gui_keeps_position_scales() {
+    assert_eq!(
+        offset_position([0.5, 2., 0.25, 3.], [20., -10.], 2.),
+        [0.5, 12., 0.25, -2.]
+    );
 }

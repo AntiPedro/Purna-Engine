@@ -105,6 +105,7 @@ pub fn tr(key: &str) -> &str {
         "Reflectance" => "Yansıma",
         "ReflectionRoughness" => "Yüzey pürüzlülüğü",
         "EnvironmentSpecularScale" => "Ortam yansıma gücü",
+        "Fullscreen · Esc to return" => "Tam ekran · Esc ile dön",
         "Pose editor" => "Poz düzenleyici",
         "Record transform" => "Dönüşümü kaydet",
         "Apply pose" => "Pozu uygula",

@@ -101,66 +101,87 @@ fn ribbon_button(ui: &mut Ui, label: &str, selected: bool) -> bool {
 }
 impl Editor {
     pub(super) fn model_action(&mut self, label: &str) -> Result<()> {
-        let id = self.selection.ok_or("Select an instance")?;
-        let parent = self.model.parent(id).ok_or("Missing parent")?;
-        if self.model.class(id).is_none_or(C::is_service) {
-            return Err("Services are protected".into());
-        }
+        let ids = self.selection_roots();
+        let first = *ids.first().ok_or("Select an instance")?;
         let mut m = self.model.clone();
-        let mut next = Some(id);
-        match label {
-            "Lock" | "Anchor" => {
-                let key = if label == "Lock" {
-                    "Locked"
-                } else {
-                    "Anchored"
-                };
-                let Some(Value::Bool(old)) = m.property(id, key) else {
-                    return Err("Unsupported property".into());
-                };
-                m.set_property(id, key, Value::Bool(!old))?;
+        let mut next = Vec::new();
+        let mut group = None;
+        let toggle = match label {
+            "Anchor" => Some("Anchored"),
+            "Lock" => Some("Locked"),
+            _ => None,
+        };
+        let mut toggle_value = None;
+        for id in ids {
+            let parent = m.parent(id).ok_or("Missing parent")?;
+            if m.class(id).is_none_or(C::is_service) {
+                return Err("Services are protected".into());
             }
-            _ if m.protected_tree(id) => return Err("Locked or protected".into()),
-            "Duplicate" | "Paste" => {
-                let new = m.clone_tree(id)?;
-                let base = m
-                    .name(id)
-                    .ok_or("No name")?
-                    .trim_end_matches(|c: char| c.is_ascii_digit())
-                    .to_string();
-                let mut n = 2;
-                while m.child(parent, &format!("{base}{n}")).is_some() {
-                    n += 1
+            if let Some(key) = toggle {
+                if let Some(Value::Bool(old)) = m.property(id, key) {
+                    let enabled = *toggle_value.get_or_insert(!old);
+                    m.set_property(id, key, Value::Bool(enabled))?;
                 }
-                m.set_name(new, &format!("{base}{n}"))?;
-                m.reparent(new, parent)?;
-                self.viewport
-                    .camera
-                    .place(&mut m, new, (label == "Duplicate").then_some(id))?;
-                self.show_new(new, parent);
-                next = Some(new)
+                next.push(id);
+                continue;
             }
-            "Group" => {
-                let group = m.create(C::Model, parent)?;
-                m.reparent(id, group)?;
-                next = Some(group)
+            if m.protected_tree(id) {
+                return Err("Locked or protected".into());
             }
-            "Ungroup" if m.class(id) == Some(C::Model) => {
-                next = None;
-                for child in m.children(id).to_vec() {
-                    m.reparent(child, parent)?;
-                    next = Some(child)
+            match label {
+                "Delete" => m.destroy(id)?,
+                "Group" => {
+                    let root = if let Some(group) = group {
+                        group
+                    } else {
+                        let group_id = m.create(C::Model, parent)?;
+                        group = Some(group_id);
+                        next.push(group_id);
+                        group_id
+                    };
+                    m.reparent(id, root)?;
                 }
-                m.destroy(id)?;
+                "Ungroup" if m.class(id) == Some(C::Model) => {
+                    for child in m.children(id).to_vec() {
+                        m.reparent(child, parent)?;
+                        next.push(child);
+                    }
+                    m.destroy(id)?;
+                }
+                "Duplicate" | "Paste" => {
+                    let new = m.clone_tree(id)?;
+                    let base = m
+                        .name(id)
+                        .ok_or("No name")?
+                        .trim_end_matches(|c: char| c.is_ascii_digit())
+                        .to_owned();
+                    let mut n = 2;
+                    while m.child(parent, &format!("{base}{n}")).is_some() {
+                        n += 1;
+                    }
+                    m.set_name(new, &format!("{base}{n}"))?;
+                    m.reparent(new, parent)?;
+                    self.viewport.camera.place(
+                        &mut m,
+                        new,
+                        (label == "Duplicate").then_some(id),
+                    )?;
+                    next.push(new);
+                }
+                _ => return Err("Select a model".into()),
             }
-            "Delete" => {
-                m.destroy(id)?;
-                next = None
-            }
-            _ => return Err("Select a model".into()),
+        }
+        if toggle.is_some() && toggle_value.is_none() {
+            return Err("Unsupported property".into());
         }
         self.model = m;
-        self.selection = next;
+        self.selection = next.first().copied();
+        self.history.extra = next.into_iter().skip(1).collect();
+        if let Some(id) = self.selection.filter(|&id| id != first) {
+            if let Some(parent) = self.model.parent(id) {
+                self.show_new(id, parent);
+            }
+        }
         self.session.dirty = true;
         Ok(())
     }
@@ -619,6 +640,9 @@ if ui.button(tr("Run Benchmark")).clicked(){match std::env::current_exe().and_th
                             ui.add_enabled_ui(self.compiling.is_none() && self.play.is_none(), |ui| {
                                 choose(ui, "play", &mut self.bar.mode, &["Test", "Run", "Play Here"]);
                             });
+                            if self.play.is_some() && ui.button("F11").on_hover_text(tr("Fullscreen · Esc to return")).clicked(){
+ self.full_play=true;
+ }
                             for label in ["Play", "Pause", "Stop"] {
                                 let enabled = match label {
                                     "Play" => self.compiling.is_none() && self.play.as_ref().is_none_or(|state|state.sim.paused()),
@@ -750,15 +774,17 @@ if ui.button(tr("Run Benchmark")).clicked(){match std::env::current_exe().and_th
                     if self.viewport.tree != self.model.tree_revision() {
                         self.viewport.tree = self.model.tree_revision();
                         self.viewport.parts = parts(&self.model, ws);
-                        self.viewport.markers = self
-                            .model
-                            .children(ws)
-                            .iter()
-                            .copied()
-                            .filter(|&id| {
-                                matches!(self.model.class(id), Some(C::Camera | C::SpawnLocation))
-                            })
-                            .collect();
+                        self.viewport.markers.clear();
+                        let mut stack = vec![ws];
+                        while let Some(id) = stack.pop() {
+                            stack.extend_from_slice(self.model.children(id));
+                            if matches!(
+                                self.model.class(id),
+                                Some(C::Camera | C::SpawnLocation | C::SpotLight | C::PointLight)
+                            ) {
+                                self.viewport.markers.push(id);
+                            }
+                        }
                     }
                     note(ui, format!("{} parts", self.viewport.parts));
                     dot(ui);
