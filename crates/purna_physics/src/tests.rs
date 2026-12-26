@@ -1013,3 +1013,41 @@ fn distant_goals_behind_staggered_walls_are_still_reached() {
     );
     assert!(path.len() > 2, "{path:?}");
 }
+
+/// `cargo test --release -p purna_physics stream_cost -- --ignored --nocapture`
+#[test]
+#[ignore = "benchmark"]
+fn stream_cost() {
+    println!("| 6000 falling parts over 600 x 450 studs | frame ms |");
+    for streaming in [false, true] {
+        let mut d = DataModel::new();
+        let player = spawn(&mut d);
+        for i in 0..6000 {
+            block(
+                &mut d,
+                [
+                    (i % 100) as f32 * 6. - 300.,
+                    8.,
+                    (i / 100) as f32 * 7.5 - 225.,
+                ],
+            );
+        }
+        let ws = d.service(C::Workspace);
+        d.set_property(ws, "StreamingEnabled", Value::Bool(streaming))
+            .unwrap();
+        d.set_property(ws, "StreamingTargetRadius", Value::Number(128.))
+            .unwrap();
+        let mut w = World::default();
+        // The first frame builds every body and is not part of the steady cost.
+        w.advance(&mut d, Some(player), 1. / 60., [0.; 2], false);
+        let start = std::time::Instant::now();
+        for _ in 0..30 {
+            w.advance(&mut d, Some(player), 1. / 60., [0.; 2], false);
+        }
+        println!(
+            "| streaming {} | {:.2} |",
+            if streaming { "128 studs" } else { "off" },
+            start.elapsed().as_secs_f64() * 1000. / 30.
+        );
+    }
+}

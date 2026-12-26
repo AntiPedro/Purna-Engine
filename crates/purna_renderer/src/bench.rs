@@ -211,7 +211,16 @@ fn big_world_cost() {
     };
     println!("| big world, 10000 parts | CPU draw ms | GPU ms | triangles | RSS MB |");
     let lighting = m.service(C::Lighting);
-    for (label, detail) in [("full detail", false), ("level of detail", true)] {
+    let workspace = m.service(C::Workspace);
+    m.set_property(workspace, "StreamingTargetRadius", Value::Number(300.))
+        .unwrap();
+    for (label, detail, streaming) in [
+        ("full detail", false, false),
+        ("level of detail", true, false),
+        ("level of detail, streaming 300", true, true),
+    ] {
+        m.set_property(workspace, "StreamingEnabled", Value::Bool(streaming))
+            .unwrap();
         m.set_property(lighting, "LevelOfDetail", Value::Bool(detail))
             .unwrap();
         let (mut cpu, mut gpu_ms) = (0., 0.);
