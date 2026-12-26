@@ -1082,3 +1082,60 @@ fn visual_mesh_switches_from_cpp() {
     );
     assert_eq!(play(src, 0.1), ["false", "false", "false"]);
 }
+
+#[test]
+fn cpp_curves_animate_after_save_and_emit_markers() {
+    let mut vm = Runtime::new().unwrap();
+    let mut d = DataModel::new();
+    let src = cpp!(
+        r#"
+ auto part=make("Part");part["Name"]="Motion";
+ auto seq=make("KeyframeSequence",part);
+ auto curves=make("CurveAnimation",part);
+ auto markers=make("MarkerCurve",curves);
+ auto marker=make("KeyframeMarker",markers);
+ marker["Time"]=0.25;marker["Value"]="step";
+ auto pos=make("Vector3Curve",curves);
+ auto fade=make("FloatCurve",curves);
+ auto color=make("ValueCurve",curves);
+ auto rot=make("RotationCurve",curves);
+ auto euler=make("EulerRotationCurve",curves);
+ euler["Enabled"]=false;
+ for(int i=0;i<2;i++){
+ auto key=make("Keyframe",seq);key["Time"]=i;
+ auto size=make("Pose",key);size["Channel"]=2;size["Vector"]=V(1+i,1+i,1+i);
+ auto point=make("Pose",pos);point["Time"]=i;point["Vector"]=V(10*i,0,0);
+ auto alpha=make("NumberPose",fade);alpha["Time"]=i;alpha["Value"]=i;
+ auto rgb=make("Pose",color);rgb["Time"]=i;rgb["Vector"]=V(0,i,0);
+ auto angle=make("Pose",rot);angle["Time"]=i;angle["Vector"]=V(0,60*i,0);
+ }
+ "#
+    );
+    assert_eq!(vm.run(&mut d, None, src), []);
+    let mut d = DataModel::from_purna(&d.to_purna().unwrap()).unwrap();
+    let part = d.child(d.service(C::Workspace), "Motion").unwrap();
+    let curves = d.child(part, "CurveAnimation").unwrap();
+    let mut vm = Runtime::new().unwrap();
+    assert!(vm.tick(&mut d, 0.5).is_empty());
+    assert_eq!(
+        d.property(part, "Position"),
+        Some(&Value::Vector3([5., 0., 0.]))
+    );
+    assert_eq!(d.property(part, "Size"), Some(&Value::Vector3([1.5; 3])));
+    assert_eq!(
+        d.property(part, "Color"),
+        Some(&Value::Color3([0., 0.5, 0.]))
+    );
+    assert_eq!(d.property(part, "Transparency"), Some(&Value::Number(0.5)));
+    assert_eq!(
+        d.property(curves, "LastMarker"),
+        Some(&Value::Text("step".into()))
+    );
+    let Some(Value::Vector3(angles)) = d.property(part, "Rotation") else {
+        panic!()
+    };
+    assert!((angles[1] - 30.).abs() < 0.01);
+    d.set_property(curves, "Speed", Value::Number(-1.)).unwrap();
+    assert!(vm.tick(&mut d, 0.5).is_empty());
+    assert_eq!(d.property(curves, "MarkerCount"), Some(&Value::Number(2.)));
+}

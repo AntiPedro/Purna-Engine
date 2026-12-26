@@ -56,3 +56,14 @@ Explorer’da Sound veya SoundGroup altına efekt ekle. AudioEcho → DelayTime 
 
 Sabitlenmemiş bir Part için GravityScale 0 yerçekimini kapatır, 1 dünya değerini izler. LinearDamping hızı, AngularDamping dönüşü azaltır. Örneğin havada süzülen bir top için GravityScale 0.15, LinearDamping 1 ve AngularDamping 2 dene.
 Pürüzlü yüzeyler için Lighting altında ReflectionSamples değerini 1 ile 9 arasında seç. Varsayılan 1 örnektir. Yüzeyin ReflectionRoughness değeri 0.05 üzerinde olduğunda örnek sayısını artırmak yansımayı yumuşatır ve GPU yükünü artırır. Saten bir parçada 1 ve 5 değerlerini karşılaştır.
+
+## Parça animasyonu
+
+Explorer’da sabitlenmiş bir Part altına CurveAnimation ekle. Altına Vector3Curve, onun altına iki Pose ekle. Channel olarak Position seç. İlk Pose için Time 0 ve Vector (0, 5, 0), ikinci için Time 2 ve Vector (8, 5, 0) gir. CurveAnimation üzerinde Duration 2 ve Interpolation Smooth seçip Play yap. Looped tekrarı, Speed yön ve hızı değiştirir.
+
+- FloatCurve altında NumberPose ile saydamlığı veya yansımayı değiştir. ValueCurve altında Pose vektörleri 0–1 RGB renkleridir.
+- RotationCurve en kısa dönüşü, EulerRotationCurve derece cinsinden eksenleri kullanır. Tam tur için EulerRotationCurve seç.
+- MarkerCurve altındaki KeyframeMarker geçildiğinde LastMarker ve MarkerCount güncellenir.
+- KeyframeSequence altında Keyframe oluşturup Pose, NumberPose ve KeyframeMarker ekleyebilirsin. Çocukların Time değeri kare zamanına eklenir. Bu sistem üst parçayı hareket ettirir. İskelet klipleri ayrı çalışır.
+- BlockMesh, CylinderMesh ve SpecialMesh görünüşü değiştirir. Çarpışma için üst parçanın Shape ve Size değerleri kullanılır.
+- RigidConstraint, PlaneConstraint ve CylindricalConstraint için Attachment0 ve Attachment1 seç. ManualWeld, Glue, ManualGlue ve Snap için Part0 ve Part1 kullan. Bu dört bağlantı başlangıçtaki göreli konumu sabit tutar.

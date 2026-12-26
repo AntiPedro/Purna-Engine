@@ -1,0 +1,169 @@
+//! Part-local keyframes and curve tracks. Children at identical times resolve in tree order.
+use super::*;
+use glam::{EulerRot, Quat, Vec3};
+use purna_core::gui;
+#[derive(Clone, Copy)]
+struct KeyPoint {
+    time: f64,
+    vector: Vec3,
+    rotation: bool,
+}
+type Tracks = BTreeMap<&'static str, Vec<KeyPoint>>;
+
+fn sample(keys: &mut [KeyPoint], time: f64, mode: usize) -> Vec3 {
+    keys.sort_by(|a, b| a.time.total_cmp(&b.time));
+    let i = keys.partition_point(|k| k.time <= time);
+    if i == 0 {
+        return keys[0].vector;
+    }
+    let from = keys[i - 1];
+    if i == keys.len() || mode == 2 || time == from.time {
+        return from.vector;
+    }
+    let to = keys[i];
+    let mut t = ((time - from.time) / (to.time - from.time)) as f32;
+    if mode == 1 {
+        t = t * t * (3. - 2. * t);
+    }
+    if from.rotation && to.rotation {
+        let q = |v: Vec3| {
+            Quat::from_euler(
+                EulerRot::XYZ,
+                v.x.to_radians(),
+                v.y.to_radians(),
+                v.z.to_radians(),
+            )
+        };
+        let (x, y, z) = q(from.vector)
+            .slerp(q(to.vector), t)
+            .to_euler(EulerRot::XYZ);
+        return Vec3::new(x.to_degrees(), y.to_degrees(), z.to_degrees());
+    }
+    from.vector.lerp(to.vector, t)
+}
+impl Api {
+    fn timeline_write(&mut self, id: InstanceId, key: &str, v: Value) -> ApiResult<()> {
+        if self.d.property(id, key).is_some_and(|old| *old != v) {
+            self.d.set_property(id, key, v)?;
+            self.changed(id, key);
+        }
+        Ok(())
+    }
+    pub(super) fn advance_timeline(&mut self, id: InstanceId, dt: f64) -> ApiResult<()> {
+        let Some(target) = self.d.parent(id) else {
+            return Ok(());
+        };
+        let length = self.num(id, "Duration").clamp(0.001, 86400.);
+        let looping = self.flag(id, "Looped");
+        let start = self.num(id, "TimePosition").clamp(0., length);
+        let delta = dt * self.num(id, "Speed").clamp(-100., 100.);
+        let end = if looping {
+            start + delta
+        } else {
+            (start + delta).clamp(0., length)
+        };
+        let time = if looping { end.rem_euclid(length) } else { end };
+        let mode = gui::choice(&self.d, id, "Interpolation", 0);
+        let mut tracks = Tracks::new();
+        let mut count = 0.;
+        let mut last = None;
+        for &group in self.d.children(id) {
+            let Some(kind) = self.d.class(group) else {
+                continue;
+            };
+            if !gui::flag(&self.d, group, "Enabled", true) {
+                continue;
+            }
+            let base = self.num(group, "Time");
+            for &point in self.d.children(group) {
+                let at = (base + self.num(point, "Time")).clamp(0., length);
+                let Some(class) = self.d.class(point) else {
+                    continue;
+                };
+                if class == C::KeyframeMarker {
+                    let crossings = if looping {
+                        if delta > 0. {
+                            ((end - at) / length).floor() - ((start - at) / length).floor()
+                        } else {
+                            ((start - at) / length).ceil() - ((end - at) / length).ceil()
+                        }
+                    } else if (start < at && at <= end) || (end <= at && at < start) {
+                        1.
+                    } else {
+                        0.
+                    };
+                    if crossings > 0. {
+                        count += crossings;
+                        let age = if delta > 0. { end - at } else { at - end };
+                        let age = if looping { age.rem_euclid(length) } else { age };
+                        if last.is_none_or(|(before, _)| age <= before) {
+                            last = Some((age, point));
+                        }
+                    }
+                    continue;
+                }
+                let channel = gui::choice(&self.d, point, "Channel", 0);
+                let (key, vector) = if class == C::NumberPose {
+                    (
+                        ["Transparency", "Reflectance", "ReflectionRoughness"][channel],
+                        Vec3::splat(self.num(point, "Value") as f32),
+                    )
+                } else {
+                    let key = match kind {
+                        C::RotationCurve | C::EulerRotationCurve => "Rotation",
+                        C::ValueCurve => "Color",
+                        _ => ["Position", "Rotation", "Size", "Color"][channel],
+                    };
+                    (key, Vec3::from(gui::vector(&self.d, point, "Vector")))
+                };
+                tracks.entry(key).or_default().push(KeyPoint {
+                    time: at,
+                    vector,
+                    rotation: key == "Rotation" && kind != C::EulerRotationCurve,
+                });
+            }
+        }
+        for (key, mut points) in tracks {
+            let value = sample(&mut points, time, mode);
+            let v = match key {
+                "Color" => Value::Color3(value.clamp(Vec3::ZERO, Vec3::ONE).to_array()),
+                "Position" | "Rotation" | "Size" => Value::Vector3(value.to_array()),
+                _ => Value::Number(value.x.clamp(0., 1.) as f64),
+            };
+            self.timeline_write(target, key, v)?;
+        }
+        if let Some((_, marker)) = last {
+            if let Some(value) = self.d.property(marker, "Value").cloned() {
+                self.timeline_write(id, "LastMarker", value)?;
+            }
+            self.timeline_write(
+                id,
+                "MarkerCount",
+                Value::Number(self.num(id, "MarkerCount") + count),
+            )?;
+        }
+        self.timeline_write(id, "TimePosition", Value::Number(time))?;
+        if !looping && ((delta > 0. && end >= length) || (delta < 0. && end <= 0.)) {
+            self.timeline_write(id, "Playing", Value::Bool(false))?;
+        }
+        Ok(())
+    }
+}
+#[test]
+fn step_smooth_and_unwrapped_euler_interpolation() {
+    let mut keys = [
+        KeyPoint {
+            time: 1.,
+            vector: Vec3::Y * 360.,
+            rotation: false,
+        },
+        KeyPoint {
+            time: 0.,
+            vector: Vec3::ZERO,
+            rotation: false,
+        },
+    ];
+    assert_eq!(sample(&mut keys, 0.25, 2), Vec3::ZERO);
+    assert_eq!(sample(&mut keys, 0.25, 1).y, 56.25);
+    assert_eq!(sample(&mut keys, 0.5, 0).y, 180.);
+}

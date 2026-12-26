@@ -166,6 +166,18 @@ pub enum ClassName {
     BlockMesh,
     CylinderMesh,
     SpecialMesh,
+    KeyframeSequence,
+    Keyframe,
+    KeyframeMarker,
+    NumberPose,
+    Pose,
+    CurveAnimation,
+    FloatCurve,
+    Vector3Curve,
+    RotationCurve,
+    EulerRotationCurve,
+    MarkerCurve,
+    ValueCurve,
 }
 
 impl ClassName {
@@ -336,6 +348,18 @@ impl ClassName {
         ClassName::BlockMesh,
         ClassName::CylinderMesh,
         ClassName::SpecialMesh,
+        ClassName::KeyframeSequence,
+        ClassName::Keyframe,
+        ClassName::KeyframeMarker,
+        ClassName::NumberPose,
+        ClassName::Pose,
+        ClassName::CurveAnimation,
+        ClassName::FloatCurve,
+        ClassName::Vector3Curve,
+        ClassName::RotationCurve,
+        ClassName::EulerRotationCurve,
+        ClassName::MarkerCurve,
+        ClassName::ValueCurve,
     ];
 
     /// The class name as shown to users.
@@ -464,6 +488,18 @@ impl ClassName {
             ClassName::BlockMesh => "BlockMesh",
             ClassName::CylinderMesh => "CylinderMesh",
             ClassName::SpecialMesh => "SpecialMesh",
+            ClassName::KeyframeSequence => "KeyframeSequence",
+            ClassName::Keyframe => "Keyframe",
+            ClassName::KeyframeMarker => "KeyframeMarker",
+            ClassName::NumberPose => "NumberPose",
+            ClassName::Pose => "Pose",
+            ClassName::CurveAnimation => "CurveAnimation",
+            ClassName::FloatCurve => "FloatCurve",
+            ClassName::Vector3Curve => "Vector3Curve",
+            ClassName::RotationCurve => "RotationCurve",
+            ClassName::EulerRotationCurve => "EulerRotationCurve",
+            ClassName::MarkerCurve => "MarkerCurve",
+            ClassName::ValueCurve => "ValueCurve",
 
             ClassName::BodyForce => "BodyForce",
             ClassName::BodyVelocity => "BodyVelocity",
@@ -555,6 +591,9 @@ impl ClassName {
             WedgePart | CornerWedgePart | TrussPart | Seat | VehicleSeat | Tool | Accessory => {
                 Some("Parts")
             }
+            KeyframeSequence | Keyframe | KeyframeMarker | NumberPose | Pose | CurveAnimation
+            | FloatCurve | Vector3Curve | RotationCurve | EulerRotationCurve | MarkerCurve
+            | ValueCurve => Some("Animation"),
             HumanoidDescription | Animator | Animation | AnimationController => Some("Character"),
             Sky
             | Atmosphere
@@ -761,6 +800,18 @@ impl ClassName {
             BodyColors | ForceField => return self == Model,
             Explosion => return self == Workspace,
             c if c.is_sound_effect() => return matches!(self, Sound | SoundGroup),
+            KeyframeSequence | CurveAnimation => return self.is_base_part(),
+            Keyframe => return self == KeyframeSequence,
+            KeyframeMarker => return matches!(self, Keyframe | MarkerCurve),
+            NumberPose => return matches!(self, Keyframe | FloatCurve),
+            Pose => {
+                return matches!(
+                    self,
+                    Keyframe | Vector3Curve | RotationCurve | EulerRotationCurve | ValueCurve
+                )
+            }
+            FloatCurve | Vector3Curve | RotationCurve | EulerRotationCurve | MarkerCurve
+            | ValueCurve => return self == CurveAnimation,
             c if c.is_visual_mesh() => return self.is_base_part() && self != MeshPart,
             c if c.is_part_marker() => return self.is_base_part(),
             Highlight => return self == Model || self.is_base_part(),
@@ -1031,6 +1082,17 @@ impl ClassName {
                 ];
                 RANGE
             }
+            Self::KeyframeSequence | Self::CurveAnimation => TIMELINE,
+            Self::Keyframe => KEY_TIME,
+            Self::KeyframeMarker => KEY_MARK,
+            Self::Pose => VECTOR_KEY,
+            Self::NumberPose => NUMBER_KEY,
+            Self::FloatCurve
+            | Self::Vector3Curve
+            | Self::EulerRotationCurve
+            | Self::RotationCurve
+            | Self::ValueCurve
+            | Self::MarkerCurve => CURVE,
             Self::SpecialMesh => {
                 const PROPS: &[PropDef] = &[choice("MeshType", "Appearance", SHAPES, 1)];
                 PROPS
@@ -1737,6 +1799,44 @@ const IMAGE_HANDLE_ADORNMENT_PROPS: &[PropDef] = &[
     num("Width", "Data", 2.),
     num("Height", "Data", 2.),
 ];
+const TIMELINE: &[PropDef] = &[
+    flag("Playing", "Animation", true),
+    flag("Looped", "Animation", true),
+    num("Duration", "Animation", 1.),
+    num("TimePosition", "Animation", 0.),
+    num("Speed", "Animation", 1.),
+    choice(
+        "Interpolation",
+        "Animation",
+        &["Linear", "Smooth", "Step"],
+        0,
+    ),
+    text("LastMarker", "Animation", ""),
+    num("MarkerCount", "Animation", 0.),
+];
+const KEY_TIME: &[PropDef] = &[num("Time", "Animation", 0.)];
+const KEY_MARK: &[PropDef] = &[num("Time", "Animation", 0.), text("Value", "Animation", "")];
+const VECTOR_KEY: &[PropDef] = &[
+    num("Time", "Animation", 0.),
+    choice(
+        "Channel",
+        "Animation",
+        &["Position", "Rotation", "Size", "Color"],
+        0,
+    ),
+    vec3("Vector", "Animation", [0.; 3]),
+];
+const NUMBER_KEY: &[PropDef] = &[
+    num("Time", "Animation", 0.),
+    choice(
+        "Channel",
+        "Animation",
+        &["Transparency", "Reflectance", "ReflectionRoughness"],
+        0,
+    ),
+    num("Value", "Animation", 0.),
+];
+const CURVE: &[PropDef] = &[flag("Enabled", "Behavior", true)];
 const VISUAL_MESH_PROPS: &[PropDef] = &[
     flag("Enabled", "Behavior", true),
     vec3("Scale", "Appearance", [1.; 3]),

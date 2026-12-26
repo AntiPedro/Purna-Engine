@@ -476,3 +476,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - 4 sabit bağlantı ve 3 eksen/bağlantı kısıtı kısmi destek aldı. Glue kırılma kuvveti yok. C++ ve fizik testleri CI bekliyor.
 
 - BlockMesh, CylinderMesh ve SpecialMesh görsel ölçek, konum ve renk alır. Fizik şekli korunur. Yalnızca ilk etkin görsel mesh kullanılır.
+
+- 12 kısmi animasyon sınıfı eklendi. Parça hareketi, renk, saydamlık, yansıma, işaretler ve ters oynatma. Studio.tr.md örnekleri ve C++ kayıt testi eklendi. Yerelde derlenmedi.
