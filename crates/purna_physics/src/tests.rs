@@ -731,7 +731,6 @@ fn hinge_angles_are_measured_between_attachment_frames() {
     // by a quarter turn about the hinge axis must turn the free part by the same amount.
     for (first, second, expected) in [(0., 90., -90.), (90., 0., 90.), (30., 30., 0.)] {
         let mut d = DataModel::new();
-        let ws = d.service(C::Workspace);
         let post = block(&mut d, [0., 10., 0.]);
         d.set_property(post, "Anchored", Value::Bool(true)).unwrap();
         let door = block(&mut d, [6., 10., 0.]);
@@ -743,7 +742,7 @@ fn hinge_angles_are_measured_between_attachment_frames() {
                 .unwrap();
             pins.push(d.path_of(pin).unwrap());
         }
-        let hinge = d.create(C::HingeConstraint, ws).unwrap();
+        let hinge = d.create(C::HingeConstraint, post).unwrap();
         for (key, value) in [
             ("Attachment0", Value::Text(pins[0].clone())),
             ("Attachment1", Value::Text(pins[1].clone())),
@@ -797,9 +796,12 @@ fn vehicle_wheels_are_visible_spin_and_steer() {
     let start = vector(&d, part(&d, "RearLeftWheel"), "Position");
     let before = turn(&d, "RearLeftSpoke");
     d.set_property(car, "Throttle", Value::Number(1.)).unwrap();
-    run(&mut w, &mut d, 20);
-    assert!(turn(&d, "RearLeftSpoke").angle_between(before) > 0.2);
-    run(&mut w, &mut d, 40);
+    // Parked wheels hold still; measure the spin once the car is rolling.
+    assert!(turn(&d, "RearLeftSpoke").angle_between(before) < 0.01);
+    run(&mut w, &mut d, 60);
+    let rolling = turn(&d, "RearLeftSpoke");
+    run(&mut w, &mut d, 7);
+    assert!(turn(&d, "RearLeftSpoke").angle_between(rolling) > 0.1);
     let moved = vector(&d, part(&d, "RearLeftWheel"), "Position");
     assert!(moved[2] < start[2] - 0.5, "{start:?} {moved:?}");
     d.set_property(car, "Throttle", Value::Number(0.)).unwrap();

@@ -1,6 +1,7 @@
 //! Driver controls on top of the ray-cast wheels. Active when `Vehicle.MotorPower` is above
 //! zero; otherwise `Force`, `Steer` and `Brake` drive the wheels directly.
 use super::*;
+use std::collections::btree_map::Entry;
 
 impl World {
     /// Applied before every fixed step so steering ramps smoothly and seat input is live.
@@ -99,11 +100,11 @@ impl World {
             let (Some(car), Some(link)) = (self.vehicles.get(&part), self.links.get(&part)) else {
                 continue;
             };
-            if !self.wheel_parts.contains_key(&part) {
+            if let Entry::Vacant(slot) = self.wheel_parts.entry(part) {
                 let Some(wheels) = new_wheels(d, car) else {
                     continue;
                 };
-                self.wheel_parts.insert(part, wheels);
+                slot.insert(wheels);
             }
             let body = &self.sim.bodies[link.body];
             let turn = *body.rotation();

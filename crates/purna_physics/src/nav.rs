@@ -60,11 +60,26 @@ impl World {
             return None;
         }
         let ground = top - hit.time_of_impact;
+        self.clear(x, z, ground, agent, ignore).then_some(ground)
+    }
+
+    /// Whether an agent fits above `ground` in this column.
+    fn clear(
+        &self,
+        x: f32,
+        z: f32,
+        ground: f32,
+        agent: &Agent,
+        ignore: &BTreeSet<InstanceId>,
+    ) -> bool {
+        let accept = |h: ColliderHandle, _: &Collider| !ignore.contains(&self.ids[&h]);
+        let filter = QueryFilter::only_fixed()
+            .exclude_sensors()
+            .predicate(&accept);
         let half = ((agent.height - agent.step) * 0.5).max(0.1);
         let body = Cuboid::new(Vector::new(agent.radius, half, agent.radius));
         let at = Pose::from_translation(Vector::new(x, ground + agent.step + half, z));
-        let blocked = self.sim.intersect_shape(at, &body, filter).next().is_some();
-        (!blocked).then_some(ground)
+        self.sim.intersect_shape(at, &body, filter).next().is_none()
     }
 
     /// Floor points from `start` to `goal` (both may be above the ground). Empty when there is
@@ -142,6 +157,29 @@ impl World {
                 {
                     if let Some((n, g)) = step_to(dx, dz) {
                         next.push((n, g, cell * 1.414));
+                    }
+                }
+            }
+            // The cells beside a ledge are too tight to stand in, so a jump spans them.
+            if agent.jump > 0. {
+                for (side, (dx, dz)) in [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().enumerate() {
+                    if sides[side].is_some() {
+                        continue;
+                    }
+                    for k in 2..=3 {
+                        let Some((n, g)) = step_to(dx * k, dz * k) else {
+                            continue;
+                        };
+                        // Only onto or off a ledge, never through a wall on level ground.
+                        let top = g.max(y);
+                        let open = (1..k).all(|i| {
+                            let (x, z) = (node.0 + dx * i, node.1 + dz * i);
+                            self.clear(x as f32 * cell, z as f32 * cell, top, agent, ignore)
+                        });
+                        if (g - y).abs() > agent.step && open {
+                            next.push((n, g, cell * k as f32));
+                            break;
+                        }
                     }
                 }
             }
