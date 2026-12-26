@@ -653,3 +653,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Platformlar menüsünde üç masaüstü hedefi, 12 önizleme ve sanal WASD/Space. Mobil yerel paket henüz yok.
 
 - 1–5 seçim ve dönüşüm araçları. Grup boyutlandırma, tam tur ve dar Properties iyileştirildi. CI doğrulaması bekleniyor.
+
+- Insert Object yüksekliği her karede sabitlenir. 24 karelik arama testi ve docs/Studio.tr.md eklendi.

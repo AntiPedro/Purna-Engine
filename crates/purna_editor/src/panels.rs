@@ -215,7 +215,10 @@ impl Editor {
                 egui::Frame::popup(ui.style())
                     .inner_margin(8.)
                     .show(ui, |ui| {
+                        // Area remembers the previous frame's content size. Reset both constraints
+                        // before measuring the scroll area so margins cannot feed back into its height.
                         ui.set_width((popup.width() - 20.).max(1.));
+                        ui.set_height((popup.height() - 20.).max(1.));
                         kit::caption(ui, class.name());
                         let r = kit::search_field(ui, &mut self.panes.search, tr("Insert Object"));
                         ui.add_space(4.);
@@ -654,6 +657,32 @@ mod interactions {
             pressed: true,
             repeat: false,
             modifiers: Default::default(),
+        }
+    }
+    #[test]
+    fn insert_window_does_not_shrink_over_many_frames() {
+        let mut e = Editor::default();
+        let mut dock = layout();
+        let ctx = egui::Context::default();
+        theme::apply(&ctx, false);
+        e.insert_at(e.model.service(C::Workspace), egui::pos2(1175., 680.));
+        for tick in 0..24 {
+            if tick == 8 {
+                e.panes.search = "MeshPart".to_owned();
+            }
+            if tick == 16 {
+                e.panes.search.clear();
+            }
+            input(&ctx, &mut e, &mut dock, vec![]);
+            if tick > 2 {
+                let rect = ctx
+                    .memory(|m| m.area_rect(egui::Id::new("Insert Object")))
+                    .unwrap();
+                assert!(
+                    rect.width() >= 275. && rect.height() >= 360.,
+                    "frame {tick}: {rect:?}"
+                );
+            }
         }
     }
     #[test]

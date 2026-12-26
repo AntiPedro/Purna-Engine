@@ -109,3 +109,19 @@ File → New → Motion Run ile projeyi oluştur. Play sırasında altı basamak
 ## NPC devriyesi
 
 File → New → Patrol Lab projesinde Play düğmesine bas. Guard karakteri East ve West arasında yürür. Stop ile dönüp Barrier parçasını taşı. İki işaretçiye de geçilebilen bir yol bırak. ServerScriptService → Patrol içindeki C++ kodu yeni yolu hesaplar. Guard → Humanoid altında WalkSpeed ile hızı düzenle.
+
+## Studio ile ilk sahne ve dışa aktarma
+
+1. Dosya menüsünden boş dünya oluştur ve projeyi kaydet. Explorer'da Workspace yanındaki **+** düğmesinden Part veya MeshPart ekle. Arama alanına sınıf adını yazıp Enter'a bas.
+2. Part seçiliyken Properties içindeki **Doku seç** ile PNG veya JPEG aç. Görsel projeye gömülür. TextureRepeatU ve TextureRepeatV tekrar sayısını ayarlar. Tek yüze resim koymak için Part altına Decal veya Texture ekleyip Face seç. Aynı yüzde en üstteki görünür katman çizilir.
+3. MeshPart seçip **Model ata** ile OBJ, GLB veya glTF aç. Harici dosyaları içe aktarırken modelin yanında tut. Model boyutlarını kullan seçeneği kapalıysa mevcut boyut korunur. Sahnede çoklu seçimle aynı görseli birden fazla parçaya uygulayabilirsin.
+4. 1 seçim, 2 taşıma, 3 ölçek, 4 döndürme, 5 birleşik araç. Okları, kareleri ve halkaları sürükle. Sayısal giriş için Properties içindeki X, Y veya Z değerine tıkla. Kaydet, kapat ve yeniden aç.
+5. Platformlar menüsünde telefon veya tablet ölçüsü seç. Dokunmatik kontrolleri etkinleştir ve Play başlat. Sol düğmeler WASD, sağ düğme Space gönderir. Kontrolleri fareyle de deneyebilirsin. Viewport seçimi normal boyuta döner. Bu önizleme APK veya IPA üretmez.
+
+## Masaüstü dağıtımı
+
+Play'i durdurup projeyi kaydet. Geçerli işletim sistemi için Dosya menüsündeki klasör aktarımını kullan. Farklı bir hedef için GitHub Actions içindeki Desktop players işini çalıştır. Arşivleri açıp purna-linux, purna-macos ve purna-windows.exe dosyalarını editörün yanındaki players klasörüne doğrudan koy. Editörün yanında purna komut satırı aracı da bulunmalı.
+
+Platformlar menüsünden Windows x64, Linux x64 veya macOS Apple Silicon seç. Output'ta bildirilen klasörün tamamını taşı. PurnaGame ve PurnaGame.purnapkg aynı dizinde olmalı. Oyun C++ kodunu aktarım sırasında Wasm olarak derler. Hedef makinede SDK gerekmez. Projede dosya adıyla kullanılan harici görselleri ve sesleri proje kökünde tut. Dinamik oluşturulan dosya adlarını kendin paketle.
+
+Linux ve macOS'ta klasör içinden `chmod +x PurnaGame && ./PurnaGame` çalıştır. macOS çıktısı geliştirici sertifikalı bir .app veya noter onaylı dağıtım değildir.
