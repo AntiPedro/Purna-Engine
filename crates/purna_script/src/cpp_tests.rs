@@ -651,3 +651,28 @@ fn graphics_example_switches_lighting_options() {
         Some(&Value::Bool(false))
     );
 }
+
+#[test]
+fn big_world_example_builds_the_field_and_toggles_streaming() {
+    let source = include_str!("../../../examples/cpp/big_world.cpp");
+    let Some(wasm) = compile("BigWorld", source) else {
+        return;
+    };
+    let mut vm = Runtime::new().unwrap();
+    let mut d = DataModel::new();
+    let ws = d.service(C::Workspace);
+    let logs = vm.run_wasm(&mut d, None, "BigWorld", &wasm);
+    assert!(logs.is_empty(), "{:?}", prints(&logs));
+    assert!(d.children(ws).len() >= 1600);
+    assert_eq!(d.property(ws, "StreamingEnabled"), Some(&Value::Bool(true)));
+    assert_eq!(
+        d.property(ws, "StreamingTargetRadius"),
+        Some(&Value::Number(200.))
+    );
+    vm.input(&["G"], [0.; 2]).unwrap();
+    vm.tick(&mut d, 0.1);
+    assert_eq!(
+        d.property(ws, "StreamingEnabled"),
+        Some(&Value::Bool(false))
+    );
+}

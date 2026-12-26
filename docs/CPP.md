@@ -195,3 +195,12 @@ physics-driven characters are not replicated.
 
 `purna::SetGraphics` switches shadow quality, ambient occlusion, fog, reflections and indirect
 light (the same properties are on `Lighting`). Example: `examples/cpp/graphics.cpp`.
+
+## Large worlds
+
+`purna::SetStreaming(true, radius)` (`Workspace.StreamingEnabled` and `StreamingTargetRadius`)
+draws only what lies within the radius of the camera, and freezes unanchored parts farther than
+that from the player until the player returns. Frozen parts take no part in contacts, touch
+events or raycasts. It does not unload memory and does not apply to a headless server.
+`Graphics::levelOfDetail` (`Lighting.LevelOfDetail`, on by default) draws distant spheres and
+cylinders with fewer triangles. Example: `examples/cpp/big_world.cpp`.
