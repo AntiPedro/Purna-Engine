@@ -1,5 +1,6 @@
 // Adapted from yuxbie/engine (Sentez Engine), owner's permission
 use super::*;
+use purna_core::Value;
 use purna_gfx::{cache::Cache, wgpu::*};
 use std::sync::mpsc;
 const COLOR: TextureFormat = TextureFormat::Rgba8UnormSrgb;

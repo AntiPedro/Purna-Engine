@@ -44,7 +44,7 @@ jobs:
           set +e
           rustc --version > ci.log 2>&1
           { cargo fmt --all -- --check; echo "fmt exit=$?"; } >> ci.log 2>&1
-          { cargo clippy --workspace --all-targets -- -D warnings; echo "clippy exit=$?"; } >> ci.log 2>&1
+          { cargo clippy --workspace --all-targets --keep-going -- -D warnings; echo "clippy exit=$?"; } >> ci.log 2>&1
           { cargo test --workspace --no-fail-fast; echo "test exit=$?"; } >> ci.log 2>&1
           if grep -E "exit=[1-9]" ci.log; then
             # Show the diagnostics themselves in the job log, not only the exit codes.

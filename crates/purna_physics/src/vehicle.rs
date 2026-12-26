@@ -140,7 +140,7 @@ fn new_wheels(
     let mut out = vec![];
     for (i, wheel) in car.wheels().iter().enumerate() {
         let r = wheel.radius;
-        let mut make = |name: String, size: [f32; 3], shape: u32, color: [f32; 3]| {
+        let mut make = |name: String, size: [f32; 3], shape: usize, color: [f32; 3]| {
             let id = d.create(C::Part, ws).ok()?;
             d.set_name(id, &name).ok()?;
             for (key, value) in [
