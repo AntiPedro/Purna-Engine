@@ -632,7 +632,14 @@ impl Renderer {
         let vp = camera.matrix(self.size[0] as f32 / self.size[1] as f32);
         use std::time::Instant;
         self.cpu_ms = [0.; 4];
-        let key = (model.revision(), vp, grid, self.shadows);
+        let lighting_node = model.service(C::Lighting);
+        let shadow_quality = match model.property(lighting_node, "ShadowQuality") {
+            Some(Value::Enum(n)) => *n,
+            _ => 2,
+        };
+        let lighting_on = |key| model.property(lighting_node, key) == Some(&Value::Bool(true));
+        let shadows = self.shadows && shadow_quality != 0;
+        let key = (model.revision(), vp, grid, shadows);
         let reuse = self.prepared.as_ref().is_some_and(|p| p.key == key);
         if !reuse {
             let start = Instant::now();
@@ -708,6 +715,12 @@ impl Renderer {
                 Some(Number(v)) => v.clamp(0., 1.) as f32,
                 _ => 1.,
             };
+            let specular =
+                if model.property(lighting, "ReflectionsEnabled") == Some(&Value::Bool(false)) {
+                    0.
+                } else {
+                    specular
+                };
             let mut candidates = Vec::new();
             if specular > 0. && world.reflection.iter().any(|r| r[0] > 0.) {
                 for (i, &id) in world.ids.iter().enumerate() {
@@ -736,7 +749,9 @@ impl Renderer {
                 Some(Number(n)) => n.round().clamp(1., 9.) as f32,
                 _ => 1.,
             };
-            params.extend([candidates.len() as f32, specular, samples, 0.]);
+            let flags =
+                u32::from(shadow_quality == 1) | (u32::from(lighting_on("IndirectLighting")) << 1);
+            params.extend([candidates.len() as f32, specular, samples, flags as f32]);
             for (_, i, m) in candidates {
                 let bounds =
                     m * Mat4::from_scale((world.local_half(i) * 2.).max(Vec3::splat(0.001)));
@@ -936,11 +951,11 @@ impl Renderer {
             let scene_end = append(order, true).end;
             let start = Instant::now();
             // Interpolated and skinned poses change without a new model revision.
-            let shadow_key = (model.revision(), cascades, self.shadows);
+            let shadow_key = (model.revision(), cascades, shadows);
             let posed = !self.display.is_empty() || self.skin.is_some();
             let shadows_dirty = posed || self.shadow_key != Some(shadow_key);
             let shadow_ranges = cascades.map(|matrix| {
-                if !self.shadows || !shadows_dirty {
+                if !shadows || !shadows_dirty {
                     return 0..0;
                 }
                 // The hierarchy's world boxes are tight enough for casters.
@@ -1050,7 +1065,10 @@ impl Renderer {
         // After `world.sync`, so the sun matches this frame's ClockTime.
         let sun = glam::Vec4::from(self.world.light).truncate().normalize();
         let (effects, active) = effects::post_effects(model, vp, camera.eye, sun);
-        let mode = u32::from(self.bloom) | (u32::from(self.grade) << 1) | (u32::from(active) << 2);
+        let mode = u32::from(self.bloom)
+            | (u32::from(self.grade) << 1)
+            | (u32::from(active) << 2)
+            | (u32::from(lighting_on("AmbientOcclusion")) << 3);
         if mode != 0 && self.post.is_none() {
             self.post = Some(post::Post::new(
                 d,

@@ -2077,7 +2077,17 @@ const SUN_RAYS_PROPS: &[PropDef] = &[
     p("Intensity", "Appearance", PropKind::Number(0.25)),
     p("Spread", "Appearance", PropKind::Number(1.)),
 ];
+const SHADOW_QUALITY: &[&str] = &["Off", "Low", "High"];
 const LIGHTING_PROPS: &[PropDef] = &[
+    p(
+        "ShadowQuality",
+        "Graphics",
+        PropKind::Enum(SHADOW_QUALITY, 2),
+    ),
+    p("AmbientOcclusion", "Graphics", PropKind::Bool(false)),
+    p("FogEnabled", "Graphics", PropKind::Bool(true)),
+    p("ReflectionsEnabled", "Graphics", PropKind::Bool(true)),
+    p("IndirectLighting", "Graphics", PropKind::Bool(false)),
     num("ReflectionSamples", "Appearance", 1.),
     num("EnvironmentSpecularScale", "Appearance", 1.),
     p("ShadowSoftness", "Appearance", PropKind::Number(0.6)),
