@@ -197,6 +197,19 @@ impl Play {
             let start = std::time::Instant::now();
             self.physics.advance(d, root, DT as f32, dir, jump);
             self.frame_ms[0] += start.elapsed().as_secs_f64() * 1000.;
+            // The controller reads this to let a held Space keep swimming up.
+            let swimming = self.physics.swimming();
+            let humanoid = root
+                .and_then(|r| d.parent(r))
+                .and_then(|body| d.child(body, "Humanoid"));
+            if let Some(h) = humanoid {
+                let was = d
+                    .attributes(h)
+                    .is_ok_and(|a| a.get("Swimming") == Some(&Value::Bool(true)));
+                if was != swimming {
+                    let _ = d.set_attribute(h, "Swimming", Some(Value::Bool(swimming)));
+                }
+            }
             let logs = self.server.post_simulation(d, DT as f32);
             self.log("Server", logs);
             let logs = self.client.post_simulation(d, DT as f32);

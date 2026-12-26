@@ -716,7 +716,9 @@ impl World {
                 Some(Number(v)) => v.clamp(0., 1.) as f32,
                 _ => 0.,
             });
+        // 100 is not an atlas layer: scene.wgsl draws it as animated water.
         self.materials[slot] = match model.property(id, "Material") {
+            _ if model.class(id) == Some(C::Water) => 100.,
             Some(Enum(n)) => *n as f32,
             _ => 0.,
         };
@@ -1030,4 +1032,10 @@ mod tests {
         assert!((c.eye + c.forward() * c.distance - p).length() < 0.001);
         assert!(c.matrix(1.).project_point3(p).truncate().length() < 0.001);
     }
+}
+
+#[test]
+fn water_shader_is_valid_wgsl() {
+    let module = purna_gfx::wgpu::naga::front::wgsl::parse_str(include_str!("scene.wgsl"));
+    assert!(module.is_ok(), "{module:?}");
 }

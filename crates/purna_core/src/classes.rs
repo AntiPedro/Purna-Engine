@@ -181,6 +181,7 @@ pub enum ClassName {
     NetworkSettings,
     UnreliableRemoteEvent,
     ColorGradingEffect,
+    Water,
 }
 
 impl ClassName {
@@ -366,11 +367,13 @@ impl ClassName {
         ClassName::NetworkSettings,
         ClassName::UnreliableRemoteEvent,
         ClassName::ColorGradingEffect,
+        ClassName::Water,
     ];
 
     /// The class name as shown to users.
     pub fn name(self) -> &'static str {
         match self {
+            ClassName::Water => "Water",
             ClassName::WedgePart => "WedgePart",
             ClassName::CornerWedgePart => "CornerWedgePart",
             ClassName::TrussPart => "TrussPart",
@@ -751,6 +754,7 @@ impl ClassName {
                 | ClassName::SpawnLocation
                 | ClassName::Seat
                 | ClassName::VehicleSeat
+                | ClassName::Water
         )
     }
     /// Properties a class adds on top of the schema it shares with a base class.
@@ -1068,6 +1072,7 @@ impl ClassName {
                     | Part
                     | MeshPart
                     | SpawnLocation
+                    | Water
                     | Camera
                     | Script
                     | LocalScript
@@ -1151,7 +1156,8 @@ impl ClassName {
             | ClassName::TrussPart
             | ClassName::MeshPart
             | ClassName::Seat
-            | ClassName::VehicleSeat => PART_PROPS,
+            | ClassName::VehicleSeat
+            | ClassName::Water => PART_PROPS,
             ClassName::HingeConstraint => HINGE_PROPS,
             ClassName::BallSocketConstraint => BALL_PROPS,
             ClassName::PrismaticConstraint

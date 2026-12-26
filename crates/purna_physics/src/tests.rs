@@ -1135,3 +1135,34 @@ fn jump_path_and_auto_jump_cross_a_short_gap() {
         "{highest} {end:?}"
     );
 }
+
+#[test]
+fn water_slows_the_fall_and_holding_jump_swims_up() {
+    let mut d = DataModel::new();
+    let ws = d.service(C::Workspace);
+    let water = d.create(C::Water, ws).unwrap();
+    d.set_property(water, "Size", Value::Vector3([40., 40., 40.]))
+        .unwrap();
+    d.set_property(water, "Position", Value::Vector3([0., 30., 0.]))
+        .unwrap();
+    let body = d.create(C::Part, ws).unwrap();
+    d.set_property(body, "Position", Value::Vector3([0., 30., 0.]))
+        .unwrap();
+    d.set_property(body, "Anchored", Value::Bool(false))
+        .unwrap();
+    let mut p = World::default();
+    let height = |d: &DataModel| match d.property(body, "Position") {
+        Some(Value::Vector3([_, y, _])) => *y,
+        _ => panic!("no position"),
+    };
+    for _ in 0..60 {
+        p.advance(&mut d, Some(body), 1. / 60., [0.; 2], false);
+    }
+    let sunk = height(&d);
+    assert!(p.swimming());
+    assert!((24. ..29.).contains(&sunk), "slow sink, got {sunk}");
+    for _ in 0..20 {
+        p.advance(&mut d, Some(body), 1. / 60., [0.; 2], true);
+    }
+    assert!(height(&d) > sunk + 4.);
+}
