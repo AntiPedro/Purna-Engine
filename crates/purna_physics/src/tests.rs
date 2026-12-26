@@ -937,7 +937,8 @@ fn nav_cost() {
     let mut w = World::default();
     w.refresh_queries(&d);
     println!("| path length | time ms | waypoints |");
-    for length in [40., 120., 240.] {
+    // Goals in the open: walls stand every 16 studs from x = -120.
+    for length in [48., 128., 240.] {
         let start = std::time::Instant::now();
         let mut points = 0;
         for _ in 0..5 {
