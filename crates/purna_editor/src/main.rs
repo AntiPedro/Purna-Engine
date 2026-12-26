@@ -411,7 +411,51 @@ impl TabViewer for Editor {
         }
     }
 }
+/// Optional release smoke check using the same native window, UI and GPU path as Studio.
+#[derive(Default)]
+struct FullscreenCheck {
+    frame: u32,
+}
+impl FullscreenCheck {
+    fn input(&self, raw: &mut egui::RawInput) {
+        let key = match self.frame {
+            3 | 11 | 15 => egui::Key::F11,
+            7 => egui::Key::Escape,
+            _ => return,
+        };
+        for pressed in [true, false] {
+            raw.events.push(egui::Event::Key {
+                key,
+                physical_key: Some(key),
+                pressed,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            });
+        }
+    }
+    fn presented(&mut self, editor: &mut Editor, native: bool) -> Result<()> {
+        if matches!(self.frame, 6 | 10 | 14 | 18) {
+            let expected = matches!(self.frame, 6 | 14);
+            if editor.full_play != expected
+                || native != expected
+                || editor.viewport.size.is_none()
+                || editor.play.is_none()
+            {
+                return Err(format!("Fullscreen check failed at frame {}: expected {expected}, UI {}, window {native}",self.frame,editor.full_play).into());
+            }
+            eprintln!("Presented frame {} fullscreen={native}", self.frame);
+        }
+        if self.frame == 18 {
+            editor.control("Stop")?;
+            editor.session.exit = true;
+        }
+        self.frame += 1;
+        Ok(())
+    }
+}
 struct Studio {
+    fullscreen_check: Option<FullscreenCheck>,
+    fullscreen_applied: bool,
     trace: trace::Trace,
     input: egui_winit::State,
     renderer: egui_wgpu::Renderer,
@@ -420,6 +464,7 @@ struct Studio {
 }
 impl Client for Studio {
     fn request_close(&mut self) -> bool {
+        self.editor.full_play = false;
         if self.editor.session.dirty {
             self.editor.session.pending = Some(Pending::Close);
             false
@@ -461,7 +506,20 @@ impl Client for Studio {
         if let Some(path) = &trace.scene {
             editor.session.file = path.clone();
         }
+        let fullscreen_check = if std::env::args().nth(1).as_deref() == Some("--verify-fullscreen")
+        {
+            editor.control("Play")?;
+            while editor.compiling.is_some() {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+                editor.poll_compile()?;
+            }
+            Some(FullscreenCheck::default())
+        } else {
+            None
+        };
         Ok(Self {
+            fullscreen_check,
+            fullscreen_applied: false,
             trace,
             input: egui_winit::State::new(
                 ctx,
@@ -482,6 +540,22 @@ impl Client for Studio {
         }
     }
     fn presented(&mut self, g: &Graphics, times: [std::time::Instant; 4]) -> Result<()> {
+        // Never change the native client area while a surface frame is in use.
+        // Windows can resize immediately, before the Resized event reaches the host.
+        if self.fullscreen_applied != self.editor.full_play {
+            self.fullscreen_applied = self.editor.full_play;
+            use purna_gfx::winit::window::Fullscreen;
+            g.window.set_fullscreen(
+                self.editor
+                    .full_play
+                    .then(|| Fullscreen::Borderless(g.window.current_monitor())),
+            );
+            g.window.request_redraw();
+        }
+        if let Some(check) = &mut self.fullscreen_check {
+            check.presented(&mut self.editor, g.window.fullscreen().is_some())?;
+            g.window.request_redraw();
+        }
         let v = &mut self.editor.viewport;
         let gpu = v.metrics().and_then(|scene| scene.gpu_ms);
         let cpu = v.metrics().map(|scene| scene.cpu_ms);
@@ -493,21 +567,24 @@ impl Client for Studio {
     }
     fn draw(&mut self, g: &Graphics, target: &wgpu::TextureView) -> Result<()> {
         let start = std::time::Instant::now();
-        let raw = self.input.take_egui_input(&g.window);
+        let mut raw = self.input.take_egui_input(&g.window);
+        raw.events.retain(|event| {
+            !matches!(
+                event,
+                egui::Event::Key {
+                    key: egui::Key::F11,
+                    repeat: true,
+                    ..
+                }
+            )
+        });
+        if let Some(check) = &self.fullscreen_check {
+            check.input(&mut raw);
+        }
         let ctx = self.input.egui_ctx().clone();
-        let before = self.editor.full_play;
         let out = ctx.run(raw, |ctx| {
             self.editor.frame(ctx, &mut self.dock);
         });
-        if before != self.editor.full_play {
-            use purna_gfx::winit::window::Fullscreen;
-            g.window.set_fullscreen(
-                self.editor
-                    .full_play
-                    .then(|| Fullscreen::Borderless(g.window.current_monitor())),
-            );
-            g.window.request_redraw();
-        }
         self.trace.ui_ms = start.elapsed().as_secs_f64() * 1000.;
         let scene = std::time::Instant::now();
         self.editor
@@ -516,7 +593,7 @@ impl Client for Studio {
         self.input
             .handle_platform_output(&g.window, out.platform_output);
         let screen = egui_wgpu::ScreenDescriptor {
-            size_in_pixels: g.window.inner_size().into(),
+            size_in_pixels: g.surface_size(),
             pixels_per_point: out.pixels_per_point,
         };
         let jobs = ctx.tessellate(out.shapes, out.pixels_per_point);
@@ -589,6 +666,32 @@ fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn fullscreen_shortcuts_alternate_and_leave_play_running() -> Result<()> {
+        let mut e = Editor::default();
+        if purna_script::find_wasi_sdk().is_none() {
+            assert!(std::env::var_os("PURNA_REQUIRE_WASI").is_none());
+            return Ok(());
+        }
+        e.control("Play")?;
+        while e.compiling.is_some() {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            e.poll_compile()?;
+        }
+        let mut dock = layout();
+        let ctx = egui::Context::default();
+        theme::apply(&ctx, theme::is_light());
+        for (frame, expected) in [(3, true), (7, false), (11, true), (15, false)] {
+            let mut raw = egui::RawInput::default();
+            FullscreenCheck { frame }.input(&mut raw);
+            let _ = ctx.run(raw, |ctx| e.frame(ctx, &mut dock));
+            assert_eq!(e.full_play, expected);
+            assert!(e.play.is_some());
+        }
+        e.control("Stop")?;
+        assert!(!e.full_play);
+        Ok(())
+    }
     #[test]
     fn inserted_parts_are_unique_and_selected() -> Result<()> {
         let mut editor = Editor::default();

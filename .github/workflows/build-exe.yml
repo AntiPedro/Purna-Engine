@@ -1,6 +1,11 @@
 name: Build Windows exe
 on:
   workflow_dispatch:
+    inputs:
+      check_fullscreen:
+        description: Verify F11 in a native Studio window
+        type: boolean
+        default: false
   push:
     tags: ["v*"]
 permissions:
@@ -39,6 +44,13 @@ jobs:
         with:
           name: PurnaEngine-windows
           path: dist/PurnaEngine
+      - name: Exercise native fullscreen Play and return
+        if: inputs.check_fullscreen
+        timeout-minutes: 4
+        shell: pwsh
+        run: |
+          ./target/release/purna_editor.exe --verify-fullscreen
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Attach to release (tags only)
         if: startsWith(github.ref, 'refs/tags/')
         shell: bash

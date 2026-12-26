@@ -70,6 +70,10 @@ impl Graphics {
     pub fn format(&self) -> wgpu::TextureFormat {
         self.config.format
     }
+    /// Dimensions used by the acquired render target, even during a native resize.
+    pub fn surface_size(&self) -> [u32; 2] {
+        [self.config.width, self.config.height]
+    }
     fn resize(&mut self) {
         let s = self.window.inner_size();
         if s.width > 0 && s.height > 0 {
@@ -163,6 +167,10 @@ impl<C: Client> ApplicationHandler for Host<C> {
                 if size.width == 0 || size.height == 0 {
                     return;
                 }
+                if g.surface_size() != [size.width, size.height] {
+                    g.resize();
+                    return;
+                }
                 let start = std::time::Instant::now();
                 match g.surface.get_current_texture() {
                     Ok(frame) => {
@@ -174,6 +182,7 @@ impl<C: Client> ApplicationHandler for Host<C> {
                             return;
                         }
                         let drawn = std::time::Instant::now();
+                        drop(view);
                         frame.present();
                         if let Err(e) =
                             c.presented(g, [start, acquired, drawn, std::time::Instant::now()])

@@ -492,3 +492,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - F11 ile Play tam ekran, Esc ile dönüş. SpotLight ve PointLight simgeleri, Frame sürükleme, çoklu taşıma ve toplu komutlar, Properties bileşen düzenlemesi eklendi. Yerel test çalıştırılmadı.
 
 - Ortak merkez etrafında döndürme, Parent bağlantısı, tip filtreli nesne seçimi, sınıf bazında varsayılana dönme ve grup testleri eklendi. Yerel derleme yok.
+
+- F11 ve Esc geçişi kare sunumundan sonraya taşındı. egui yüzey boyutunu kullanıyor. Windows paketine isteğe bağlı gerçek pencere testi eklendi. Yerel derleme yok.
