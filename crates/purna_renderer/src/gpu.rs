@@ -836,15 +836,24 @@ impl Renderer {
             };
             order.retain(|&i| on_screen(i).is_some_and(|size| !detail || size >= lod::INVISIBLE));
             self.cpu_ms[1] = start.elapsed().as_secs_f64() * 1000.;
+            // Once per slot: the sorts below ask for the key many times.
+            let levels: Vec<u8> = (0..world.ids.len())
+                .map(|i| {
+                    let round = matches!(world.shapes[i], 1 | 2);
+                    if !detail
+                        || !round
+                        || world.geometry[i].is_some()
+                        || !world.looks[i].is_plain()
+                    {
+                        return 0;
+                    }
+                    on_screen(i).map_or(0, |size| lod::level(world.shapes[i], size))
+                })
+                .collect();
             let batch_key = |i: usize| {
-                let plain = world.geometry[i].is_none() && world.looks[i].is_plain();
-                let level = match on_screen(i) {
-                    Some(size) if detail && plain => lod::level(world.shapes[i], size),
-                    _ => 0,
-                };
                 (
                     world.shapes[i],
-                    level,
+                    levels[i],
                     world.looks[i].key(),
                     world.geometry[i]
                         .as_ref()

@@ -13,6 +13,14 @@ fn lands_and_jumps() {
     let pos = vector(&d, p, "Position");
     assert!(pos[0] > 0. && pos[1] > y);
 }
+/// Remove the default Baseplate and SpawnLocation.
+fn clear_workspace(d: &mut DataModel) {
+    for child in d.children(d.service(C::Workspace)).to_vec() {
+        if d.class(child).is_some_and(|c| c.is_base_part()) {
+            d.destroy(child).unwrap();
+        }
+    }
+}
 fn block(d: &mut DataModel, pos: [f32; 3]) -> InstanceId {
     let id = d.create(C::Part, d.service(C::Workspace)).unwrap();
     d.set_property(id, "Size", Value::Vector3([2.; 3])).unwrap();
@@ -883,11 +891,7 @@ fn jump_paths_cross_a_ledge_that_walking_paths_cannot() {
     let mut d = DataModel::new();
     // Only what is built below: the default Baseplate would offer a way around the ledge and
     // the default SpawnLocation would cover the start.
-    for child in d.children(d.service(C::Workspace)).to_vec() {
-        if d.class(child).is_some_and(|c| c.is_base_part()) {
-            d.destroy(child).unwrap();
-        }
-    }
+    clear_workspace(&mut d);
     for (pos, size) in [
         ([0., -1., 0.], [60., 2., 60.]),
         ([0., 1.5, -10.], [60., 3., 4.]),
@@ -917,6 +921,7 @@ fn jump_paths_cross_a_ledge_that_walking_paths_cannot() {
 fn nav_cost() {
     let mut d = DataModel::new();
     let ws = d.service(C::Workspace);
+    clear_workspace(&mut d);
     let add = |d: &mut DataModel, pos: [f32; 3], size: [f32; 3]| {
         let id = d.create(C::Part, ws).unwrap();
         d.set_property(id, "Anchored", Value::Bool(true)).unwrap();
