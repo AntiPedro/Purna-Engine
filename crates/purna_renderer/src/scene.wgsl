@@ -26,11 +26,11 @@ fn occlusion(world:vec3f,n:vec3f,level:i32)->f32 {
  let radius=s.ambient.w*(0.45+0.12*f32(level))/2048.;
  let depth=light_pos.z-0.000015;
  var value=0.;
- for(var j=0;j<4;j++){
-    let offset=vec2f(f32(j%2)*2.-1.,f32(j/2)*2.-1.)*radius;
+ for(var j=0;j<9;j++){
+    let offset=vec2f(f32(j%3)-1.,f32(j/3)-1.)*radius;
     value+=textureSampleCompareLevel(shadow_map,shadow_sampler,uv+offset,level,depth);
  }
- return mix(value*0.25,1.,smoothstep(0.9,1.,max(abs(light_pos.x),abs(light_pos.y))));
+ return mix(value/9.,1.,smoothstep(0.9,1.,max(abs(light_pos.x),abs(light_pos.y))));
 }
 // fog = (start, end, atmosphere density, 0). An Atmosphere replaces the linear Lighting fog.
 fn fog_amount(dist:f32)->f32 {
@@ -119,7 +119,10 @@ fn reflected_light(pos:vec3f,dir:vec3f,blur:f32)->vec3f {
     if best==32u {return environment;}
     let obj=s.reflectors[best];
     let n=normalize((transpose(obj.inverse_model)*vec4f(normal,0.)).xyz);
-    let diffuse=max(dot(n,normalize(s.light.xyz)),0.)*s.light.w;
+    let at=pos+dir*nearest;
+    let range=distance(at,s.eye.xyz);
+    let level=i32(range>18.)+i32(range>46.)+i32(range>105.);
+    let diffuse=max(dot(n,normalize(s.light.xyz)),0.)*s.light.w*occlusion(at,n,level);
     let light=s.ambient.rgb+vec3f(0.12+0.07*n.y+0.64*diffuse)+lamps_at(pos+dir*nearest,n);
     let surface=linear(obj.tint_shape.rgb)*select(light,vec3f(2.5),obj.tint_shape.w>=4.);
     return mix(mix(surface,linear(s.fog_color.rgb),fog_amount(nearest)),environment,blur*blur);
