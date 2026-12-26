@@ -82,8 +82,13 @@ impl Editor {
         let v = &mut self.viewport;
         let Some((scene, id)) = &v.scene else { return };
 
-        let (rect, response) =
-            ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
+        let outer = ui.available_rect_before_wrap();
+        let rect = device_rect(outer, ui_designer::SCREENS[self.designer.screen].1);
+        if self.designer.screen != 0 {
+            ui.painter()
+                .rect_filled(outer, 0., Color32::from_rgb(14, 16, 21));
+        }
+        let response = ui.allocate_rect(rect, egui::Sense::click_and_drag());
         if rect.width() < 1. || rect.height() < 1. {
             return;
         }
@@ -201,7 +206,65 @@ impl Editor {
             );
             painter.galley(card.min + egui::vec2(12., 9.), galley, p.fg);
         }
-        let taken = self.gui_overlay(ui, rect, &response);
+        let mut controls = vec![];
+        if let Some(state) = self.play.as_mut() {
+            state.pad.clear();
+            if self.designer.touch {
+                let mut fingers = vec![];
+                ui.input(|input| {
+                    for event in &input.events {
+                        if let egui::Event::Touch { id, phase, pos, .. } = event {
+                            state.fingers.retain(|(old, _)| old != id);
+                            if matches!(phase, egui::TouchPhase::Start | egui::TouchPhase::Move) {
+                                state.fingers.push((*id, *pos));
+                            }
+                        }
+                    }
+                    if !input.focused {
+                        state.fingers.clear();
+                    }
+                    fingers.extend(state.fingers.iter().map(|(_, p)| *p));
+                    if fingers.is_empty()
+                        && response.is_pointer_button_down_on()
+                        && input.pointer.primary_down()
+                    {
+                        fingers.extend(input.pointer.interact_pos());
+                    }
+                });
+                let radius = (rect.width().min(rect.height()) / 10.).min(42.);
+                for (point, key) in pad_buttons(rect, radius) {
+                    let held = fingers.iter().any(|pos| pos.distance(point) <= radius);
+                    if held {
+                        state.pad.push(key);
+                    }
+                    controls.push((point, key, held, radius));
+                }
+            } else {
+                state.fingers.clear();
+            }
+        }
+        let taken = self.gui_overlay(ui, rect, &response)
+            || self.play.as_ref().is_some_and(|s| !s.pad.is_empty());
+        let paint = ui.painter_at(rect);
+        for (point, key, held, radius) in controls {
+            paint.circle_filled(
+                point,
+                radius,
+                if held {
+                    Color32::from_rgb(30, 126, 220)
+                } else {
+                    Color32::from_black_alpha(144)
+                },
+            );
+            paint.circle_stroke(point, radius, (1., Color32::WHITE));
+            paint.text(
+                point,
+                egui::Align2::CENTER_CENTER,
+                if key == "Space" { "↑" } else { key },
+                egui::FontId::proportional(radius * 0.8),
+                Color32::WHITE,
+            );
+        }
         if self.play.is_none() {
             if !taken {
                 self.interact_scene(ui, rect, &response);
@@ -227,6 +290,39 @@ impl Editor {
                     Color32::BLACK,
                 );
             }
+        }
+    }
+}
+
+fn device_rect(outer: egui::Rect, [w, h]: [f32; 2]) -> egui::Rect {
+    if w <= 0. || h <= 0. {
+        return outer;
+    }
+    let scale = (outer.width() / w).min(outer.height() / h);
+    egui::Rect::from_center_size(outer.center(), egui::vec2(w, h) * scale)
+}
+fn pad_buttons(rect: egui::Rect, r: f32) -> [(egui::Pos2, &'static str); 5] {
+    let origin = rect.left_bottom() + egui::vec2(3.5, -3.5) * r;
+    [
+        (origin - egui::vec2(0., 2.1) * r, "W"),
+        (origin + egui::vec2(0., 2.1) * r, "S"),
+        (origin - egui::vec2(2.1, 0.) * r, "A"),
+        (origin + egui::vec2(2.1, 0.) * r, "D"),
+        (rect.right_bottom() - egui::vec2(1.6, 2.) * r, "Space"),
+    ]
+}
+#[test]
+fn device_previews_fit_and_keep_controls_inside() {
+    let outer = egui::Rect::from_min_size(egui::pos2(41., 22.), egui::vec2(890., 500.));
+    for (_, size) in ui_designer::SCREENS {
+        let frame = device_rect(outer, size);
+        assert!(outer.expand(0.01).contains_rect(frame));
+        if size[0] > 0. {
+            assert!((frame.aspect_ratio() - size[0] / size[1]).abs() < 0.001);
+        }
+        let r = frame.width().min(frame.height()) / 10.;
+        for (p, _) in pad_buttons(frame, r) {
+            assert!(frame.shrink(r).contains(p));
         }
     }
 }

@@ -570,8 +570,22 @@ impl Editor {
                         ui.close_menu()
                     }
                 });
-                for menu in ["Edit", "View", "Model", "Test", "Window"] {
+                for menu in ["Edit", "View", "Model", "Test", "Window", "Platforms"] {
                     ui.menu_button(tr(menu), |ui| match menu {
+"Platforms"=>{
+ ui.strong(tr("Game export"));
+ for (label,player) in [("Windows x64","purna-windows.exe"),("Linux x64","purna-linux"),("macOS · Apple Silicon","purna-macos")] {
+ if ui.add_enabled(self.exporting.is_none(),egui::Button::new(label)).clicked() {
+ let result=self.build_target(true,Some(player)); self.result(result);ui.close_menu();
+ }
+ }
+ ui.separator();
+ ui.strong(tr("Device preview"));
+ ui.checkbox(&mut self.designer.touch,tr("Touch controls in Play"));
+ for (i,(label,_)) in ui_designer::SCREENS.iter().enumerate(){
+ if ui.selectable_value(&mut self.designer.screen,i,*label).clicked(){ui.close_menu();}
+ }
+}
                         "View" => {
                             i18n::menu(ui);
                             theme::menu(ui);

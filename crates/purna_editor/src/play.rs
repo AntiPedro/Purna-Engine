@@ -12,6 +12,8 @@ pub(super) struct Running {
     extra: Vec<InstanceId>,
     /// Left button held over the viewport (Tool activation).
     pub(super) pointer_down: bool,
+    pub(super) pad: Vec<&'static str>,
+    pub(super) fingers: Vec<(egui::TouchId, egui::Pos2)>,
     /// Hover and press state of the game GUI.
     pub(super) gui: purna_hud::Pointer,
     /// TextBox whose native field already has egui focus.
@@ -78,6 +80,8 @@ impl Editor {
                     selection: self.selection,
                     extra: std::mem::take(&mut self.history.extra),
                     pointer_down: false,
+                    pad: vec![],
+                    fingers: vec![],
                     gui: Default::default(),
                     editing: None,
                 });
@@ -220,6 +224,11 @@ impl Editor {
                 }
                 if i.modifiers.ctrl {
                     input.keys.push("LeftControl")
+                }
+                for key in &state.pad {
+                    if !input.keys.contains(key) {
+                        input.keys.push(*key);
+                    }
                 }
                 if mouse_down {
                     input.keys.push("MouseButton1")

@@ -597,6 +597,13 @@ impl Editor {
         self.build_game(false)
     }
     pub(super) fn build_game(&mut self, bundle: bool) -> Result<()> {
+        self.build_target(bundle, None)
+    }
+    pub(super) fn build_target(
+        &mut self,
+        bundle: bool,
+        target: Option<&'static str>,
+    ) -> Result<()> {
         if self.play.is_some() || self.compiling.is_some() {
             return Err("Stop Play before exporting".into());
         }
@@ -615,12 +622,31 @@ impl Editor {
             );
         }
         let source = Path::new(self.filename()).canonicalize()?;
-        let folder = if bundle {
+        let player = target.map(|name| cli.with_file_name("players").join(name));
+        if let Some(path) = &player {
+            if !path.is_file() {
+                return Err(format!("Missing {}. Install the Desktop players artifact in the editor's players folder.",path.display()).into());
+            }
+        }
+        let folder = if bundle || player.is_some() {
             Some(bundle_folder(&source)?)
         } else {
             None
         };
-        let out = if let Some(f) = &folder {
+        let out = if let (Some(f), Some(player)) = (&folder, &player) {
+            let dst = f.path().join(if player.extension().is_some() {
+                "PurnaGame.exe"
+            } else {
+                "PurnaGame"
+            });
+            std::fs::copy(player, &dst)?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&dst, std::fs::Permissions::from_mode(0o755))?;
+            }
+            f.path().join("PurnaGame.purnapkg")
+        } else if let Some(f) = &folder {
             export_path(
                 &f.path()
                     .join(source.file_name().ok_or("Missing file name")?),
@@ -640,7 +666,7 @@ impl Editor {
                 command.creation_flags(0x08000000);
             }
             let result = command
-                .arg("build")
+                .arg(if player.is_some() { "pack" } else { "build" })
                 .arg(source)
                 .arg(&out)
                 .output()
@@ -654,7 +680,12 @@ impl Editor {
             }
             if let Some(dir) = folder {
                 let path = dir.keep();
-                return Ok(format!("Exported game folder {}", path.display()));
+                let hint = if matches!(target, Some("purna-linux" | "purna-macos")) {
+                    " · chmod +x PurnaGame && ./PurnaGame"
+                } else {
+                    ""
+                };
+                return Ok(format!("Exported game folder {}{hint}", path.display()));
             }
             Ok(format!(
                 "Exported {}. Keep images and sounds beside the game.",

@@ -6,13 +6,19 @@ use purna_core::gui;
 use purna_core::gui_edit::{self, Align};
 
 /// Preview screen sizes; the first follows the viewport.
-pub(super) const SCREENS: [(&str, [f32; 2]); 6] = [
+pub(super) const SCREENS: [(&str, [f32; 2]); 12] = [
     ("Viewport", [0., 0.]),
     ("1920 x 1080", [1920., 1080.]),
     ("1366 x 768", [1366., 768.]),
     ("Tablet 1024 x 768", [1024., 768.]),
     ("Phone 844 x 390", [844., 390.]),
     ("Phone 390 x 844", [390., 844.]),
+    ("Android 360 x 800", [360., 800.]),
+    ("Android 800 x 360", [800., 360.]),
+    ("iPad 820 x 1180", [820., 1180.]),
+    ("iPad 1180 x 820", [1180., 820.]),
+    ("Ultrawide 3440 x 1440", [3440., 1440.]),
+    ("Steam Deck 1280 x 800", [1280., 800.]),
 ];
 const HANDLES: [[i8; 2]; 8] = [
     [-1, -1],
@@ -44,6 +50,7 @@ struct Resize {
 }
 pub(super) struct Designer {
     pub screen: usize,
+    pub touch: bool,
     pub snap: bool,
     resize: Option<Resize>,
     /// Screen position where a box selection started.
@@ -55,6 +62,7 @@ impl Default for Designer {
     fn default() -> Self {
         Self {
             screen: 0,
+            touch: false,
             snap: true,
             resize: None,
             marquee: None,

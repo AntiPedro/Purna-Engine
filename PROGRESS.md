@@ -649,3 +649,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Properties ile gömülü görsel ve MeshPart modeli atanır. Yüz başına üst doku çizilir. Testler CI'da.
 
 - purna pack ile PurnaGame.purnapkg üretimi ve üç masaüstü oynatıcı için Actions eklendi.
+
+- Platformlar menüsünde üç masaüstü hedefi, 12 önizleme ve sanal WASD/Space. Mobil yerel paket henüz yok.

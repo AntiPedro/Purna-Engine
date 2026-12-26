@@ -120,11 +120,14 @@ impl Editor {
     ) -> bool {
         let camera = self.viewport.camera;
         if let Some(state) = self.play.as_mut() {
-            state.sim.set_screen([view.width(), view.height()]);
+            state.sim.set_screen(if self.designer.screen == 0 {
+                [view.width(), view.height()]
+            } else {
+                ui_designer::SCREENS[self.designer.screen].1
+            });
         }
         let viewport = &mut self.viewport;
-        let screen = Some(ui_designer::SCREENS[self.designer.screen].1)
-            .filter(|s| s[0] > 0. && self.play.is_none());
+        let screen = Some(ui_designer::SCREENS[self.designer.screen].1).filter(|s| s[0] > 0.);
         let layers = purna_hud::preview_layers(&self.model, camera, view, screen, |m, eye, dir| {
             viewport.pick(m, eye, dir)
         });
@@ -218,14 +221,14 @@ impl Editor {
         let Some(state) = self.play.as_mut() else {
             return false;
         };
-        let inside = response.hovered();
+        let inside = response.hovered() && state.pad.is_empty();
         state.gui.update(
             &mut state.sim,
             &mut self.model,
             &picks,
             purna_hud::Buttons {
                 inside,
-                pressed,
+                pressed: pressed && state.pad.is_empty(),
                 released,
                 secondary,
                 wheel,
