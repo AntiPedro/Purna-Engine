@@ -38,7 +38,7 @@ impl Frame {
 /// Properties stored as dotted full names that scripts see as Instances, with the classes they accept.
 /// Reference properties stored as instance paths, with the classes each one accepts.
 /// An empty name means "any BasePart".
-fn ref_targets(class: C, key: &str) -> Option<&'static str> {
+pub fn ref_targets(class: C, key: &str) -> Option<&'static str> {
     match (class, key) {
         (
             C::WeldConstraint | C::Weld | C::ManualWeld | C::ManualGlue | C::Glue | C::Snap,

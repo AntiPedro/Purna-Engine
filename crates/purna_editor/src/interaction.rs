@@ -12,6 +12,7 @@ pub(super) struct History {
     clipboard: Vec<(InstanceId, purna_core::Subtree)>,
 
     drag: Option<AxisDrag>,
+    pub(super) gui_captured: bool,
     pub(super) gui_drag: Vec<(InstanceId, [f32; 4])>,
 }
 struct AxisDrag {
@@ -21,6 +22,8 @@ struct AxisDrag {
     direction: Vec3,
     key: &'static str,
     targets: Vec<(InstanceId, Vec3)>,
+    pivot: Vec3,
+    positions: Vec<(InstanceId, Vec3)>,
 }
 fn edit_bounds(m: &DataModel, id: InstanceId) -> Option<(Vec3, Vec3)> {
     if matches!(m.class(id), Some(C::SpotLight | C::PointLight | C::Camera)) {
@@ -40,13 +43,18 @@ impl Editor {
         self.selection == Some(id) || self.history.extra.contains(&id)
     }
     pub(super) fn selection_roots(&self) -> Vec<InstanceId> {
+        let selected: std::collections::HashSet<_> = self
+            .selection
+            .into_iter()
+            .chain(self.history.extra.iter().copied())
+            .collect();
         self.selection
             .into_iter()
             .chain(self.history.extra.iter().copied())
             .filter(|&id| {
                 let mut cursor = self.model.parent(id);
                 while let Some(p) = cursor {
-                    if self.selected(p) {
+                    if selected.contains(&p) {
                         return false;
                     }
                     cursor = self.model.parent(p);
@@ -72,6 +80,17 @@ impl Editor {
         }
         targets
     }
+    fn group_center(&self) -> Option<Vec3> {
+        let mut lo = Vec3::splat(f32::INFINITY);
+        let mut hi = Vec3::splat(f32::NEG_INFINITY);
+        for (id, _) in self.transform_targets("Position") {
+            if let Some((p, h)) = edit_bounds(&self.model, id) {
+                lo = lo.min(p - h);
+                hi = hi.max(p + h);
+            }
+        }
+        lo.is_finite().then_some((lo + hi) * 0.5)
+    }
     fn update_drag(&mut self, pos: egui::Pos2) {
         let Some(d) = &self.history.drag else { return };
         let angle = usize::from(d.key == "Rotation");
@@ -83,10 +102,38 @@ impl Editor {
             let step = self.bar.steps[angle].max(0.001);
             amount = (amount / step).round() * step;
         }
+        if d.key == "Rotation" && d.positions.len() > 1 {
+            let rotation =
+                purna_renderer::glam::Quat::from_axis_angle(d.direction, amount.to_radians());
+            for &(id, position) in &d.positions {
+                let Some((world, _)) = edit_bounds(&self.model, id) else {
+                    continue;
+                };
+                let Some(Value::Vector3(current)) = self.model.property(id, "Position") else {
+                    continue;
+                };
+                let parent = world - Vec3::from(*current);
+                let next = d.pivot + rotation * (parent + position - d.pivot) - parent;
+                if let Err(e) =
+                    self.model
+                        .set_property(id, "Position", Value::Vector3(next.to_array()))
+                {
+                    self.panes.error(e.to_string());
+                    return;
+                }
+            }
+        }
         for &(id, initial) in &d.targets {
             let mut value = initial;
             if d.key == "Position" {
                 value += d.direction * amount;
+            } else if d.key == "Rotation" {
+                use purna_renderer::glam::{EulerRot, Quat};
+                let [x, y, z] = initial.to_array().map(f32::to_radians);
+                let q = Quat::from_axis_angle(d.direction, amount.to_radians())
+                    * Quat::from_euler(EulerRot::XYZ, x, y, z);
+                let (x, y, z) = q.to_euler(EulerRot::XYZ);
+                value = Vec3::new(x.to_degrees(), y.to_degrees(), z.to_degrees());
             } else {
                 value[d.axis] += amount;
                 if d.key == "Size" {
@@ -420,12 +467,10 @@ impl Editor {
                 }
             }
         }
-        if let Some(id) = self
-            .selection
-            .filter(|&i| !self.model.locked(i) && self.bar.tool != "Select")
-        {
-            if let Some((center, _)) = edit_bounds(&self.model, id)
-                .filter(|(p, _)| purna_renderer::clip_line(vp, *p, *p).is_some())
+        if let Some(id) = self.selection.filter(|_| self.bar.tool != "Select") {
+            if let Some(center) = self
+                .group_center()
+                .filter(|p| purna_renderer::clip_line(vp, *p, *p).is_some())
             {
                 let origin = project(center);
                 for (axis, color) in [
@@ -469,6 +514,12 @@ impl Editor {
                                     unit,
                                     direction,
                                     key,
+                                    pivot: center,
+                                    positions: if key == "Rotation" {
+                                        self.transform_targets("Position")
+                                    } else {
+                                        vec![]
+                                    },
                                     targets,
                                 });
                             }
@@ -561,6 +612,8 @@ fn light_and_parts_move_from_their_own_starting_positions() -> Result<()> {
         unit: egui::vec2(10., 0.),
         direction: Vec3::X,
         key: "Position",
+        pivot: Vec3::ZERO,
+        positions: vec![],
         targets: e.transform_targets("Position"),
     });
     e.update_drag(egui::pos2(10., 0.));
@@ -598,5 +651,33 @@ fn selection_actions_apply_once_per_root() -> Result<()> {
     assert!(e.model.class(a).is_none() && e.model.class(b).is_none());
     e.clipboard("Paste")?;
     assert_eq!(e.selection_roots().len(), 2);
+    Ok(())
+}
+
+#[test]
+fn group_rotation_keeps_center_and_distance() -> Result<()> {
+    let mut e = Editor::default();
+    let ws = e.model.service(C::Workspace);
+    let group = e.model.create(C::Model, ws)?;
+    let a = e.model.create(C::Part, group)?;
+    let b = e.model.create(C::Part, group)?;
+    for (id, x) in [(a, -2.), (b, 2.)] {
+        e.model
+            .set_property(id, "Position", Value::Vector3([x, 0., 0.]))?;
+    }
+    e.select(Some(group), false);
+    e.history.drag = Some(AxisDrag {
+        axis: 2,
+        start: egui::Pos2::ZERO,
+        unit: egui::vec2(1., 0.),
+        direction: Vec3::Z,
+        key: "Rotation",
+        targets: e.transform_targets("Rotation"),
+        pivot: e.group_center().unwrap(),
+        positions: e.transform_targets("Position"),
+    });
+    e.update_drag(egui::pos2(90., 0.));
+    assert!((bounds(&e.model, a).unwrap().0 + Vec3::Y * 2.).length() < 0.001);
+    assert!((bounds(&e.model, b).unwrap().0 - Vec3::Y * 2.).length() < 0.001);
     Ok(())
 }

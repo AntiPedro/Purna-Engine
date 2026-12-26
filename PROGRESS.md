@@ -490,3 +490,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Properties içinde KeyframeSequence poz kaydetme ve uygulama, CurveAnimation poz uygulama. Play ile ortak örnekleme kullanılır.
 
 - F11 ile Play tam ekran, Esc ile dönüş. SpotLight ve PointLight simgeleri, Frame sürükleme, çoklu taşıma ve toplu komutlar, Properties bileşen düzenlemesi eklendi. Yerel test çalıştırılmadı.
+
+- Ortak merkez etrafında döndürme, Parent bağlantısı, tip filtreli nesne seçimi, sınıf bazında varsayılana dönme ve grup testleri eklendi. Yerel derleme yok.

@@ -1,6 +1,80 @@
 // Adapted from yuxbie/engine (Sentez Engine), owner's permission
 use super::*;
+fn compatible(a: &PropKind, b: &PropKind) -> bool {
+    match (a, b) {
+        (PropKind::Enum(left, _), PropKind::Enum(right, _)) => left == right,
+        _ => std::mem::discriminant(a) == std::mem::discriminant(b),
+    }
+}
+fn reference_picker(ui: &mut Ui, m: &DataModel, key: &str, kind: &str, path: &mut String) -> bool {
+    let mut changed = false;
+    let current = m.resolve_path(path);
+    let title = if path.is_empty() {
+        "None"
+    } else {
+        current.and_then(|id| m.name(id)).unwrap_or("Missing")
+    };
+    egui::ComboBox::from_id_salt(("reference", key))
+        .selected_text(title)
+        .width(ui.available_width().clamp(72., 190.))
+        .show_ui(ui, |ui| {
+            if ui.selectable_label(path.is_empty(), "None").clicked() {
+                path.clear();
+                changed = true;
+            }
+            let mut stack = vec![m.root()];
+            while let Some(id) = stack.pop() {
+                stack.extend(m.children(id).iter().rev().copied());
+                if !m.class(id).is_some_and(|c| {
+                    if kind.is_empty() {
+                        c.is_base_part()
+                    } else {
+                        c.name() == kind
+                    }
+                }) {
+                    continue;
+                }
+                let Some(candidate) = m.path_of(id) else {
+                    continue;
+                };
+                let selected = current == Some(id);
+                if ui
+                    .add_enabled(
+                        m.resolve_path(&candidate) == Some(id),
+                        egui::SelectableLabel::new(selected, candidate.as_str()),
+                    )
+                    .clicked()
+                {
+                    *path = candidate;
+                    changed = true;
+                }
+            }
+        });
+    if !path.is_empty() {
+        ui.add(egui::Label::new(RichText::new(path.as_str()).weak()).truncate())
+            .on_hover_text(path.as_str());
+    }
+    changed
+}
 impl Editor {
+    fn reset_selection(
+        &mut self,
+        id: InstanceId,
+        key: &str,
+    ) -> std::result::Result<(), purna_core::CoreError> {
+        let mut next = self.model.clone();
+        for &target in self.history.extra.iter().chain(std::iter::once(&id)) {
+            if let Some(def) = next
+                .class(target)
+                .and_then(|c| c.properties().find(|p| p.name == key))
+            {
+                next.set_property(target, key, def.default_value())?;
+            }
+        }
+        self.model = next;
+        Ok(())
+    }
+
     fn edit_selection(
         &mut self,
         id: InstanceId,
@@ -327,7 +401,8 @@ impl Editor {
             });
         }
         let q = self.panes.prop.to_lowercase();
-        let matches = |name: &str| name.to_lowercase().contains(&q);
+        let matches =
+            |name: &str| name.to_lowercase().contains(&q) || tr(name).to_lowercase().contains(&q);
         let layout = &*purna_core::schema::LAYOUT;
         let mut groups = vec!["Data", "Behavior", "Permissions"];
         for p in class.properties() {
@@ -339,7 +414,7 @@ impl Editor {
                 groups.push(category)
             }
         }
-        if self.model.property(id, "Anchored").is_some() {
+        if self.model.property(id, "Anchored").is_some() && !groups.contains(&"Part") {
             groups.push("Part")
         }
         groups.sort_by_key(|g| {
@@ -386,12 +461,16 @@ impl Editor {
                         };
                         self.history.extra.iter().all(|&other| {
                             self.model.class(other).is_some_and(|c| {
-                                c.properties()
-                                    .any(|def| def.name == p.name && def.kind == p.kind)
+                                c.properties().any(|def| {
+                                    def.name == p.name
+                                        && compatible(&def.kind, &p.kind)
+                                        && purna_script::reference_target(c, p.name)
+                                            == purna_script::reference_target(class, p.name)
+                                })
                             })
                         }) && category == group
                             && !layout.hidden.iter().any(|k| k == p.name)
-                            && matches(p.name)
+                            && (matches(p.name) || matches(group))
                     })
                     .collect();
                 props.sort_by_key(|p| {
@@ -403,7 +482,9 @@ impl Editor {
                 });
                 if props.is_empty()
                     && !(group == "Permissions" && q.is_empty())
-                    && !(group == "Data" && !multiple && (matches("Name") || matches("ClassName")))
+                    && !(group == "Data"
+                        && !multiple
+                        && (matches("Name") || matches("ClassName") || matches("Parent")))
                 {
                     continue;
                 }
@@ -446,6 +527,24 @@ impl Editor {
                                     }
                                     ui.end_row();
                                 }
+                                if matches("Parent") {
+                                    if let Some(parent) = self.model.parent(id) {
+                                        ui.label("Parent");
+                                        let name =
+                                            self.model.name(parent).unwrap_or_default().to_owned();
+                                        if ui
+                                            .link(name)
+                                            .on_hover_text(
+                                                self.model.path_of(parent).unwrap_or_default(),
+                                            )
+                                            .clicked()
+                                        {
+                                            self.select(Some(parent), false);
+                                            self.panes.reveal = Some(parent);
+                                        }
+                                        ui.end_row();
+                                    }
+                                }
                                 if matches("ClassName") {
                                     ui.weak("ClassName");
                                     ui.weak(class.name());
@@ -482,10 +581,10 @@ impl Editor {
                                             }
                                         });
                                     let mut changed = false;
+                                    let mut reset = false;
                                     label.context_menu(|ui| {
                                         if ui.button(tr("Reset to Default")).clicked() {
-                                            v = p.default_value();
-                                            changed = true;
+                                            reset = true;
                                             ui.close_menu();
                                         }
                                         if ui.button(tr("Copy Value")).clicked() {
@@ -502,12 +601,28 @@ impl Editor {
                                     });
                                     if ui
                                         .horizontal_wrapped(|ui| {
-                                            edit_value(ui, p.name, &p.kind, &mut v)
+                                            if let (Some(kind), Value::Text(path)) = (
+                                                purna_script::reference_target(class, p.name),
+                                                &mut v,
+                                            ) {
+                                                reference_picker(
+                                                    ui,
+                                                    &self.model,
+                                                    p.name,
+                                                    kind,
+                                                    path,
+                                                )
+                                            } else {
+                                                edit_value(ui, p.name, &p.kind, &mut v)
+                                            }
                                         })
                                         .inner
                                         || changed
+                                        || reset
                                     {
-                                        let r = if changed {
+                                        let r = if reset {
+                                            self.reset_selection(id, p.name)
+                                        } else if changed {
                                             self.edit_selection(id, p.name, v)
                                         } else {
                                             self.edit_components(id, p.name, &original, v)
@@ -679,5 +794,24 @@ fn mixed_axis_edits_preserve_other_coordinates() -> Result<()> {
         e.model.property(b, "Position"),
         Some(&Value::Vector3([1., 8., 3.]))
     );
+    Ok(())
+}
+
+#[test]
+fn mixed_classes_compare_property_types_and_reset_their_own_defaults() -> Result<()> {
+    assert!(compatible(&PropKind::Number(0.), &PropKind::Number(3.)));
+    assert!(!compatible(
+        &PropKind::Enum(&["A"], 0),
+        &PropKind::Enum(&["B"], 0)
+    ));
+    let mut e = Editor::default();
+    let ws = e.model.service(C::Workspace);
+    let a = e.model.create(C::Part, ws)?;
+    let b = e.model.create(C::SpotLight, ws)?;
+    let before = e.model.property(b, "Position").cloned();
+    e.history.extra.push(b);
+    e.edit_selection(a, "Position", Value::Vector3([15.; 3]))?;
+    e.reset_selection(a, "Position")?;
+    assert_eq!(e.model.property(b, "Position"), before.as_ref());
     Ok(())
 }

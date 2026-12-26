@@ -67,3 +67,11 @@ Explorer’da sabitlenmiş bir Part altına CurveAnimation ekle. Altına Vector3
 - KeyframeSequence altında Keyframe oluşturup Pose, NumberPose ve KeyframeMarker ekleyebilirsin. Çocukların Time değeri kare zamanına eklenir. Bu sistem üst parçayı hareket ettirir. İskelet klipleri ayrı çalışır.
 - BlockMesh, CylinderMesh ve SpecialMesh görünüşü değiştirir. Çarpışma için üst parçanın Shape ve Size değerleri kullanılır.
 - RigidConstraint, PlaneConstraint ve CylindricalConstraint için Attachment0 ve Attachment1 seç. ManualWeld, Glue, ManualGlue ve Snap için Part0 ve Part1 kullan. Bu dört bağlantı başlangıçtaki göreli konumu sabit tutar.
+
+## Sahne seçimi ve Play
+
+- Sol tuşla çerçeve çizerek nesneleri seç. Ctrl veya Shift ile seçime ekle. Move, Rotate ve Scale tutamaçları seçili uyumlu nesneleri birlikte düzenler. Rotate seçim merkezini kullanır. Kilitli nesneler taşınmaz.
+- SpotLight ve PointLight için sarı simgeye tıkla, ardından Move tutamacını sürükle. Parçaya bağlı ışığın Position değeri parçaya göre ölçülür.
+- Frame veya diğer ekran öğelerini sürükleyerek taşı. UIListLayout ve UIGridLayout konumu yönetiyorsa LayoutOrder veya yerleşim ayarlarını değiştir.
+- Properties panelinde birden çok nesne seçiliyken sadece değiştirdiğin koordinat güncellenir. Sağ tıkla varsayılana döndürme her sınıfın kendi değerini kullanır. Parent bağlantısı üst nesneyi seçer.
+- Play sırasında F11 tam ekranı açıp kapatır. Esc, oyunu durdurmadan düzenleyiciye döner.

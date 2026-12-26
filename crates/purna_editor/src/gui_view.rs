@@ -33,7 +33,9 @@ impl Editor {
         });
         if response.drag_started_by(primary) && !alt {
             self.history.gui_drag.clear();
+            self.history.gui_captured = false;
             if let Some((item, _)) = purna_hud::picks(&self.model, layers, origin).top {
+                self.history.gui_captured = true;
                 if !self.selected(item.id) {
                     self.select(Some(item.id), add);
                 }
@@ -62,7 +64,7 @@ impl Editor {
                 }
             }
         }
-        let active = !self.history.gui_drag.is_empty();
+        let active = self.history.gui_captured;
         if active {
             if let (Some(start), Some(end)) = (origin, pointer) {
                 for &(id, position) in &self.history.gui_drag {
@@ -97,6 +99,7 @@ impl Editor {
                 }
             }
             if !ui.input(|i| i.pointer.primary_down()) {
+                self.history.gui_captured = false;
                 self.history.gui_drag.clear();
             }
         }
