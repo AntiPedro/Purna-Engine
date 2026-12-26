@@ -16,8 +16,8 @@ pub type Images = std::collections::HashMap<String, Option<egui::TextureHandle>>
 
 /// How a layer's canvas coordinates reach the screen.
 enum Map {
-    /// Canvas pixels are screen points relative to the viewport corner.
-    Screen(egui::Vec2),
+    /// Canvas pixels are screen points from an origin, zoomed for size previews.
+    Screen(egui::Vec2, f32),
     /// A part face: `origin + right * x + down * y` in world space, then projected.
     Face {
         origin: Vec3,
@@ -41,7 +41,7 @@ fn project(vp: Mat4, view: Rect, p: Vec3) -> Option<Pos2> {
 impl Map {
     fn to_screen(&self, p: Pos2) -> Pos2 {
         match self {
-            Self::Screen(offset) => p + *offset,
+            Self::Screen(offset, zoom) => (p.to_vec2() * *zoom + *offset).to_pos2(),
             Self::Face {
                 origin,
                 right,
@@ -55,8 +55,8 @@ impl Map {
     /// Canvas point under a screen point.
     fn canvas_point(&self, p: Pos2) -> Option<[f32; 2]> {
         match self {
-            Self::Screen(offset) => {
-                let c = p - *offset;
+            Self::Screen(offset, zoom) => {
+                let c = (p - *offset).to_vec2() / *zoom;
                 Some([c.x, c.y])
             }
             Self::Face {
@@ -91,6 +91,8 @@ impl Map {
 
 /// One GUI container placed on screen.
 pub struct Layer {
+    /// Canvas size; only meaningful for the screen layer.
+    canvas: [f32; 2],
     map: Map,
     items: Vec<Item>,
 }
@@ -135,6 +137,7 @@ fn surface_layer(
         project(vp, view, p).is_some()
     });
     visible.then(|| Layer {
+        canvas: [0.; 2],
         map: Map::Face {
             origin,
             right,
@@ -171,7 +174,8 @@ fn billboard_layer(
     let area = [at.x - w * 0.5, at.y - h * 0.5, w, h];
     Some((
         Layer {
-            map: Map::Screen(view.min.to_vec2()),
+            canvas: [0.; 2],
+            map: Map::Screen(view.min.to_vec2(), 1.),
             items: gui::layout(m, id, area),
         },
         anchor,
@@ -466,6 +470,17 @@ pub fn layers(
     m: &DataModel,
     camera: Camera,
     view: Rect,
+    pick: impl FnMut(&DataModel, Vec3, Vec3) -> Option<(InstanceId, f32)>,
+) -> Vec<Layer> {
+    preview_layers(m, camera, view, None, pick)
+}
+
+/// Like `layers`, but the screen GUI is laid out for `screen` pixels and fitted into the view.
+pub fn preview_layers(
+    m: &DataModel,
+    camera: Camera,
+    view: Rect,
+    screen: Option<[f32; 2]>,
     mut pick: impl FnMut(&DataModel, Vec3, Vec3) -> Option<(InstanceId, f32)>,
 ) -> Vec<Layer> {
     let vp = camera.matrix(view.aspect_ratio());
@@ -492,9 +507,19 @@ pub fn layers(
     }
     world.sort_by(|a, b| b.0.total_cmp(&a.0));
     let mut layers: Vec<Layer> = world.into_iter().map(|w| w.1).collect();
+    let size = screen.unwrap_or([view.width(), view.height()]);
+    let zoom = if screen.is_some() {
+        (view.width() / size[0])
+            .min(view.height() / size[1])
+            .max(0.01)
+    } else {
+        1.
+    };
+    let origin = view.center() - vec2(size[0], size[1]) * zoom * 0.5;
     layers.push(Layer {
-        map: Map::Screen(view.min.to_vec2()),
-        items: gui::screen(m, [view.width(), view.height()]),
+        canvas: size,
+        map: Map::Screen(origin.to_vec2(), zoom),
+        items: gui::screen(m, size),
     });
     layers
 }
@@ -537,6 +562,23 @@ pub fn canvas_delta(layers: &[Layer], id: InstanceId, start: Pos2, end: Pos2) ->
     let b = layer.map.canvas_point(end)?;
     Some([b[0] - a[0], b[1] - a[1]])
 }
+/// Layout rectangle of an object in its canvas.
+pub fn canvas_rect(layers: &[Layer], id: InstanceId) -> Option<[f32; 4]> {
+    layers
+        .iter()
+        .find_map(|l| l.items.iter().find(|i| i.id == id).map(|i| i.rect))
+}
+/// Canvas size of the screen layer, which is always last.
+pub fn screen_canvas(layers: &[Layer]) -> [f32; 2] {
+    layers.last().map_or([0.; 2], |l| l.canvas)
+}
+/// Screen position of a point on the screen canvas.
+pub fn screen_point(layers: &[Layer], [x, y]: [f32; 2]) -> Pos2 {
+    layers
+        .last()
+        .map_or(pos2(x, y), |l| l.map.to_screen(pos2(x, y)))
+}
+
 pub fn screen_rect(layers: &[Layer], id: InstanceId) -> Option<Rect> {
     layers.iter().find_map(|layer| {
         layer.items.iter().find(|i| i.id == id).map(|i| {

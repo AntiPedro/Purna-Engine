@@ -1203,6 +1203,7 @@ impl Api {
 impl Api {
     /// `PathfindingService`: paths, sight and hearing for scripted characters.
     fn navigation(&mut self, k: &str, a: &[ScriptValue]) -> ApiResult<ScriptValue> {
+        use glam::{EulerRot, Quat, Vec3};
         let x = arg(a, 0);
         let y = arg(a, 1);
         let positive = |v: &ScriptValue, default: f32| match v.num() {

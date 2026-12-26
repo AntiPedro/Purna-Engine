@@ -16,6 +16,7 @@ mod session;
 mod shot;
 mod theme;
 mod trace;
+mod ui_designer;
 mod viewport;
 use egui::{Color32, Ui};
 use egui_dock::{DockArea, DockState, NodeIndex, TabViewer};
@@ -69,6 +70,7 @@ struct Editor {
     sdk_shown: String,
     exporting: Option<std::thread::JoinHandle<std::result::Result<String, String>>>,
     history: interaction::History,
+    designer: ui_designer::Designer,
     viewport: viewport::Viewport,
     session: Session,
     model: DataModel,

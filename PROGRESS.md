@@ -545,3 +545,10 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
   ateş/duman/kıvılcım/toplama örneği (`examples/cpp/particles.cpp`).
 - Kalan: parçacıklar hâlâ egui üzerinde çizilir (derinlik yalnız merkez testi), eğri editörü yok.
 - Doğrulanmadı: görünüm gözle kontrol edilmedi.
+
+## feat/eksikler — Aşama 6: UI tasarım editörü
+
+- Yapıldı: GUI seçiliyken görünüm üzerinde panel: ekleme, 8 tutamaçla boyutlandırma, snap ve
+  kılavuz çizgileri, hizalama, anchor, Scale/Offset dönüşümü, çözünürlük önizlemesi, undo/redo.
+- Kalan: UIPadding içindeki Scale dönüşümü dolguyu hesaba katmaz; döndürme ve çoklu boyutlandırma yok.
+- Doğrulanmadı: fareyle sürükleme/panel elle denenmedi (yalnız matematik ve model testleri).

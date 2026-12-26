@@ -15,6 +15,9 @@ pub(super) struct History {
     brush_last: Option<Vec3>,
     pub(super) gui_captured: bool,
     pub(super) gui_drag: Vec<(InstanceId, [f32; 4])>,
+    /// Canvas rectangle of the grabbed object when the drag began, and its snap correction.
+    pub(super) gui_start: Option<[f32; 4]>,
+    pub(super) gui_shift: [f32; 2],
 }
 struct AxisDrag {
     axis: usize,
@@ -176,7 +179,7 @@ impl Editor {
         self.checkpoint();
         self.history.saved = self.history.current;
     }
-    fn undo(&mut self, redo: bool) {
+    pub(super) fn undo(&mut self, redo: bool) {
         let h = &mut self.history;
         let (from, to) = if redo {
             (&mut h.redo, &mut h.undo)
