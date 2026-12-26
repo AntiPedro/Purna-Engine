@@ -611,3 +611,28 @@ fn project_texture_reaches_the_screen_without_source_file() {
         "{pixel:?}"
     );
 }
+
+#[test]
+fn water_draws_moving_waves() {
+    let Some(g) = gpu() else { return };
+    let mut m = empty_scene();
+    let water = m.create(C::Water, m.service(C::Workspace)).unwrap();
+    m.set_property(water, "Position", Value::Vector3([0., -12., 40.]))
+        .unwrap();
+    let mut r = Renderer::new(&g.d);
+    let camera = Camera {
+        pitch: -0.25,
+        ..test_camera()
+    };
+    let first = render(&g, &mut r, &m, camera, [640, 360]);
+    std::thread::sleep(std::time::Duration::from_millis(600));
+    let second = render(&g, &mut r, &m, camera, [640, 360]);
+    assert_ne!(first, second, "waves did not move");
+    let _ = image::save_buffer(
+        std::env::temp_dir().join("purna_water.png"),
+        &second.concat(),
+        640,
+        360,
+        image::ExtendedColorType::Rgba8,
+    );
+}

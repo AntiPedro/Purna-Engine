@@ -328,6 +328,8 @@ pub struct Renderer {
     packed: std::collections::HashMap<PackedKey, PackedEntry>,
     textures: textures::Textures,
     prepared: Option<Prepared>,
+    sea: Option<crate::ocean::Sea>,
+    samples: u32,
 }
 fn views(d: &Device, cache: &mut Cache, [width, height]: [u32; 2]) -> (TextureView, TextureView) {
     let size = Extent3d {
@@ -553,6 +555,8 @@ impl Renderer {
             shadow_key: None,
             packed: Default::default(),
             textures,
+            sea: None,
+            samples: if x4 { 4 } else { 1 },
             prepared: None,
         };
         if x4 {
@@ -1336,6 +1340,17 @@ impl Renderer {
                 self.submitted[1] += (v.len() / 3) as u64 * i.len() as u64;
             }
         }
+        let volumes: Vec<Mat4> = (0..self.world.materials.len())
+            .filter(|&i| self.world.materials[i] == 100. && self.world.enabled[i])
+            .map(|i| self.world.transforms[i])
+            .collect();
+        if !volumes.is_empty() && self.sea.is_none() {
+            self.sea = Some(crate::ocean::Sea::new(d, q, COLOR, DEPTH, self.samples));
+        }
+        if let Some(sea) = self.sea.as_mut() {
+            let sun = self.world.light;
+            sea.update(q, &mut enc, vp, camera.eye.to_array(), sun, &volumes);
+        }
         let post = self.post.as_ref().filter(|_| mode != 0);
         let output = post.map_or(&self.color, |p| &p.input);
         self.cpu_ms[2] += start.elapsed().as_secs_f64() * 1000.;
@@ -1405,6 +1420,15 @@ impl Renderer {
                     pass.set_bind_group(2, &self.textures.group, &[]);
                     pass.set_vertex_buffer(0, buffer.slice(..));
                 }
+            }
+            // Waves go before glass; drawing them replaces the bound pipeline.
+            if self.sea.as_ref().is_some_and(|sea| sea.draw(&mut pass)) {
+                self.submitted[0] += 1;
+                pass.set_pipeline(&self.pipeline);
+                pass.set_bind_group(0, &self.group, &[]);
+                pass.set_bind_group(1, &prepared.object_groups[0], &[]);
+                pass.set_bind_group(2, &self.textures.group, &[]);
+                pass.set_vertex_buffer(0, buffer.slice(..));
             }
             for (v, i) in glass {
                 pass.draw_indexed(v.clone(), 0, i.clone());

@@ -657,3 +657,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Insert Object yüksekliği her karede sabitlenir. 24 karelik arama testi ve docs/Studio.tr.md eklendi.
 
 - Water class, basic swimming and typed texture paths (branch feat/water-class). Physics and core tests passed; renderer has one test failing that also fails without this change. Editor, runtime and script tests and clippy not run; not seen on screen.
+
+- FFT ocean from AntiPedro/water (sim.rs, fft.wgsl, mip.wgsl, adapted water.wgsl) draws Water volumes. Rendered on software Vulkan only. No ripples, refraction or underwater pass; swimming and buoyancy use the flat surface.

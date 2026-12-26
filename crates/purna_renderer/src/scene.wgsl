@@ -144,29 +144,6 @@ fn trace_light(pos:vec3f,dir:vec3f,blur:f32,bounce:bool)->vec3f {
 fn reflected_light(pos:vec3f,dir:vec3f,blur:f32)->vec3f {
     return trace_light(pos,dir,blur,false);
 }
-// Four travelling waves shade a flat box: no extra vertices, textures or passes.
-fn water(v:Out)->vec4f {
-    let t=s.cloud_color.w;
-    let p=v.world.xz;
-    var slope=vec2f(0.);
-    let waves=array<vec4f,4>(vec4f(0.31,0.12,1.1,0.10),vec4f(-0.17,0.43,1.7,0.07),vec4f(0.71,-0.52,2.6,0.035),vec4f(-1.3,-0.9,3.9,0.018));
-    for(var i=0;i<4;i++){
-        let w=waves[i];
-        slope+=w.xy*w.w*cos(dot(p,w.xy)+t*w.z);
-    }
-    let to_eye=normalize(s.eye.xyz-v.world);
-    var n=normalize(v.normal);
-    if n.y>0.9 { n=normalize(vec3f(-slope.x,1.,-slope.y)); }
-    if dot(n,to_eye)<0. { n=-n; }
-    let fresnel=0.02+0.98*pow(1.-saturate(dot(n,to_eye)),5.);
-    var bounce=reflect(-to_eye,n);
-    bounce.y=abs(bounce.y);
-    let sun=normalize(s.light.xyz);
-    let glint=pow(max(dot(bounce,sun),0.),220.)*s.light.w*2.;
-    let body=linear(v.tint.rgb)*(s.ambient.xyz+0.25+0.45*max(dot(n,sun),0.)*s.light.w);
-    let c=mix(body,sky_light(bounce),fresnel)+vec3f(glint);
-    return vec4f(mix(tone_map(c),linear(s.fog_color.rgb),fog_amount(distance(v.world,s.eye.xyz))),saturate(v.tint.a+fresnel*0.35+glint));
-}
 @fragment fn fragment(v:Out)->@location(0) vec4f {
     let sun=normalize(s.light.xyz);
     let ray=normalize(v.world-s.eye.xyz*(s.inv*vec4f(0.,0.,1.,1.)).w);
@@ -186,7 +163,8 @@ fn water(v:Out)->vec4f {
         let grid=select(0.,mask,ray.y<0. && plane_t>0.);
         return vec4f(saturate(sky_light(ray)*s.cloud.w)*(1.-0.05*grid),1.);
     }
-    if v.material>99. { return water(v); }
+    // The ocean pass draws Water volumes.
+    if v.material>99. { discard; }
     let face=normalize(v.normal);
     let axis=select(vec3f(0.,1.,0.),vec3f(0.,0.,1.),abs(face.y)>0.7);
     let tangent=normalize(cross(axis,face));
