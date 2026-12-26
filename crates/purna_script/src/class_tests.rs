@@ -934,3 +934,30 @@ fn mirror_properties_are_saved_from_cpp() {
         Some(&Value::Number(0.5))
     );
 }
+
+#[test]
+fn part_markers_persist_from_cpp() {
+    let mut d = DataModel::new();
+    let mut vm = Runtime::new().unwrap();
+    let src = cpp!(
+        r#"
+ auto p=make("Part");
+ p["Name"]="Targets";
+ int count=0;
+ const char* names[]={"SelectionBox","SelectionSphere","SurfaceSelection","BoxHandleAdornment","SphereHandleAdornment","CylinderHandleAdornment","ConeHandleAdornment","LineHandleAdornment","PyramidHandleAdornment","ParabolaAdornment","ImageHandleAdornment"};
+ for(auto name:names){
+ auto marker=make(name,p);
+ marker["Thickness"]=4;
+ if(flag(marker,"Visible") && num(marker,"Thickness")==4)++count;
+ }
+ P(count);
+ "#
+    );
+    assert_eq!(vm.run(&mut d, None, src), [Message::Print("11".into())]);
+    let saved = DataModel::from_purna(&d.to_purna().unwrap()).unwrap();
+    let part = saved.child(saved.service(C::Workspace), "Targets").unwrap();
+    assert_eq!(saved.children(part).len(), 11);
+    for &child in saved.children(part) {
+        assert_eq!(saved.property(child, "Thickness"), Some(&Value::Number(4.)));
+    }
+}

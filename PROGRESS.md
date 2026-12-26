@@ -453,3 +453,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 
 - Home → Part açılır menüsünden Mirror ekleyin. Reflectance, ReflectionRoughness ve Lighting.EnvironmentSpecularScale kaydolur. En yakın 32 opak nesne kutu veya küreyle temsil edilir. Dar panel düzeni ve C++/GPU testleri eklendi. Yerel derleme yapılmadı.
  - Studio: Mat, Saten, Parlak ve Ayna yüzey ayarları çoklu seçim ve tek geri alma desteğiyle eklendi. Yerel test çalıştırılmadı.
+
+- 11 işaret sınıfı parçaya bağlı olarak kısmi destek aldı. Geometri ve C++ kayıt testleri, Studio.tr.md örneği eklendi. Önceki ayna revizyonu Ubuntu CI geçti. Son revizyon CI bekliyor.

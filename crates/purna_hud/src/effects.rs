@@ -33,7 +33,7 @@ pub fn paint_world(
     }
     let painter = painter.with_clip_rect(view.intersect(painter.clip_rect()));
     let vp = camera.matrix(view.aspect_ratio());
-    draw_markers(m, &painter, view, camera, scene);
+    draw_markers(m, &painter, view, camera, scene, images);
     let mut remaining = 4096;
     let (batches, seat) = match source {
         EffectSource::Scene => return,
@@ -244,12 +244,43 @@ fn draw_markers(
     view: Rect,
     camera: Camera,
     scene: &purna_renderer::Renderer,
+    images: &mut Images,
 ) {
     let vp = camera.matrix(view.aspect_ratio());
     let mut stack = vec![m.service(C::Workspace)];
     while let Some(id) = stack.pop() {
         stack.extend_from_slice(m.children(id));
         let shield = match m.class(id) {
+            Some(c) if c.is_part_marker() => {
+                if gui::flag(m, id, "Visible", true) {
+                    if let Some(part) = m.parent(id) {
+                        let (p, q, size) = part_frame(m, part);
+                        let center = p + q * Vec3::from(gui::vector(m, id, "Offset"));
+                        let half = size.abs() * 0.5;
+                        let near = p + q * (q.inverse() * (camera.eye - p)).clamp(-half, half);
+                        if gui::flag(m, id, "AlwaysOnTop", true)
+                            || !scene.occludes(camera.eye, near.lerp(camera.eye, 0.00001))
+                        {
+                            markers::paint(
+                                m,
+                                id,
+                                c,
+                                markers::Projection {
+                                    vp,
+                                    view,
+                                    center,
+                                    q,
+                                    size,
+                                },
+                                painter,
+                                images,
+                            );
+                        }
+                    }
+                }
+                continue;
+            }
+
             Some(C::Highlight) if gui::flag(m, id, "Enabled", true) => false,
             Some(C::ForceField) if gui::flag(m, id, "Visible", true) => true,
             _ => continue,

@@ -26,3 +26,26 @@ Test oyuncuyu SpawnLocation üzerinde başlatır. Run yalnız sunucu, Play Here 
 ## Doğrulama
 
 Depo kökünde release `purna_editor --screenshot docs/screenshots/local.png home` kullanın. Diğer kipler: script, insert, stats, msaa, gizmo, lights, play, coin, bench. `bench` sabit sahnede beş ısınma ve on ölçüm karesi kullanır. CPU Vulkan sonucu gerçek ekran kartı ölçümü değildir. `purna example 1 Coin.purna` yeni bir örnek dosyası yazar. `purna build Coin.purna Coin.exe` Windows oynatıcısı üzerinde tek dosya paketler. Paketli çalıştırılabilir dosyada `--check` kısa simülasyon, `--smoke` üç pencere karesi çalıştırır.
+
+## Aynalar ve 3B işaretler
+
+Home → Part → Ayna ile sabit bir ayna ekle. Önüne renkli bir küp koyup kamerayı yana kaydır. Properties içinde birden fazla parçayı birlikte seçip Mat, Saten, Parlak veya Ayna yüzey tipini uygula. Ctrl+Z ile hepsini geri alabilirsin.
+
+- Reflectance yansımanın gücünü, ReflectionRoughness yüzeyin pürüzlülüğünü belirler. İkisi de 0–1 aralığındadır.
+- Lighting altındaki EnvironmentSpecularScale sahnedeki yansıma gücünü birlikte değiştirir.
+- Bu sürüm en yakın 32 opak nesneyi kutu veya küre ile yaklaşık olarak yansıtır. Arazi, dokular, ayrıntılı mesh yüzeyleri ve aynanın aynadaki görüntüsü hesaplanmaz.
+
+Explorer’da bir parçanın altına SelectionBox, SelectionSphere veya SurfaceSelection ekle. TargetSurface ile yüz seç. Offset parçanın yerel eksenlerinde çalışır. AlwaysOnTop kapalıyken parçanın önüne engel koyarak görünürlüğü dene. İşaretler fiziksel gövde oluşturmaz.
+
+Box, Sphere, Cylinder, Cone, Pyramid ve Line türlerinin HandleAdornment sürümleri tel kafes gösterir. ImageHandleAdornment için Image alanına yerel görsel yolu gir. ParabolaAdornment yerel XY düzleminde y = Ax² + Bx + C eğrisini 0 ile Range arasında çizer.
+
+Bir C++ başlangıç betiğinin gövdesinde aynı ayarları şöyle deneyebilirsin.
+
+```cpp
+auto panel = Instance::New("Part", purna::workspace());
+panel["Anchored"] = true;
+panel["Reflectance"] = 0.8;
+panel["ReflectionRoughness"] = 0.15;
+auto border = Instance::New("SelectionBox", panel);
+border["Thickness"] = 3;
+```
