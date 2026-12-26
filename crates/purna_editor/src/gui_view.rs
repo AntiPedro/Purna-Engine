@@ -85,7 +85,7 @@ impl Editor {
                             rect[0] += delta[0];
                             rect[1] += delta[1];
                             self.designer.guides.clear();
-                            self.history.gui_shift = self.gui_snap(&layers, id, rect);
+                            self.history.gui_shift = self.gui_snap(layers, id, rect);
                         }
                     }
                     delta[0] += self.history.gui_shift[0];

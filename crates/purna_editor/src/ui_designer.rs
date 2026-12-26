@@ -25,11 +25,20 @@ const HANDLES: [[i8; 2]; 8] = [
     [1, 1],
 ];
 
+/// A handle drag: the object and its values when the drag began.
+#[derive(Clone, Copy)]
+struct Resize {
+    id: InstanceId,
+    handle: [i8; 2],
+    position: [f32; 4],
+    size: [f32; 4],
+    /// Canvas rectangle.
+    start: [f32; 4],
+}
 pub(super) struct Designer {
     pub screen: usize,
     pub snap: bool,
-    /// Active handle drag: object, handle, Position, Size and canvas rectangle at the start.
-    resize: Option<(InstanceId, [i8; 2], [f32; 4], [f32; 4], [f32; 4])>,
+    resize: Option<Resize>,
     /// Guide lines of the last snap: (vertical, canvas coordinate).
     pub guides: Vec<(bool, f32)>,
 }
@@ -153,11 +162,24 @@ impl Editor {
                     self.designer.resize = HANDLES
                         .into_iter()
                         .find(|&h| handle_point(screen, h).distance(at) <= 8.)
-                        .map(|h| (id, h, p, s, canvas));
+                        .map(|handle| Resize {
+                            id,
+                            handle,
+                            position: p,
+                            size: s,
+                            start: canvas,
+                        });
                 }
             }
         }
-        let Some((id, handle, position, size, start)) = self.designer.resize else {
+        let Some(Resize {
+            id,
+            handle,
+            position,
+            size,
+            start,
+        }) = self.designer.resize
+        else {
             return false;
         };
         if let (Some(a), Some(b)) = (origin, pointer) {
