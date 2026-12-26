@@ -290,6 +290,7 @@ pub struct Renderer {
     color: TextureView,
     depth: TextureView,
     msaa: Option<TextureView>,
+    msaa_depth: Option<Texture>,
     pipeline: RenderPipeline,
     shadow_pipeline: RenderPipeline,
     shadow: [TextureView; 4],
@@ -522,6 +523,7 @@ impl Renderer {
             skin: None,
             culler: cull::Culler::new(d, &mut cache),
             msaa: None,
+            msaa_depth: None,
             cache,
             size,
             color,
@@ -565,7 +567,7 @@ impl Renderer {
         renderer
     }
     fn multisample(&mut self, d: &Device) {
-        let view = |format| {
+        let texture = |format, extra| {
             d.create_texture(&TextureDescriptor {
                 label: None,
                 size: Extent3d {
@@ -578,13 +580,16 @@ impl Renderer {
                 dimension: TextureDimension::D2,
                 format,
                 // The depth buffer is also read by DepthOfFieldEffect.
-                usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING,
+                usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING | extra,
                 view_formats: &[],
             })
-            .create_view(&Default::default())
         };
-        self.msaa = Some(view(COLOR));
-        self.depth = view(DEPTH);
+        let color = texture(COLOR, TextureUsages::empty());
+        // Water copies the depth buffer to refract what is behind it.
+        let depth = texture(DEPTH, TextureUsages::COPY_SRC);
+        self.msaa = Some(color.create_view(&Default::default()));
+        self.depth = depth.create_view(&Default::default());
+        self.msaa_depth = Some(depth);
     }
     /// Whether the last prepared scene has indirect opaque batches.
     /// Triangles of the last prepared scene pass, before GPU occlusion culling.
@@ -1355,6 +1360,7 @@ impl Renderer {
         let output = post.map_or(&self.color, |p| &p.input);
         self.cpu_ms[2] += start.elapsed().as_secs_f64() * 1000.;
         let start = Instant::now();
+        let water = self.sea.as_ref().is_some_and(|sea| sea.visible());
         {
             let mut pass = enc.begin_render_pass(&RenderPassDescriptor {
                 color_attachments: &[Some(RenderPassColorAttachment {
@@ -1420,6 +1426,54 @@ impl Renderer {
                     pass.set_bind_group(2, &self.textures.group, &[]);
                     pass.set_vertex_buffer(0, buffer.slice(..));
                 }
+            }
+            // Waves refract the opaque scene, so end the pass and copy it first.
+            if water {
+                drop(pass);
+                let size = Extent3d {
+                    width: self.size[0],
+                    height: self.size[1],
+                    depth_or_array_layers: 1,
+                };
+                // With MSAA the resolved output is what gets sampled.
+                let name = if post.is_some() {
+                    "post input"
+                } else {
+                    "color"
+                };
+                let color = self.cache.target(d, name, size, COLOR);
+                let depth = match &self.msaa_depth {
+                    Some(depth) => depth.clone(),
+                    None => self.cache.target(d, "depth", size, DEPTH),
+                };
+                if let Some(sea) = self.sea.as_mut() {
+                    sea.capture(d, &mut enc, &color, &depth);
+                }
+                pass = enc.begin_render_pass(&RenderPassDescriptor {
+                    color_attachments: &[Some(RenderPassColorAttachment {
+                        view: self.msaa.as_ref().unwrap_or(output),
+                        resolve_target: self.msaa.as_ref().map(|_| output),
+                        ops: Operations {
+                            load: LoadOp::Load,
+                            store: StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
+                        view: &self.depth,
+                        depth_ops: Some(Operations {
+                            load: LoadOp::Load,
+                            store: StoreOp::Store,
+                        }),
+                        stencil_ops: None,
+                    }),
+                    ..Default::default()
+                });
+                pass.set_pipeline(&self.pipeline);
+                pass.set_bind_group(0, &self.group, &[]);
+                pass.set_bind_group(1, &prepared.object_groups[0], &[]);
+                pass.set_bind_group(2, &self.textures.group, &[]);
+                pass.set_vertex_buffer(0, buffer.slice(..));
+                pass.set_index_buffer(prepared.indices.slice(..), IndexFormat::Uint32);
             }
             // Waves go before glass; drawing them replaces the bound pipeline.
             if self.sea.as_ref().is_some_and(|sea| sea.draw(&mut pass)) {

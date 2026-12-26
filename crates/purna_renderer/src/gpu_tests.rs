@@ -636,3 +636,43 @@ fn water_draws_moving_waves() {
         image::ExtendedColorType::Rgba8,
     );
 }
+
+#[test]
+fn water_refracts_the_floor_below() {
+    let Some(g) = gpu() else { return };
+    let camera = Camera {
+        pitch: -0.7,
+        ..test_camera()
+    };
+    let shot = |color: [f32; 3], x4: bool| {
+        let mut m = empty_scene();
+        let workspace = m.service(C::Workspace);
+        let water = m.create(C::Water, workspace).unwrap();
+        m.set_property(water, "Position", Value::Vector3([0., -12., 30.]))
+            .unwrap();
+        let floor = m.create(C::Part, workspace).unwrap();
+        for (key, value) in [
+            ("Size", Value::Vector3([60., 1., 60.])),
+            ("Position", Value::Vector3([0., -8., 30.])),
+            ("Color", Value::Color3(color)),
+            ("Anchored", Value::Bool(true)),
+        ] {
+            m.set_property(floor, key, value).unwrap();
+        }
+        let mut r = Renderer::quality(&g.d, x4);
+        render(&g, &mut r, &m, camera, [640, 360]).concat()
+    };
+    for x4 in [false, true] {
+        let red = shot([1., 0.1, 0.1], x4);
+        let white = shot([1., 1., 1.], x4);
+        assert_ne!(red, white, "floor is not visible through water, x4 {x4}");
+        let name = format!("purna_refraction_{x4}.png");
+        let _ = image::save_buffer(
+            std::env::temp_dir().join(name),
+            &white,
+            640,
+            360,
+            image::ExtendedColorType::Rgba8,
+        );
+    }
+}

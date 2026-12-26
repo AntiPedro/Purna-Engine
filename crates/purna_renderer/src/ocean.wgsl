@@ -1,9 +1,12 @@
 // Surface shading adapted from AntiPedro/water `water.wgsl`: same cascades, foam, scattering and glitter.
-struct Surface { vp: mat4x4f, eye: vec4f, sun: vec4f, models: array<mat4x4f, 4> }
+struct Surface { vp: mat4x4f, eye: vec4f, sun: vec4f, models: array<mat4x4f, 4>, inv: mat4x4f }
 @group(0) @binding(0) var<uniform> G: Surface;
 @group(0) @binding(1) var t_disp: texture_2d_array<f32>;
 @group(0) @binding(2) var t_deriv: texture_2d_array<f32>;
 @group(0) @binding(3) var s_repeat: sampler;
+@group(1) @binding(0) var t_scene: texture_2d<f32>;
+@group(1) @binding(1) var t_depth: @DEPTH@;
+@group(1) @binding(2) var s_clamp: sampler;
 const CASCADE: vec3f = vec3f(260.0, 47.0, 9.5);
 // The original works in metres; one stud is 0.28 m.
 const METRES: f32 = 0.28;
@@ -33,6 +36,15 @@ fn sky(d: vec3f) -> vec3f {
   return mix(vec3f(0.55, 0.68, 0.8), vec3f(0.09, 0.25, 0.55), pow(clamp(d.y, 0.0, 1.0), 0.5));
 }
 
+// World position of the opaque scene behind `uv`.
+fn behind_at(uv: vec2f) -> vec3f {
+  let dim = vec2i(textureDimensions(t_depth));
+  let px = clamp(vec2i(uv * vec2f(dim)), vec2i(0), dim - 1);
+  let z = textureLoad(t_depth, px, 0);
+  let h = G.inv * vec4f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, z, 1.0);
+  return h.xyz / h.w;
+}
+
 @fragment
 fn fs(i: V) -> @location(0) vec4f {
   let to_cam = G.eye.xyz - i.world;
@@ -60,7 +72,17 @@ fn fs(i: V) -> @location(0) vec4f {
   let F = 0.02 + 0.98 * pow(1.0 - max(NdV, 0.05), 5.0);
   var R = reflect(-view, N);
   R.y = abs(R.y) * 0.95 + 0.02;
-  var body = vec3f(0.004, 0.036, 0.058) * (0.8 + 0.9 * max(dot(N, sun), 0.0) * light);
+  // Refraction with per-channel absorption, constants from the original.
+  let suv = i.pos.xy / vec2f(textureDimensions(t_scene));
+  var ruv = suv + vec2f(N.x, -N.z) * 0.045 / max(1.0, dist * 0.12);
+  var hit = behind_at(ruv);
+  // Never refract something that is in front of the surface.
+  if (length(hit - G.eye.xyz) < length(to_cam)) { ruv = suv; hit = behind_at(ruv); }
+  let thick = max(length(hit - G.eye.xyz) - length(to_cam), 0.0) * METRES;
+  let behind = textureSampleLevel(t_scene, s_clamp, ruv, 0.0).rgb;
+  let trans = exp(-thick * vec3f(0.38, 0.11, 0.075));
+  let deep = vec3f(0.004, 0.036, 0.058) * (0.8 + 0.9 * max(dot(N, sun), 0.0) * light);
+  var body = behind * trans + deep * (1.0 - trans);
   let sun_h = normalize(vec3f(sun.x, 0.0001, sun.z));
   let crest = clamp(i.crest * 0.55 + 0.25, 0.0, 1.6);
   let back = pow(max(dot(-view, normalize(sun_h + vec3f(0.0, 0.15, 0.0))), 0.0), 3.0);
@@ -73,6 +95,8 @@ fn fs(i: V) -> @location(0) vec4f {
   let den = NdH * NdH * (a2 - 1.0) + 1.0;
   col += vec3f(1.0, 0.92, 0.8) * min(a2 / (3.14159 * den * den) * F / (4.0 * max(NdV, 0.2)), 8.0) * light;
   col = mix(col, vec3f(0.75, 0.8, 0.82) * (0.4 + 0.6 * light), foam * 0.9);
+  // soft edge against objects
+  col = mix(behind, col, clamp(thick * 9.0 + foam, 0.0, 1.0));
   // Linear output: the sRGB scene target encodes it.
-  return vec4f(col / (1.0 + col * 0.3), mix(0.86, 1.0, max(F, foam)));
+  return vec4f(col, 1.0);
 }

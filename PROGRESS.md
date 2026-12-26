@@ -659,3 +659,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Water class, basic swimming and typed texture paths (branch feat/water-class). Physics and core tests passed; renderer has one test failing that also fails without this change. Editor, runtime and script tests and clippy not run; not seen on screen.
 
 - FFT ocean from AntiPedro/water (sim.rs, fft.wgsl, mip.wgsl, adapted water.wgsl) draws Water volumes. Rendered on software Vulkan only. No ripples, refraction or underwater pass; swimming and buoyancy use the flat surface.
+
+- Water now refracts the opaque scene with the original's absorption constants (second pass after opaque). Seen on software Vulkan only. Still missing vs AntiPedro/water: ripples, underwater pass, foam texture, sky/clouds, capillary noise, sun glitter roughness; physics still uses the flat surface.

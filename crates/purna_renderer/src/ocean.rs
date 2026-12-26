@@ -269,6 +269,7 @@ struct Surface {
     eye: [f32; 4],
     sun: [f32; 4],
     models: [[f32; 16]; MAX_VOLUMES],
+    inv: [f32; 16],
 }
 
 pub(super) struct Sea {
@@ -279,6 +280,17 @@ pub(super) struct Sea {
     started: std::time::Instant,
     last: f32,
     volumes: u32,
+    color: TextureFormat,
+    depth: TextureFormat,
+    behind_layout: BindGroupLayout,
+    behind: Option<Behind>,
+}
+
+/// Copies of the opaque scene, which the surface refracts.
+struct Behind {
+    color: Texture,
+    depth: Texture,
+    bind: BindGroup,
 }
 
 impl Sea {
@@ -322,8 +334,31 @@ impl Sea {
                 ],
             )
         });
-        let module = gpu::shader(d, "sea", &[include_str!("ocean.wgsl")]);
-        let pipeline_layout = gpu::pipeline_layout(d, &[&layout]);
+        let entry = |binding, ty| BindGroupLayoutEntry {
+            binding,
+            visibility: ShaderStages::FRAGMENT,
+            ty,
+            count: None,
+        };
+        let texture = |sample_type, multisampled| BindingType::Texture {
+            sample_type,
+            view_dimension: TextureViewDimension::D2,
+            multisampled,
+        };
+        let behind_layout = d.create_bind_group_layout(&BindGroupLayoutDescriptor {
+            label: None,
+            entries: &[
+                entry(
+                    0,
+                    texture(TextureSampleType::Float { filterable: true }, false),
+                ),
+                entry(1, texture(TextureSampleType::Depth, samples > 1)),
+                entry(2, BindingType::Sampler(SamplerBindingType::Filtering)),
+            ],
+        });
+        let source = shader_source(samples);
+        let module = gpu::shader(d, "sea", &[&source]);
+        let pipeline_layout = gpu::pipeline_layout(d, &[&layout, &behind_layout]);
         let pipeline = d.create_render_pipeline(&RenderPipelineDescriptor {
             label: Some("sea"),
             layout: Some(&pipeline_layout),
@@ -339,7 +374,7 @@ impl Sea {
                 compilation_options: Default::default(),
                 targets: &[Some(ColorTargetState {
                     format: color,
-                    blend: Some(BlendState::ALPHA_BLENDING),
+                    blend: None,
                     write_mask: ColorWrites::ALL,
                 })],
             }),
@@ -366,6 +401,10 @@ impl Sea {
             started: std::time::Instant::now(),
             last: 0.0,
             volumes: 0,
+            color,
+            depth,
+            behind_layout,
+            behind: None,
         }
     }
 
@@ -396,17 +435,82 @@ impl Sea {
             eye: [eye[0], eye[1], eye[2], 0.0],
             sun,
             models,
+            inv: vp.inverse().to_cols_array(),
         };
         q.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&surface));
     }
 
-    pub(super) fn draw<'a>(&'a self, pass: &mut RenderPass<'a>) -> bool {
-        if self.volumes == 0 {
-            return false;
+    pub(super) fn visible(&self) -> bool {
+        self.volumes > 0
+    }
+
+    /// Copies the opaque scene. Call between the opaque pass and `draw`.
+    pub(super) fn capture(
+        &mut self,
+        d: &Device,
+        enc: &mut CommandEncoder,
+        color: &Texture,
+        depth: &Texture,
+    ) {
+        let size = color.size();
+        if self.behind.as_ref().is_none_or(|b| b.color.size() != size) {
+            let usage = TextureUsages::COPY_DST | TextureUsages::TEXTURE_BINDING;
+            let c = gpu::texture(d, size.width, size.height, 1, 1, self.color, usage);
+            // A multisampled copy target also has to be a render attachment.
+            let z = d.create_texture(&TextureDescriptor {
+                label: None,
+                size,
+                mip_level_count: 1,
+                sample_count: depth.sample_count(),
+                dimension: TextureDimension::D2,
+                format: self.depth,
+                usage: usage | TextureUsages::RENDER_ATTACHMENT,
+                view_formats: &[],
+            });
+            let sampler = d.create_sampler(&SamplerDescriptor {
+                mag_filter: FilterMode::Linear,
+                min_filter: FilterMode::Linear,
+                ..Default::default()
+            });
+            let bind = gpu::bind(
+                d,
+                &self.behind_layout,
+                &[
+                    BindingResource::TextureView(&gpu::view(&c)),
+                    BindingResource::TextureView(&gpu::view(&z)),
+                    BindingResource::Sampler(&sampler),
+                ],
+            );
+            self.behind = Some(Behind {
+                color: c,
+                depth: z,
+                bind,
+            });
         }
+        if let Some(b) = &self.behind {
+            enc.copy_texture_to_texture(color.as_image_copy(), b.color.as_image_copy(), size);
+            enc.copy_texture_to_texture(depth.as_image_copy(), b.depth.as_image_copy(), size);
+        }
+    }
+
+    pub(super) fn draw<'a>(&'a self, pass: &mut RenderPass<'a>) -> bool {
+        let Some(behind) = self.behind.as_ref().filter(|_| self.volumes > 0) else {
+            return false;
+        };
+        pass.set_bind_group(1, &behind.bind, &[]);
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.bind[self.ocean.cur], &[]);
         pass.draw(0..GRID * GRID * 6, 0..self.volumes);
         true
     }
+}
+
+/// `ocean.wgsl` with the depth type that matches the scene's sample count.
+pub(super) fn shader_source(samples: u32) -> String {
+    let depth = if samples > 1 {
+        "texture_depth_multisampled_2d"
+    } else {
+        "texture_depth_2d"
+    };
+    include_str!("ocean.wgsl").replace("@DEPTH@", depth)
 }

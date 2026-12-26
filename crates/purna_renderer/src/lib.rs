@@ -1040,7 +1040,8 @@ mod tests {
 fn water_shaders_are_valid_wgsl() {
     for source in [
         include_str!("scene.wgsl"),
-        include_str!("ocean.wgsl"),
+        &ocean::shader_source(1),
+        &ocean::shader_source(4),
         include_str!("ocean_fft.wgsl"),
         include_str!("ocean_mip.wgsl"),
     ] {
