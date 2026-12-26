@@ -252,6 +252,10 @@ impl Editor {
         self.confirm(ctx);
         if !ctx.input(|i| i.pointer.primary_down()) {
             self.checkpoint();
+            self.backup(false);
+            if self.session.dirty && self.play.is_none() {
+                ctx.request_repaint_after(std::time::Duration::from_secs(30));
+            }
         }
     }
     fn sync_tabs(&mut self, dock: &mut DockState<Panel>) {
@@ -503,6 +507,7 @@ impl Client for Studio {
             model,
             ..Default::default()
         };
+        editor.session.recovery = Some(session::Recovery::new());
         if let Some(path) = &trace.scene {
             editor.session.file = path.clone();
         }
@@ -630,6 +635,7 @@ impl Client for Studio {
     }
 }
 fn main() -> Result<()> {
+    session::install_panic_log();
     let mut args = std::env::args().skip(1);
     let cmd = args.next();
     if cmd.as_deref() == Some("--verify-play") {

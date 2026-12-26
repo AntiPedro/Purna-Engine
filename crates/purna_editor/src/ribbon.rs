@@ -520,6 +520,7 @@ impl Editor {
                             ui.close_menu();
                         }
                     }
+                    ui.menu_button(tr("Recover project"),|ui|self.recovery_menu(ui));
                     if ui.button(tr("Save   Ctrl+S")).clicked() {
                         save = true;
                         ui.close_menu();

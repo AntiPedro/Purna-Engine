@@ -46,6 +46,7 @@ impl Editor {
                     return Ok(());
                 }
                 self.checkpoint();
+                self.backup(true);
                 let camera = self.viewport.camera;
                 let mode = match self.bar.mode {
                     "Run" => Mode::Run,

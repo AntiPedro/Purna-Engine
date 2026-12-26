@@ -494,3 +494,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Ortak merkez etrafında döndürme, Parent bağlantısı, tip filtreli nesne seçimi, sınıf bazında varsayılana dönme ve grup testleri eklendi. Yerel derleme yok.
 
 - F11 ve Esc geçişi kare sunumundan sonraya taşındı. egui yüzey boyutunu kullanıyor. Windows paketine isteğe bağlı gerçek pencere testi eklendi. Yerel derleme yok.
+
+- Düzenlemeler 30 saniyede bir ve Play öncesi ayrı kurtarma dosyasına yazılır. Dosya menüsünden geri alınır. Rust panic için last-panic.txt oluşturulur.

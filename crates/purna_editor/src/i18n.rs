@@ -106,6 +106,8 @@ pub fn tr(key: &str) -> &str {
         "ReflectionRoughness" => "Yüzey pürüzlülüğü",
         "EnvironmentSpecularScale" => "Ortam yansıma gücü",
         "Fullscreen · Esc to return" => "Tam ekran · Esc ile dön",
+        "Recover project" => "Projeyi kurtar",
+        "No recovery copies" => "Kurtarma kopyası yok",
         "Pose editor" => "Poz düzenleyici",
         "Record transform" => "Dönüşümü kaydet",
         "Apply pose" => "Pozu uygula",

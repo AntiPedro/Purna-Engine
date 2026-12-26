@@ -7,6 +7,7 @@ use std::{
 #[derive(Clone, Copy)]
 pub(super) enum Pending {
     Open,
+    Recover,
     Example(usize),
     Template(usize),
     Starter(usize),
@@ -15,6 +16,7 @@ pub(super) enum Pending {
 #[derive(Default)]
 pub(super) struct Session {
     pub dirty: bool,
+    pub(super) recovery: Option<Recovery>,
     pub pending: Option<Pending>,
     pub exit: bool,
     error: String,
@@ -22,6 +24,133 @@ pub(super) struct Session {
     pub assets: purna_runtime::audio::Assets,
     pub choose: Option<bool>,
     pub target: String,
+}
+#[derive(Default)]
+pub(super) struct Recovery {
+    dir: PathBuf,
+    current: Option<PathBuf>,
+    saved_revision: Option<u64>,
+    next: Option<std::time::Instant>,
+}
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Snapshot {
+    file: String,
+    starter: Option<usize>,
+    scene: String,
+}
+impl Recovery {
+    pub(super) fn new() -> Self {
+        Self {
+            dir: path().with_file_name("Recovery"),
+            ..Default::default()
+        }
+    }
+    fn clear(&mut self) {
+        if let Some(file) = self.current.take() {
+            let _ = fs::remove_file(file);
+        }
+        self.saved_revision = None;
+        self.next = None;
+    }
+    fn write(
+        &mut self,
+        m: &DataModel,
+        file: String,
+        assets: purna_runtime::audio::Assets,
+    ) -> Result<()> {
+        if self.saved_revision == Some(m.revision()) {
+            return Ok(());
+        }
+        fs::create_dir_all(&self.dir)?;
+        let starter = if assets.is_empty() {
+            None
+        } else {
+            (0..purna_core::templates::STARTERS.len())
+                .find(|&i| purna_core::templates::starter(i).is_ok_and(|s| s.files == assets))
+        };
+        let bytes = serde_json::to_vec(&Snapshot {
+            file,
+            starter,
+            scene: m.to_purna()?,
+        })?;
+        if let Some(path) = &self.current {
+            atomic(path, &bytes)?;
+        } else {
+            let mut tmp = tempfile::Builder::new()
+                .prefix("studio-")
+                .suffix(".recovery")
+                .tempfile_in(&self.dir)?;
+            tmp.write_all(&bytes)?;
+            tmp.as_file().sync_all()?;
+            self.current = Some(tmp.into_temp_path().keep()?);
+        }
+        self.saved_revision = Some(m.revision());
+        Ok(())
+    }
+}
+impl Editor {
+    pub(super) fn backup(&mut self, force: bool) {
+        if self.play.is_some() || !self.session.dirty {
+            return;
+        }
+        let file = self.filename().to_owned();
+        let Some(state) = &mut self.session.recovery else {
+            return;
+        };
+        let now = std::time::Instant::now();
+        if !force && state.next.is_some_and(|n| now < n) {
+            return;
+        }
+        state.next = Some(now + std::time::Duration::from_secs(30));
+        if let Err(err) = state.write(&self.model, file, self.session.assets) {
+            self.panes.error(format!("Recovery: {err}"));
+        }
+    }
+    pub(super) fn recovery_menu(&mut self, ui: &mut Ui) {
+        let Some(state) = &self.session.recovery else {
+            return;
+        };
+        let mut files: Vec<_> = fs::read_dir(&state.dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| {
+                e.path().extension().is_some_and(|s| s == "recovery")
+                    && Some(&e.path()) != state.current.as_ref()
+            })
+            .map(|e| (e.metadata().and_then(|m| m.modified()).ok(), e.path()))
+            .collect();
+        files.sort_by_key(|e| std::cmp::Reverse(e.0));
+        if files.is_empty() {
+            ui.weak(tr("No recovery copies"));
+        }
+        for (stamp, path) in files {
+            let age = stamp
+                .and_then(|t| t.elapsed().ok())
+                .map_or(0, |d| d.as_secs() / 60);
+            let Some(snapshot) = fs::read(&path)
+                .ok()
+                .and_then(|data| serde_json::from_slice::<Snapshot>(&data).ok())
+            else {
+                continue;
+            };
+            if ui
+                .button(format!("{} ({age} min)", snapshot.file))
+                .clicked()
+            {
+                self.session.target = path.to_string_lossy().into_owned();
+                let result = self.request(Pending::Recover);
+                self.result(result);
+                ui.close_menu();
+                break;
+            }
+        }
+    }
+    fn clear_backup(&mut self) {
+        if let Some(state) = &mut self.session.recovery {
+            state.clear();
+        }
+    }
 }
 fn atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     let parent = path
@@ -33,6 +162,29 @@ fn atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     tmp.as_file().sync_all()?;
     tmp.persist(path)?;
     Ok(())
+}
+pub(super) fn install_panic_log() {
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let log = path().with_file_name("last-panic.txt");
+        if let Some(dir) = log.parent() {
+            if fs::create_dir_all(dir).is_ok() {
+                let location = info
+                    .location()
+                    .map_or_else(|| "unknown".to_owned(), |l| l.to_string());
+                let _ = fs::write(
+                    log,
+                    format!(
+                        "Studio {}\n{}\n{}\n",
+                        env!("CARGO_PKG_VERSION"),
+                        location,
+                        std::backtrace::Backtrace::force_capture()
+                    ),
+                );
+            }
+        }
+        previous(info);
+    }));
 }
 pub(super) fn path() -> PathBuf {
     std::env::var_os("LOCALAPPDATA")
@@ -188,6 +340,7 @@ impl Editor {
             tmp.persist_noclobber(asset)?;
         }
         atomic(path, data.as_bytes())?;
+        self.clear_backup();
         self.mark_saved();
         self.session.dirty = false;
         Ok(())
@@ -203,9 +356,24 @@ impl Editor {
     }
     fn perform(&mut self, op: Pending) -> Result<()> {
         match op {
-            Pending::Open | Pending::Example(_) | Pending::Template(_) | Pending::Starter(_) => {
+            Pending::Open
+            | Pending::Recover
+            | Pending::Example(_)
+            | Pending::Template(_)
+            | Pending::Starter(_) => {
                 let mut assets: purna_runtime::audio::Assets = &[];
-                let (model, path) = if let Pending::Starter(i) = op {
+                let (model, path) = if let Pending::Recover = op {
+                    let backup: Snapshot =
+                        serde_json::from_slice(&fs::read(&self.session.target)?)?;
+                    if let Some(i) = backup.starter {
+                        assets = purna_core::templates::starter(i)?.files;
+                    }
+                    let copy = Path::new(&backup.file).with_extension("recovered.purna");
+                    (
+                        DataModel::from_purna(&backup.scene)?,
+                        copy.to_string_lossy().into_owned(),
+                    )
+                } else if let Pending::Starter(i) = op {
                     let starter = purna_core::templates::starter(i)?;
                     assets = starter.files;
                     (
@@ -228,6 +396,7 @@ impl Editor {
                     };
                     (DataModel::from_purna(&fs::read_to_string(&path)?)?, path)
                 };
+                self.clear_backup();
                 self.session.assets = assets;
                 self.session.file = if matches!(op, Pending::Open) || !Path::new(&path).exists() {
                     path
@@ -248,7 +417,10 @@ impl Editor {
                     self.new_unsaved_project();
                 }
             }
-            Pending::Close => self.session.exit = true,
+            Pending::Close => {
+                self.clear_backup();
+                self.session.exit = true;
+            }
         }
         Ok(())
     }
@@ -440,4 +612,39 @@ mod tests {
         assert_eq!(dock.iter_all_tabs().count(), 5);
         Ok(())
     }
+}
+
+#[test]
+fn recovery_opens_a_separate_unsaved_copy() -> Result<()> {
+    let folder = tempfile::tempdir()?;
+    let original = folder.path().join("test.purna");
+    let mut editor = Editor::default();
+    editor.session.file = original.to_string_lossy().into_owned();
+    editor.session.recovery = Some(Recovery {
+        dir: folder.path().into(),
+        ..Default::default()
+    });
+    editor.save()?;
+    let old = fs::read(&original)?;
+    editor.insert(C::Part)?;
+    editor.backup(true);
+    let backup = editor
+        .session
+        .recovery
+        .as_ref()
+        .unwrap()
+        .current
+        .clone()
+        .unwrap();
+    let mut restored = Editor::default();
+    restored.session.target = backup.to_string_lossy().into_owned();
+    restored.request(Pending::Recover)?;
+    assert!(restored.session.dirty);
+    assert_eq!(restored.model.to_purna()?, editor.model.to_purna()?);
+    assert_ne!(restored.filename(), editor.filename());
+    restored.save()?;
+    assert_eq!(fs::read(original)?, old);
+    editor.save()?;
+    assert!(!backup.exists());
+    Ok(())
 }
