@@ -912,6 +912,7 @@ fn mirror_properties_are_saved_from_cpp() {
  p["Reflectance"]=0.75;
  p["ReflectionRoughness"]=0.25;
  service("Lighting")["EnvironmentSpecularScale"]=0.5;
+ service("Lighting")["ReflectionSamples"]=5;
  P(num(p,"Reflectance"),num(p,"ReflectionRoughness"));
  "#
     );
@@ -928,6 +929,10 @@ fn mirror_properties_are_saved_from_cpp() {
     assert_eq!(
         saved.property(id, "ReflectionRoughness"),
         Some(&Value::Number(0.25))
+    );
+    assert_eq!(
+        saved.property(saved.service(C::Lighting), "ReflectionSamples"),
+        Some(&Value::Number(5.))
     );
     assert_eq!(
         saved.property(saved.service(C::Lighting), "EnvironmentSpecularScale"),

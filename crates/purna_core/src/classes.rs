@@ -1771,6 +1771,7 @@ const SUN_RAYS_PROPS: &[PropDef] = &[
     p("Spread", "Appearance", PropKind::Number(1.)),
 ];
 const LIGHTING_PROPS: &[PropDef] = &[
+    num("ReflectionSamples", "Appearance", 1.),
     num("EnvironmentSpecularScale", "Appearance", 1.),
     p("ShadowSoftness", "Appearance", PropKind::Number(0.6)),
     p("Brightness", "Appearance", PropKind::Number(2.0)),

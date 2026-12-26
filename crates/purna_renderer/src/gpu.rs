@@ -710,7 +710,11 @@ impl Renderer {
                     candidates.truncate(32);
                 }
             }
-            params.extend([candidates.len() as f32, specular, 0., 0.]);
+            let samples = match model.property(lighting, "ReflectionSamples") {
+                Some(Number(n)) => n.round().clamp(1., 9.) as f32,
+                _ => 1.,
+            };
+            params.extend([candidates.len() as f32, specular, samples, 0.]);
             for (_, i, m) in candidates {
                 let bounds =
                     m * Mat4::from_scale((world.local_half(i) * 2.).max(Vec3::splat(0.001)));
