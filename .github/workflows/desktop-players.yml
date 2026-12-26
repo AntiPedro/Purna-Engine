@@ -1,0 +1,34 @@
+name: Desktop players
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  players:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            player: purna-linux
+          - os: macos-latest
+            player: purna-macos
+          - os: windows-latest
+            player: purna-windows.exe
+            suffix: .exe
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: desktop-players
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev
+      - run: cargo build --release --locked -p purna
+      - shell: bash
+        run: cp target/release/purna${{ matrix.suffix }} ${{ matrix.player }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.player }}
+          path: ${{ matrix.player }}
+          if-no-files-found: error

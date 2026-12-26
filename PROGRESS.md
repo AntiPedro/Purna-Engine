@@ -647,3 +647,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Başlık çizgisi f32 olarak belirtildi. Doğrulama CI'da.
 
 - Properties ile gömülü görsel ve MeshPart modeli atanır. Yüz başına üst doku çizilir. Testler CI'da.
+
+- purna pack ile PurnaGame.purnapkg üretimi ve üç masaüstü oynatıcı için Actions eklendi.

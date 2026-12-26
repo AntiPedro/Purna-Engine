@@ -99,9 +99,21 @@ fn copy_assets(from: &std::path::Path, out: &std::path::Path) -> Result<()> {
     }
     Ok(())
 }
+// Keep native player binaries (including signed Mach-O files) byte-for-byte intact.
+fn player_data(exe: &std::path::Path) -> Result<Vec<u8>> {
+    if exe.file_stem().is_some_and(|s| s == "PurnaGame") && exe.with_extension("purnapkg").is_file()
+    {
+        let bytes = fs::read(exe.with_extension("purnapkg"))?;
+        if !bytes.ends_with(MAGIC_WASM) || project(&bytes)?.is_none() {
+            return Err("Invalid PurnaGame.purnapkg".into());
+        }
+        return Ok(bytes);
+    }
+    Ok(fs::read(exe)?)
+}
 fn main() -> Result<()> {
     let exe = env::current_exe()?;
-    let data = fs::read(&exe)?;
+    let data = player_data(&exe)?;
     let args: Vec<_> = env::args_os().skip(1).collect();
     // Packaged games ship compiled modules and must never fetch a toolchain.
     if project(&data)?.is_none() {
@@ -184,7 +196,7 @@ fn main() -> Result<()> {
     } else if args.first().is_some_and(|a| a == "parity") {
         parity::report();
         return Ok(());
-    } else if args.first().is_some_and(|a| a == "build") {
+    } else if args.first().is_some_and(|a| a == "build" || a == "pack") {
         let source = std::path::PathBuf::from(
             args.get(1)
                 .ok_or("purna build project.purna|folder [output]")?,
@@ -207,14 +219,26 @@ fn main() -> Result<()> {
                 "game".into()
             }
         });
+        let portable = args[0] == "pack";
+        if portable
+            && std::path::Path::new(&out)
+                .extension()
+                .is_none_or(|e| e != "purnapkg")
+        {
+            return Err("purna pack project.purna output.purnapkg".into());
+        }
         let mut file = fs::OpenOptions::new()
             .write(true)
             .create_new(true)
             .open(&out)?;
-        file.write_all(&data)?;
+        if !portable {
+            file.write_all(&data)?;
+        }
         file.write_all(&package(&text, &modules))?;
         file.sync_all()?;
-        fs::set_permissions(&out, fs::metadata(exe)?.permissions())?;
+        if !portable {
+            fs::set_permissions(&out, fs::metadata(exe)?.permissions())?;
+        }
         if source.is_dir() {
             copy_assets(&source, out.as_ref())?;
         }
@@ -501,4 +525,19 @@ fn package_carries_scene_and_modules() {
         purna_script::compile_cpp("Shipped", source).unwrap(),
         [0, 97, 115, 109]
     );
+}
+
+#[test]
+fn portable_player_recovers_scene_and_rejects_invalid_sidecar() -> Result<()> {
+    let dir = std::env::temp_dir().join(format!("purna-portable-{}", std::process::id()));
+    fs::create_dir_all(&dir)?;
+    let exe = dir.join("PurnaGame.exe");
+    let file = exe.with_extension("purnapkg");
+    fs::write(&file, package("mobile scene", &[]))?;
+    assert_eq!(project(&player_data(&exe)?)?, Some("mobile scene"));
+    fs::write(&file, b"bad data")?;
+    assert!(player_data(&exe).is_err());
+    fs::remove_file(file)?;
+    fs::remove_dir(dir)?;
+    Ok(())
 }
