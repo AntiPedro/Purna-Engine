@@ -676,3 +676,24 @@ fn water_refracts_the_floor_below() {
         );
     }
 }
+
+#[test]
+fn water_inserted_like_a_part_survives_resizes() {
+    let Some(g) = gpu() else { return };
+    let mut m = empty_scene();
+    let water = m.create(C::Water, m.service(C::Workspace)).unwrap();
+    let camera = Camera {
+        pitch: -0.4,
+        ..test_camera()
+    };
+    camera.place(&mut m, water, None).unwrap();
+    for x4 in [false, true] {
+        let mut r = Renderer::quality(&g.d, x4);
+        for bloom in [false, true, false] {
+            r.bloom = bloom;
+            for size in [[640, 360], [1143, 431], [64, 64]] {
+                render(&g, &mut r, &m, camera, size);
+            }
+        }
+    }
+}

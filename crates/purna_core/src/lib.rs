@@ -305,7 +305,7 @@ impl DataModel {
             self.set_property(id, "Shape", Value::Enum(shape))?;
         }
         if class == ClassName::Water {
-            self.set_property(id, "Size", Value::Vector3([64., 12., 64.]))?;
+            self.set_property(id, "Size", Value::Vector3([16., 4., 16.]))?;
             self.set_property(id, "Color", Value::Color3([0.05, 0.35, 0.5]))?;
             self.set_property(id, "Transparency", Value::Number(0.35))?;
             for (key, on) in [
