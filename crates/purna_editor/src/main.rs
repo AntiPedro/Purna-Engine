@@ -527,6 +527,9 @@ impl Client for Studio {
 fn main() -> Result<()> {
     let mut args = std::env::args().skip(1);
     let cmd = args.next();
+    if cmd.as_deref() == Some("--verify-play") {
+        return play::verify_release();
+    }
     if cmd.as_deref() == Some("--bench") {
         let case = args.next();
         if case.as_deref() == Some("--catch-up") {

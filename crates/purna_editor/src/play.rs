@@ -244,6 +244,74 @@ impl Editor {
     }
 }
 
+/// Exercise the packaged main thread, including the built-in C++ Animate script.
+/// A test harness thread and the unoptimized interpreter have different stack behavior.
+pub(super) fn verify_release() -> Result<()> {
+    use purna_core::templates::Template;
+    if purna_script::find_wasi_sdk().is_none() {
+        return Err("Play verification requires wasi-sdk".into());
+    }
+    for template in [Template::Empty, Template::Baseplate] {
+        let mut editor = Editor {
+            model: template.instantiate()?,
+            ..Default::default()
+        };
+        let original = editor.model.to_purna()?;
+        let workspace = editor.model.service(C::Workspace);
+        editor.selection = Some(workspace);
+        for pass in 1..=2 {
+            eprintln!("Verifying {template:?} Play pass {pass}");
+            editor.control("Play")?;
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(180);
+            while editor.compiling.is_some() {
+                if std::time::Instant::now() >= deadline {
+                    return Err("Play build timed out".into());
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+                editor.poll_compile()?;
+            }
+            let sim = &mut editor.play.as_mut().ok_or("Play did not start")?.sim;
+            if sim.root(&editor.model).is_none() {
+                return Err(format!("Missing character: {:?}", sim.output).into());
+            }
+            for _ in 0..60 {
+                sim.advance(
+                    &mut editor.model,
+                    1. / 60.,
+                    &Input {
+                        keys: vec!["W"],
+                        mouse: [0.; 2],
+                    },
+                );
+            }
+            if sim.ticks == 0 || sim.has_errors() {
+                return Err(format!("Simulation failed: {:?}", sim.output).into());
+            }
+            let ticks = sim.ticks;
+            editor.control("Pause")?;
+            let sim = &mut editor.play.as_mut().ok_or("Missing paused session")?.sim;
+            sim.advance(&mut editor.model, 1. / 60., &Input::default());
+            if sim.ticks != ticks {
+                return Err("Pause advanced simulation".into());
+            }
+            editor.control("Play")?;
+            let sim = &mut editor.play.as_mut().ok_or("Missing resumed session")?.sim;
+            sim.advance(&mut editor.model, 1. / 60., &Input::default());
+            if sim.ticks <= ticks || sim.has_errors() {
+                return Err("Resume failed".into());
+            }
+            editor.control("Stop")?;
+            if editor.play.is_some()
+                || editor.selection != Some(workspace)
+                || editor.model.to_purna()? != original
+            {
+                return Err("Stop did not restore the original scene and selection".into());
+            }
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn invalid_cpp_does_not_leave_play_running() -> Result<()> {
     if purna_script::find_wasi_sdk().is_none() {

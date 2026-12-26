@@ -480,3 +480,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - 12 kısmi animasyon sınıfı eklendi. Parça hareketi, renk, saydamlık, yansıma, işaretler ve ters oynatma. Studio.tr.md örnekleri ve C++ kayıt testi eklendi. Yerelde derlenmedi.
 
 - Ubuntu CI yeni eklem kapatma testini yakaladı. Oluşturma ve güncelleme aynı sınıf kontrollerini kullanıyor. Test korundu.
+
+- Windows ana iş parçacığında boş sahne ve Baseplate için Play, Pause, devam, Stop ve geri yükleme denetimi eklendi. Paketleme öncesi GitHub Actions çalıştırır.

@@ -21,6 +21,14 @@ jobs:
           shared-key: purna-exe
       - name: Build editor (release)
         run: cargo build --locked --release -p purna_editor -p purna
+      - name: Verify release Play and Stop on the Windows main thread
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          ./target/release/purna.exe sdk
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./target/release/purna_editor.exe --verify-play
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Package
         shell: bash
         run: |
