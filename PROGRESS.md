@@ -472,3 +472,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - IntConstrainedValue ve DoubleConstrainedValue alt ve üst sınırları uygular. C++ kayıt ve yükleme testi eklendi. Sınıflar kısmi destekli.
 
 - Lighting.ReflectionSamples ile 1–9 örnekli yansıma. Varsayılan 1. Pürüzlülük 0.05 üstünde çalışır. Görsel ve performans ölçümü yapılmadı.
+
+- 4 sabit bağlantı ve 3 eksen/bağlantı kısıtı kısmi destek aldı. Glue kırılma kuvveti yok. C++ ve fizik testleri CI bekliyor.

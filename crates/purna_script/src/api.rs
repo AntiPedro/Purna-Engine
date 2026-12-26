@@ -40,7 +40,10 @@ impl Frame {
 /// An empty name means "any BasePart".
 fn ref_targets(class: C, key: &str) -> Option<&'static str> {
     match (class, key) {
-        (C::WeldConstraint | C::Weld, "Part0" | "Part1") => Some(""),
+        (
+            C::WeldConstraint | C::Weld | C::ManualWeld | C::ManualGlue | C::Glue | C::Snap,
+            "Part0" | "Part1",
+        ) => Some(""),
         (
             C::Beam
             | C::Trail
@@ -49,7 +52,10 @@ fn ref_targets(class: C, key: &str) -> Option<&'static str> {
             | C::PrismaticConstraint
             | C::SpringConstraint
             | C::RopeConstraint
-            | C::RodConstraint,
+            | C::RodConstraint
+            | C::RigidConstraint
+            | C::CylindricalConstraint
+            | C::PlaneConstraint,
             "Attachment0" | "Attachment1",
         ) => Some("Attachment"),
         (C::Sound, "SoundGroup") => Some("SoundGroup"),

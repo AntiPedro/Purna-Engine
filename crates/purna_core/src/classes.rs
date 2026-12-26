@@ -156,6 +156,13 @@ pub enum ClassName {
     AudioFilter,
     IntConstrainedValue,
     DoubleConstrainedValue,
+    ManualWeld,
+    ManualGlue,
+    Glue,
+    Snap,
+    RigidConstraint,
+    CylindricalConstraint,
+    PlaneConstraint,
 }
 
 impl ClassName {
@@ -316,6 +323,13 @@ impl ClassName {
         ClassName::AudioFilter,
         ClassName::IntConstrainedValue,
         ClassName::DoubleConstrainedValue,
+        ClassName::ManualWeld,
+        ClassName::ManualGlue,
+        ClassName::Glue,
+        ClassName::Snap,
+        ClassName::RigidConstraint,
+        ClassName::CylindricalConstraint,
+        ClassName::PlaneConstraint,
     ];
 
     /// The class name as shown to users.
@@ -434,6 +448,13 @@ impl ClassName {
             ClassName::AudioFilter => "AudioFilter",
             ClassName::IntConstrainedValue => "IntConstrainedValue",
             ClassName::DoubleConstrainedValue => "DoubleConstrainedValue",
+            ClassName::ManualWeld => "ManualWeld",
+            ClassName::ManualGlue => "ManualGlue",
+            ClassName::Glue => "Glue",
+            ClassName::Snap => "Snap",
+            ClassName::RigidConstraint => "RigidConstraint",
+            ClassName::CylindricalConstraint => "CylindricalConstraint",
+            ClassName::PlaneConstraint => "PlaneConstraint",
 
             ClassName::BodyForce => "BodyForce",
             ClassName::BodyVelocity => "BodyVelocity",
@@ -534,12 +555,32 @@ impl ClassName {
             | DepthOfFieldEffect
             | BlurEffect
             | Clouds => Some("Lighting"),
-            WeldConstraint | Weld | Motor6D | HingeConstraint | BallSocketConstraint
-            | PrismaticConstraint | SpringConstraint | RopeConstraint | RodConstraint
-            | AlignPosition | AlignOrientation | LinearVelocity | AngularVelocity | VectorForce
-            | Torque | BodyForce | BodyVelocity | BodyAngularVelocity | BodyPosition => {
-                Some("Physics")
-            }
+            ManualWeld
+            | ManualGlue
+            | Glue
+            | Snap
+            | RigidConstraint
+            | PlaneConstraint
+            | CylindricalConstraint
+            | WeldConstraint
+            | Weld
+            | Motor6D
+            | HingeConstraint
+            | BallSocketConstraint
+            | PrismaticConstraint
+            | SpringConstraint
+            | RopeConstraint
+            | RodConstraint
+            | AlignPosition
+            | AlignOrientation
+            | LinearVelocity
+            | AngularVelocity
+            | VectorForce
+            | Torque
+            | BodyForce
+            | BodyVelocity
+            | BodyAngularVelocity
+            | BodyPosition => Some("Physics"),
             IntValue
             | IntConstrainedValue
             | DoubleConstrainedValue
@@ -751,9 +792,27 @@ impl ClassName {
             | DepthOfFieldEffect
             | BlurEffect
             | Clouds => return matches!(self, Lighting | Terrain),
-            WeldConstraint | Weld | Motor6D | HingeConstraint | BallSocketConstraint
-            | PrismaticConstraint | SpringConstraint | RopeConstraint | RodConstraint
-            | AlignPosition | AlignOrientation | LinearVelocity | AngularVelocity | VectorForce
+            ManualWeld
+            | ManualGlue
+            | Glue
+            | Snap
+            | RigidConstraint
+            | PlaneConstraint
+            | CylindricalConstraint
+            | WeldConstraint
+            | Weld
+            | Motor6D
+            | HingeConstraint
+            | BallSocketConstraint
+            | PrismaticConstraint
+            | SpringConstraint
+            | RopeConstraint
+            | RodConstraint
+            | AlignPosition
+            | AlignOrientation
+            | LinearVelocity
+            | AngularVelocity
+            | VectorForce
             | Torque => {
                 return matches!(
                     self,
@@ -1080,7 +1139,14 @@ impl ClassName {
                     kind: PropKind::Number(0.),
                 },
             ],
-            ClassName::WeldConstraint | ClassName::Weld => WELD_PROPS,
+            Self::ManualGlue
+            | Self::Glue
+            | Self::ManualWeld
+            | Self::Snap
+            | ClassName::WeldConstraint
+            | ClassName::Weld => WELD_PROPS,
+            Self::RigidConstraint => &JOINT_ENDPOINTS,
+            Self::PlaneConstraint | Self::CylindricalConstraint => &AXIS_JOINT,
             ClassName::Sound => SOUND_PROPS,
             Self::ChorusSoundEffect | Self::AudioChorus => CHORUS_SOUND_EFFECT_PROPS,
             Self::CompressorSoundEffect => COMPRESSOR_SOUND_EFFECT_PROPS,
@@ -1347,6 +1413,17 @@ const WELD_PROPS: &[PropDef] = &[
     p("Enabled", "Behavior", PropKind::Bool(true)),
     p("Part0", "Data", PropKind::Text("")),
     p("Part1", "Data", PropKind::Text("")),
+];
+const JOINT_ENDPOINTS: [PropDef; 3] = [
+    flag("Enabled", "Behavior", true),
+    text("Attachment0", "Joint", ""),
+    text("Attachment1", "Joint", ""),
+];
+const AXIS_JOINT: [PropDef; 4] = [
+    flag("Enabled", "Behavior", true),
+    text("Attachment0", "Joint", ""),
+    text("Attachment1", "Joint", ""),
+    vec3("Axis", "Joint", [1., 0., 0.]),
 ];
 const JOINT_PROPS: &[PropDef] = &[
     p("Enabled", "Behavior", PropKind::Bool(true)),

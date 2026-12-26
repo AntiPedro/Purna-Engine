@@ -1046,3 +1046,25 @@ fn bounded_numbers_round_clamp_and_reload() {
     assert_eq!(saved.property(tank, "Value"), Some(&Value::Number(-2.5)));
     assert_eq!(saved.property(tank, "MinValue"), Some(&Value::Number(-12.)));
 }
+
+#[test]
+fn cpp_mounts_legacy_and_axis_joints() {
+    let src = cpp!(
+        r#"
+ auto a=make("Part"); a["Name"]="A";
+ auto b=make("Part"); b["Name"]="B";
+ auto x=make("Attachment",a),y=make("Attachment",b);
+ int total=0;
+ for(S n:{"Snap","Glue","ManualWeld","ManualGlue"}){
+ auto j=make(n,a);j["Part0"]=a;j["Part1"]=b;
+ if(flag(j,"Enabled"))++total;
+ }
+ for(S n:{"RigidConstraint","PlaneConstraint","CylindricalConstraint"}){
+ auto j=make(n,a);j["Attachment0"]=x;j["Attachment1"]=y;
+ if(flag(j,"Enabled"))++total;
+ }
+ P(total);
+ "#
+    );
+    assert_eq!(play(src, 0.1), ["7"]);
+}

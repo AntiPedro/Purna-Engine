@@ -28,6 +28,9 @@ fn joint(d: &DataModel, id: InstanceId) -> Option<Joint> {
     let length = number(d, id, "Length");
     let axis = vector(d, id, "Axis");
     let kind = match d.class(id)? {
+        C::RigidConstraint => Value::Enum(0),
+        C::PlaneConstraint => Value::Enum(8),
+        C::CylindricalConstraint => Value::Enum(7),
         C::BallSocketConstraint => Value::Enum(1),
         C::HingeConstraint => Value::Enum(2),
         C::PrismaticConstraint => Value::Enum(3),
@@ -92,8 +95,10 @@ fn welds(d: &DataModel) -> Vec<InstanceId> {
     let mut stack = vec![d.service(C::Workspace)];
     while let Some(i) = stack.pop() {
         stack.extend(d.children(i));
-        if matches!(d.class(i), Some(C::WeldConstraint | C::Weld))
-            && d.property(i, "Enabled") == Some(&Value::Bool(true))
+        if matches!(
+            d.class(i),
+            Some(C::WeldConstraint | C::Weld | C::ManualWeld | C::ManualGlue | C::Glue | C::Snap)
+        ) && d.property(i, "Enabled") == Some(&Value::Bool(true))
         {
             found.push(i);
         }
@@ -110,6 +115,9 @@ fn is_joint(c: C) -> bool {
             | C::SpringConstraint
             | C::RopeConstraint
             | C::RodConstraint
+            | C::RigidConstraint
+            | C::CylindricalConstraint
+            | C::PlaneConstraint
     )
 }
 fn is_mover(c: C) -> bool {
@@ -719,5 +727,44 @@ fn offset_thrust_and_gyro_apply_rotation() {
         world.sync(&d);
         world.apply_movers(&d);
         assert!(world.sim.bodies[world.links[&part].body].angvel().z > 0.);
+    }
+}
+
+#[test]
+fn legacy_welds_and_attachment_constraints_bind_and_release() {
+    for kind in [
+        C::Glue,
+        C::ManualGlue,
+        C::ManualWeld,
+        C::Snap,
+        C::RigidConstraint,
+        C::PlaneConstraint,
+        C::CylindricalConstraint,
+    ] {
+        let mut d = DataModel::new();
+        let ws = d.service(C::Workspace);
+        let a = d.create(C::Part, ws).unwrap();
+        let b = d.create(C::Part, ws).unwrap();
+        d.set_name(a, "A").unwrap();
+        d.set_name(b, "B").unwrap();
+        let joint = d.create(kind, a).unwrap();
+        let rigid = d.property(joint, "Part0").is_some();
+        for (i, part) in [a, b].into_iter().enumerate() {
+            let target = if rigid {
+                part
+            } else {
+                d.create(C::Attachment, part).unwrap()
+            };
+            let key = format!("{}{i}", if rigid { "Part" } else { "Attachment" });
+            d.set_property(joint, &key, Value::Text(d.path_of(target).unwrap()))
+                .unwrap();
+        }
+        let mut world = World::default();
+        world.sync(&d);
+        assert!(world.bindings.joints.contains_key(&joint), "{kind:?}");
+        d.set_property(joint, "Enabled", Value::Bool(false))
+            .unwrap();
+        world.sync(&d);
+        assert!(!world.bindings.joints.contains_key(&joint));
     }
 }
