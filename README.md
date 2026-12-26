@@ -2,9 +2,6 @@
 
 # Purna Engine Studio
 
-> **Status: no longer actively developed.** The source is published as-is, in the state described below.
-> Issues and pull requests may not be answered. Forks are welcome under the MIT license.
-
 A native Rust editor and runtime for `.purna` scenes, with a workflow inspired by Roblox Studio:
 Explorer and Properties panels, a 3D viewport with gizmos, an Output window and C++ scripting.
 Windows x86_64 is the intended target (DX12 first, Vulkan fallback).
