@@ -178,3 +178,20 @@ and `StepHeight`, and gives up after eight seconds. Set `Jump` for a single hop 
 (`"0 1 1 0; 1 1 0 0"`, time then RGB), with time 0..1 over each particle's life.
 `LightEmission` blends from normal (0) to additive (1). `Acceleration` is gravity.
 `emitter.Call("Emit", {40})` bursts. Fire, smoke, sparks and pickup: `examples/cpp/particles.cpp`.
+
+## Multiplayer
+
+`purna serve [address] [project.purna|demo] [seconds]` runs an authoritative headless server;
+`purna join [address]` runs a headless client. Server scripts use `OnServerEvent` (the first
+argument is the sending player, set by the server) and `FireClient` / `FireAllClients`. Validate
+every argument. Booleans, numbers, strings and vectors travel; at most 16 per event, 30 events
+per second per client. Examples: `examples/cpp/multiplayer_server.cpp` and
+`multiplayer_client.cpp`.
+
+Limits: no graphical client, encryption or login; terrain voxels, mesh data, scripts, tools and
+physics-driven characters are not replicated.
+
+## Graphics options
+
+`purna::SetGraphics` switches shadow quality, ambient occlusion, fog, reflections and indirect
+light (the same properties are on `Lighting`). Example: `examples/cpp/graphics.cpp`.

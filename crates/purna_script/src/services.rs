@@ -409,10 +409,19 @@ impl Api {
                 self.send(t.key()?, "OnServerEvent", &args)
             }
             ("RemoteEvent" | "UnreliableRemoteEvent", "FireClient" | "FireAllClients") => {
-                if k == "FireClient" && (*x == ScriptValue::Nil || *x != self.local()) {
-                    return Err("expected player".into());
+                let mut to = None;
+                if k == "FireClient" {
+                    let joined = x
+                        .id()
+                        .ok()
+                        .filter(|&p| self.networked && self.d.class(p) == Some(C::Player));
+                    if joined.is_none() && (*x == ScriptValue::Nil || *x != self.local()) {
+                        return Err("expected player".into());
+                    }
+                    to = joined;
                 }
-                self.send(
+                self.send_to(
+                    to,
                     t.key()?,
                     "OnClientEvent",
                     &a[usize::from(k == "FireClient")..],

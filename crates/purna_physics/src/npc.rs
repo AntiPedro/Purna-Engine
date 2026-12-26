@@ -176,3 +176,69 @@ impl World {
         }
     }
 }
+
+/// Vertical motion of a networked character between steps.
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
+pub struct CharacterState {
+    pub vertical: f32,
+    pub grounded: bool,
+}
+
+impl World {
+    /// One input's worth of movement for an anchored, non-colliding root part. The server and a
+    /// predicting client both call this, so equal inputs on equal geometry give equal results.
+    /// Call [`World::refresh_queries`] first.
+    pub fn character_step(
+        &mut self,
+        d: &mut DataModel,
+        root: InstanceId,
+        state: &mut CharacterState,
+        (direction, jump): ([f32; 2], bool),
+        (speed, jump_power): (f32, f32),
+        dt: f32,
+    ) {
+        const PARTS: u32 = 4;
+        let Some((body, col)) = self.links.get(&root).map(|l| (l.body, l.col)) else {
+            return;
+        };
+        let mut pose = *self.sim.bodies[body].position();
+        pose.translation = Vector::from_array(vector(d, root, "Position"));
+        if jump && state.grounded {
+            state.vertical = jump_power;
+        }
+        let step = dt / PARTS as f32;
+        let walk = Vector::new(direction[0], 0., direction[1]).clamp_length_max(1.) * speed;
+        let filter = QueryFilter::default()
+            .exclude_sensors()
+            .exclude_rigid_body(body);
+        for _ in 0..PARTS {
+            state.vertical = (state.vertical - 90. * step).max(-125.);
+            let controller = KinematicCharacterController {
+                offset: CharacterLength::Absolute(0.008),
+                snap_to_ground: (state.vertical <= 0.).then_some(CharacterLength::Absolute(0.3)),
+                ..Default::default()
+            };
+            let movement = controller.move_shape(
+                step,
+                &self.sim.query_pipeline_with_filter(filter),
+                self.sim.colliders[col].shape(),
+                &pose,
+                (walk + Vector::Y * state.vertical) * step,
+                |_| {},
+            );
+            pose.translation += movement.translation;
+            state.grounded = movement.grounded;
+            if (state.grounded && state.vertical < 0.)
+                || (state.vertical > 0. && movement.translation.y < 1e-4)
+            {
+                state.vertical = 0.;
+            }
+        }
+        self.sim.bodies[body].set_position(pose, true);
+        let _ = d.set_property(
+            root,
+            "Position",
+            Value::Vector3(pose.translation.to_array()),
+        );
+    }
+}

@@ -2913,6 +2913,8 @@ dependencies = [
  "purna_physics",
  "purna_script",
  "rodio",
+ "ron",
+ "serde",
 ]
 
 [[package]]

@@ -4,6 +4,7 @@ pub mod audio;
 use purna_core::{DataModel, InstanceId, Value};
 pub use purna_script::{particle_origin, ParticleBatch};
 use purna_script::{Message, Runtime};
+pub mod net;
 mod network;
 const DT: f64 = 1. / 120.;
 /// Inputs sampled once per render frame.
@@ -20,9 +21,13 @@ pub enum Mode {
     Run,
     Test,
     Here([f32; 3]),
+    /// Server scripts only, with remote events left for a network transport.
+    Server,
 }
 /// A live simulation. Consuming it restores the edit snapshot.
 pub struct Play {
+    /// The server outbox belongs to a network transport.
+    networked: bool,
     snapshot: DataModel,
     server: Runtime,
     client: Runtime,
@@ -81,10 +86,15 @@ impl Play {
             output: vec![("Studio", Message::Print("Play started".into()))],
             ticks: 0,
             network: Default::default(),
+            networked: false,
             detectors: has_detectors(d),
         };
         s.client.follow_scene_effects();
-        if !matches!(mode, Mode::Run) {
+        if matches!(mode, Mode::Server) {
+            s.server.networked()?;
+            s.networked = true;
+        }
+        if !matches!(mode, Mode::Run | Mode::Server) {
             // With a client present, remote events and prompt signals cross between the VMs.
             s.server.bridge()?;
             s.client.bridge()?;
@@ -125,6 +135,21 @@ impl Play {
     /// Current pause state.
     pub fn paused(&self) -> bool {
         self.paused
+    }
+    /// Remote events the server scripts sent; only in [`Mode::Server`].
+    pub fn take_server_remotes(&mut self) -> Vec<purna_script::Remote> {
+        self.server.take_remotes()
+    }
+    /// Hand a validated client message to the server scripts.
+    pub fn remote_from_client(
+        &mut self,
+        d: &mut DataModel,
+        remote: InstanceId,
+        player: InstanceId,
+        args: &[Value],
+    ) {
+        let logs = self.server.remote_from_client(d, remote, player, args);
+        self.log("Server", logs);
     }
     /// Current player's root collider.
     pub fn root(&self, d: &DataModel) -> Option<InstanceId> {
@@ -188,10 +213,16 @@ impl Play {
                 self.network
                     .outbound
                     .transfer(d, self.ticks, self.client.take_outbox(), true);
-            let to_client =
-                self.network
-                    .inbound
-                    .transfer(d, self.ticks, self.server.take_outbox(), false);
+            let to_client = self.network.inbound.transfer(
+                d,
+                self.ticks,
+                if self.networked {
+                    vec![]
+                } else {
+                    self.server.take_outbox()
+                },
+                false,
+            );
             if to_server.is_empty() && to_client.is_empty() {
                 return;
             }

@@ -13,6 +13,7 @@ mod queries;
 mod ragdoll;
 mod vehicle;
 pub use nav::Agent;
+pub use npc::CharacterState;
 pub use queries::{Search, Volume};
 pub const STEP_HZ: u16 = 240;
 pub const MAX_SUBSTEPS: u32 = 8;
