@@ -317,7 +317,11 @@ impl Client for Game {
         Ok(Self {
             model,
             play,
-            scene: Renderer::new(&g.device),
+            scene: {
+                let mut scene = Renderer::new(&g.device);
+                scene.interactive_water(true);
+                scene
+            },
             camera: Default::default(),
             blit: wgpu::util::TextureBlitter::new(&g.device, g.format()),
             last: Instant::now(),

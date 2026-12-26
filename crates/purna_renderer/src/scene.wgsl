@@ -163,8 +163,19 @@ fn reflected_light(pos:vec3f,dir:vec3f,blur:f32)->vec3f {
         let grid=select(0.,mask,ray.y<0. && plane_t>0.);
         return vec4f(saturate(sky_light(ray)*s.cloud.w)*(1.-0.05*grid),1.);
     }
-    // The ocean pass draws Water volumes.
-    if v.material>99. { discard; }
+    // Instant edit preview, without FFT pipelines, depth copies or a generated foam map.
+    if v.material>99. {
+        let t=s.cloud_color.w;
+        if t<0. { discard; }
+        let wave=vec2f(sin(dot(v.world.xz,vec2f(0.9,0.43))+t*1.6),
+                       cos(dot(v.world.xz,vec2f(-0.58,1.28))-t*1.2));
+        let normal=normalize(v.normal+vec3f(wave.x,0.,wave.y)*0.065);
+        let view=normalize(s.eye.xyz-v.world);
+        let fresnel=pow(1.-saturate(dot(normal,view)),4.);
+        let spec=pow(saturate(dot(normal,normalize(view+sun))),96.);
+        let tint=mix(linear(v.tint.rgb),vec3f(0.17,0.45,0.6),0.16+0.7*fresnel);
+        return vec4f(tint+vec3f(0.42*spec),v.tint.a);
+    }
     let face=normalize(v.normal);
     let axis=select(vec3f(0.,1.,0.),vec3f(0.,0.,1.),abs(face.y)>0.7);
     let tangent=normalize(cross(axis,face));

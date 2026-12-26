@@ -599,7 +599,8 @@ impl Editor {
                             ui.separator();
                             kit::caption(ui,tr("Rendering"));
 if ui.button(tr("Run Benchmark")).clicked(){match std::env::current_exe().and_then(|path| std::process::Command::new(path).arg("--bench").spawn()){Ok(_)=>self.panes.info("Benchmark launched in separate process • bench-result.txt / JSON"), Err(e)=>self.panes.error(e.to_string())} ui.close_menu();}
-                            ui.checkbox(&mut self.viewport.x4, "MSAA 4×");
+                            ui.checkbox(&mut self.viewport.ocean_preview,tr("Detailed water in Edit"));
+ ui.checkbox(&mut self.viewport.x4, "MSAA 4×");
                             ui.checkbox(&mut self.viewport.bloom, "Bloom");
                             ui.checkbox(&mut self.viewport.grade, "Color grading");
                             ui.checkbox(&mut self.viewport.no_shadows, tr("Disable shadows"));

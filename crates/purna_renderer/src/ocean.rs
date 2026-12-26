@@ -565,10 +565,6 @@ impl Sea {
         q.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&surface));
     }
 
-    pub(super) fn visible(&self) -> bool {
-        self.volumes > 0
-    }
-
     /// Copies the opaque scene. Call between the opaque pass and `draw`.
     pub(super) fn capture(
         &mut self,

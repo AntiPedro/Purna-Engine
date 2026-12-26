@@ -697,3 +697,42 @@ fn water_inserted_like_a_part_survives_resizes() {
         }
     }
 }
+
+#[test]
+fn water_editor_preview_is_immediate_without_ocean_setup() {
+    let Some(g) = gpu() else { return };
+    let mut m = empty_scene();
+    let camera = Camera {
+        pitch: -0.25,
+        ..test_camera()
+    };
+    let mut r = Renderer::new(&g.d);
+    r.interactive_water(false);
+    let dry = render(&g, &mut r, &m, camera, [128, 96]);
+    let lake = m.create(C::Water, m.service(C::Workspace)).unwrap();
+    m.set_property(lake, "Position", Value::Vector3([0., -6., 16.]))
+        .unwrap();
+    let wet = render(&g, &mut r, &m, camera, [128, 96]);
+    assert_ne!(dry, wet);
+    assert!(!r.water_loading());
+    assert!(!r.ocean_ready());
+    assert!(r.water_visible());
+    m.destroy(lake).unwrap();
+    assert_eq!(dry, render(&g, &mut r, &m, camera, [128, 96]));
+    assert!(!r.water_visible());
+    let second = m.create(C::Water, m.service(C::Workspace)).unwrap();
+    m.set_property(second, "Position", Value::Vector3([0., -6., 16.]))
+        .unwrap();
+    r.interactive_water(true);
+    let preview = render(&g, &mut r, &m, camera, [128, 96]);
+    assert_ne!(preview, dry);
+    assert!(r.water_loading());
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(90);
+    while r.water_loading() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        render(&g, &mut r, &m, camera, [128, 96]);
+    }
+    assert!(r.ocean_ready() && !r.water_failed());
+    r.interactive_water(false);
+    assert_ne!(render(&g, &mut r, &m, camera, [128, 96]), dry);
+}

@@ -136,3 +136,5 @@ Home → Water ile su ekle. Properties'te Havuz, Göl veya Okyanus hazır ayarla
 - ImpactStrength darbenin gücünü, RippleSpeed yayılmayı (stud/s), RippleDamping sönümü, FoamAmount köpüğü ayarlar.
 - WaterDensity kaldırma kuvvetini, WaterDrag sürüklenmeyi değiştirir. Çarpma hızı ve kütlesi büyüdükçe darbe artar.
 - Aynı anda dört su yüzeyi ve en son 32 darbe çizilir. Sabit adım fiziği temas halkalarını hesaba katar. FFT okyanus dalgaları görseldir. Su hacimlerini yatay tut.
+
+Water eklediğinde önce hafif, hareketli bir önizleme görürsün. Düzenlerken FFT dalgalarını da görmek için Görünüm → Editörde ayrıntılı su seçeneğini aç. Play’de ve paketlenmiş oyunda ayrıntılı su otomatik hazırlanır. Hazır olana kadar önizleme görünür ve yüzme fiziği çalışır.

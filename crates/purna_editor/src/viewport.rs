@@ -5,6 +5,7 @@ pub(super) struct Viewport {
     pub camera: Camera,
     pub stats: bool,
     pub x4: bool,
+    pub ocean_preview: bool,
     pub bloom: bool,
     pub grade: bool,
     pub no_shadows: bool,
@@ -65,6 +66,7 @@ impl Editor {
             scene.grade = v.grade;
             scene.shadows = !v.no_shadows;
             scene.streaming = self.play.is_some();
+            scene.interactive_water(v.ocean_preview || self.play.is_some());
             let start = std::time::Instant::now();
             scene.presentation(
                 &self.model,
@@ -160,6 +162,25 @@ impl Editor {
                     egui::StrokeKind::Inside,
                 );
                 painter.circle_stroke(center, 3., stroke);
+            }
+        }
+        if scene.water_visible() {
+            if self.play.is_none() {
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_millis(33));
+            }
+            if scene.water_loading() || scene.water_failed() {
+                ui.painter_at(rect).text(
+                    rect.left_bottom() + egui::vec2(12., -12.),
+                    egui::Align2::LEFT_BOTTOM,
+                    tr(if scene.water_failed() {
+                        "Water preview · FFT unavailable"
+                    } else {
+                        "Preparing water detail…"
+                    }),
+                    egui::FontId::proportional(13.),
+                    Color32::WHITE,
+                );
             }
         }
         if v.stats && !self.full_play {

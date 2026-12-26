@@ -330,6 +330,13 @@ pub struct Renderer {
     textures: textures::Textures,
     prepared: Option<Prepared>,
     sea: Option<crate::ocean::Sea>,
+    // Offline draws require the final image immediately. Interactive clients may preview.
+    interactive: Option<bool>,
+    ocean_task: Option<std::thread::JoinHandle<crate::ocean::Sea>>,
+    ocean_failed: bool,
+    volumes: Vec<(purna_core::InstanceId, Mat4)>,
+    preview_time: std::time::Instant,
+    preview_offset: u64,
     samples: u32,
 }
 fn views(d: &Device, cache: &mut Cache, [width, height]: [u32; 2]) -> (TextureView, TextureView) {
@@ -346,6 +353,50 @@ fn views(d: &Device, cache: &mut Cache, [width, height]: [u32; 2]) -> (TextureVi
     (view("color", COLOR), view("depth", DEPTH))
 }
 impl Renderer {
+    /// Allow the normal scene shader to draw water before the FFT resources are ready.
+    pub fn interactive_water(&mut self, detail: bool) {
+        self.interactive = Some(detail);
+    }
+    pub fn water_loading(&self) -> bool {
+        self.ocean_task.is_some()
+    }
+    pub fn ocean_ready(&self) -> bool {
+        self.sea.is_some()
+    }
+    pub fn water_visible(&self) -> bool {
+        !self.volumes.is_empty()
+    }
+    pub fn water_failed(&self) -> bool {
+        self.ocean_failed
+    }
+    fn prepare_water(&mut self, d: &Device, q: &Queue) -> bool {
+        if self.ocean_task.as_ref().is_some_and(|t| t.is_finished()) {
+            if let Some(task) = self.ocean_task.take() {
+                self.sea = task.join().ok();
+                self.ocean_failed = self.sea.is_none();
+            }
+        }
+        if self.volumes.is_empty() || self.interactive == Some(false) || self.ocean_failed {
+            return false;
+        }
+        if self.sea.is_none() && self.ocean_task.is_none() {
+            let samples = self.samples;
+            if self.interactive.is_none() {
+                self.sea = Some(crate::ocean::Sea::new(d, q, COLOR, DEPTH, samples));
+            } else {
+                let (device, queue) = (d.clone(), q.clone());
+                let task = std::thread::Builder::new()
+                    .name("purna-ocean".into())
+                    .spawn(move || crate::ocean::Sea::new(&device, &queue, COLOR, DEPTH, samples));
+                match task {
+                    Ok(job) => self.ocean_task = Some(job),
+                    Err(_) => self.ocean_failed = true,
+                }
+            }
+        }
+        self.sea.is_some()
+    }
+
     /// Create pipelines for an sRGB output sampled by egui.
     pub fn new(d: &Device) -> Self {
         Self::quality(d, false)
@@ -558,6 +609,12 @@ impl Renderer {
             packed: Default::default(),
             textures,
             sea: None,
+            interactive: None,
+            ocean_task: None,
+            ocean_failed: false,
+            volumes: Vec::new(),
+            preview_time: std::time::Instant::now(),
+            preview_offset: 0,
             samples: if x4 { 4 } else { 1 },
             prepared: None,
         };
@@ -804,10 +861,17 @@ impl Renderer {
             params.extend(world.fog);
             // The last two cloud lanes carry the scene tone curve and exposure multiplier.
             let mut sky = world.sky;
-            // The unused cloud colour alpha carries the water clock, wrapped to keep precision.
-            static CLOCK: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-            let clock = CLOCK.get_or_init(std::time::Instant::now).elapsed();
-            sky[11] = (clock.as_secs_f64() % 3600.) as f32;
+            // The fourth cloud colour component selects the preview and carries its time.
+            self.preview_offset = ((params.len() + 11) * std::mem::size_of::<f32>()) as u64;
+            self.volumes.clear();
+            self.volumes.extend(
+                world
+                    .materials
+                    .iter()
+                    .enumerate()
+                    .filter(|&(i, m)| *m == 100. && world.enabled[i] && world.colors[i][3] > 0.)
+                    .map(|(i, _)| (world.ids[i], world.transforms[i])),
+            );
             sky[14] = 0.;
             sky[15] = 1.;
             if let Some(&effect) = model.children(lighting).iter().find(|&&id| {
@@ -1355,28 +1419,36 @@ impl Renderer {
                 self.submitted[1] += (v.len() / 3) as u64 * i.len() as u64;
             }
         }
-        let volumes: Vec<_> = (0..self.world.materials.len())
-            .filter(|&i| self.world.materials[i] == 100. && self.world.enabled[i])
-            .map(|i| (self.world.ids[i], self.world.transforms[i]))
-            .collect();
-        if !volumes.is_empty() && self.sea.is_none() {
-            self.sea = Some(crate::ocean::Sea::new(d, q, COLOR, DEPTH, self.samples));
-        }
-        if let Some(sea) = self.sea.as_mut() {
-            sea.update(
-                q,
-                &mut enc,
-                vp,
-                camera.eye.to_array(),
-                (model, self.world.light),
-                &volumes,
+        let water = self.prepare_water(d, q);
+        if !self.volumes.is_empty() {
+            let phase = if water {
+                -1.0
+            } else {
+                (self.preview_time.elapsed().as_secs_f64() % 3600.) as f32
+            };
+            q.write_buffer(
+                &self.uniform,
+                self.preview_offset,
+                bytemuck::bytes_of(&phase),
             );
+        }
+        if water {
+            if let Some(sea) = self.sea.as_mut() {
+                sea.update(
+                    q,
+                    &mut enc,
+                    vp,
+                    camera.eye.to_array(),
+                    (model, self.world.light),
+                    &self.volumes,
+                );
+            }
         }
         let post = self.post.as_ref().filter(|_| mode != 0);
         let output = post.map_or(&self.color, |p| &p.input);
         self.cpu_ms[2] += start.elapsed().as_secs_f64() * 1000.;
         let start = Instant::now();
-        let water = self.sea.as_ref().is_some_and(|sea| sea.visible());
+
         {
             let mut pass = enc.begin_render_pass(&RenderPassDescriptor {
                 color_attachments: &[Some(RenderPassColorAttachment {
@@ -1492,7 +1564,7 @@ impl Renderer {
                 pass.set_index_buffer(prepared.indices.slice(..), IndexFormat::Uint32);
             }
             // Waves go before glass; drawing them replaces the bound pipeline.
-            if self.sea.as_ref().is_some_and(|sea| sea.draw(&mut pass)) {
+            if water && self.sea.as_ref().is_some_and(|sea| sea.draw(&mut pass)) {
                 self.submitted[0] += 1;
                 pass.set_pipeline(&self.pipeline);
                 pass.set_bind_group(0, &self.group, &[]);
