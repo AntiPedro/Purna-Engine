@@ -404,6 +404,23 @@ fn mirror_sees_an_offscreen_object_and_updates_after_removal() {
         |r: &mut Renderer, m: &DataModel| render(&g, r, m, test_camera(), [64, 64])[32 * 64 + 32];
     let reflected = center(&mut r, &m);
     assert!(red(reflected), "{reflected:?}");
+    m.set_property(behind, "Shape", Value::Enum(2)).unwrap();
+    assert!(red(center(&mut r, &m)));
+    m.set_property(behind, "Material", Value::Enum(6)).unwrap();
+    assert!(red(center(&mut r, &m)));
+    m.set_property(
+        m.service(C::Lighting),
+        "EnvironmentSpecularScale",
+        Value::Number(0.),
+    )
+    .unwrap();
+    assert!(!red(center(&mut r, &m)));
+    m.set_property(
+        m.service(C::Lighting),
+        "EnvironmentSpecularScale",
+        Value::Number(1.),
+    )
+    .unwrap();
     m.set_property(mirror, "Reflectance", Value::Number(0.))
         .unwrap();
     assert!(!red(center(&mut r, &m)));

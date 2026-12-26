@@ -457,3 +457,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - 11 işaret sınıfı parçaya bağlı olarak kısmi destek aldı. Geometri ve C++ kayıt testleri, Studio.tr.md örneği eklendi. Önceki ayna revizyonu Ubuntu CI geçti. Son revizyon CI bekliyor.
 
 - Yansıma ayarları Türkçeleştirildi. Son revizyonda yerel derleme veya test yok. CI için PR #22.
+
+- Yansımalar gökyüzü, yerel ışık, neon ve silindir kesişimi kullanıyor. 32 nesne ve tek yansıma sınırı sürüyor. Yerel derleme yok.
