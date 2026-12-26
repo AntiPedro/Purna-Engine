@@ -1,5 +1,31 @@
 #include <Purna.hpp>
 #include "StarterPlayer.StarterPlayerScripts.Avatar"
+#include <algorithm>
+
+// Ground height under each foot, relative to the sole of a character standing on flat ground.
+static float FootHeight(Instance body, Instance root, float x) {
+    CFrame frame = root.Get<CFrame>("CFrame");
+    Vector3 foot = frame * Vector3(x * .38f, 0, -.12f);
+    purna::RaycastParams params;
+    params.AddToFilter(body);
+    auto hit = purna::workspace().Call("Raycast", {foot, Vector3(0, -3.5f, 0), params});
+    if (hit.IsNil()) return 0;
+    float sole = foot.y - root.Get<Vector3>("Size").y * .5f;
+    return hit.As<Instance>().Get<Vector3>("Position").y - sole;
+}
+// Leg bend (radians) that shortens a two-segment leg of length 1.33 by `rise`.
+static float LegBend(float rise) {
+    return std::acos(1 - std::min(std::max(rise, 0.f), .7f) / 1.33f);
+}
+
+// An edited Avatar module may still define the three-argument Pose.
+template <class... Legs>
+static void Apply(Instance body, float swing, float lift, Legs... legs) {
+    if constexpr (requires { Pose(body, swing, lift, legs...); })
+        Pose(body, swing, lift, legs...);
+    else
+        Pose(body, swing, lift);
+}
 
 void Start() {
     auto body = purna::script().Get<Instance>("Parent");
@@ -24,7 +50,7 @@ void Start() {
             right = FootHeight(body, root, 1);
             drop = std::min(std::max(-std::min(left, right), 0.f), .5f);
         }
-        Pose(body, std::sin(phase) * std::min(speed / 20, .7f),
+        Apply(body, std::sin(phase) * std::min(speed / 20, .7f),
              rising    ? -1.3f
              : falling ? -.7f
                        : 0.f,

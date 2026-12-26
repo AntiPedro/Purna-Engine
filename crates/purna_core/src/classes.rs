@@ -1799,6 +1799,9 @@ const EMITTER_PROPS: &[PropDef] = &[
     p("ZOffset", "Appearance", PropKind::Number(0.)),
     p("LockedToPart", "Behavior", PropKind::Bool(false)),
     p("TimeScale", "Behavior", PropKind::Number(1.)),
+    text("SizeCurve", "Curves", ""),
+    text("TransparencyCurve", "Curves", ""),
+    text("ColorCurve", "Curves", ""),
 ];
 const SEAT_PROPS: &[PropDef] = &[p("Disabled", "Behavior", PropKind::Bool(false))];
 const BODY_THRUST: &[PropDef] = &[

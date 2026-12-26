@@ -736,7 +736,7 @@ fn animation_tracks_pose_an_imported_rig() {
     auto track = control.Call("LoadAnimation", {anim}).As<I>();
     track.Call("Play", {0.0});
     track.Call("AdjustWeight", {0.5, 0.0});
-    purna::SetIK(mesh, {{"Foot", purna::Vector3(1, 2, 3), 0.5f}});
+    purna::SetIK(mesh, {{"Foot", Vector3(1, 2, 3), 0.5f}});
 "#
     );
     let mut out = vm.run(&mut d, None, layered);

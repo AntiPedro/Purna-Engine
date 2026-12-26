@@ -127,9 +127,9 @@ impl Editor {
                     .filter_map(|&c| purna_hud::canvas_rect(layers, c)),
             );
         }
-        for axis in 0..2 {
+        for (axis, slot) in out.iter_mut().enumerate() {
             if let Some((shift, line)) = gui_edit::snap(rect, &targets, axis, 6.) {
-                out[axis] = shift;
+                *slot = shift;
                 self.designer.guides.push((axis == 0, line));
             }
         }
@@ -468,8 +468,10 @@ impl Editor {
 
 #[test]
 fn designer_builds_a_menu_with_undo_and_redo() {
-    let mut e = Editor::default();
-    e.model = DataModel::new();
+    let mut e = Editor {
+        model: DataModel::new(),
+        ..Default::default()
+    };
     e.model.begin_edit();
     e.insert_gui(C::TextButton);
     e.checkpoint();
