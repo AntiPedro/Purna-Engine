@@ -9,6 +9,7 @@ use rapier3d::{glamx::EulerRot, prelude::*};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 mod policy;
 mod queries;
+mod ragdoll;
 pub use queries::{Search, Volume};
 pub const STEP_HZ: u16 = 240;
 pub const MAX_SUBSTEPS: u32 = 8;
@@ -66,11 +67,42 @@ pub enum Joint {
         damping: f32,
     },
 }
+/// Angle limits and contact behaviour of a `BallSocket` or `Hinge` joint. Angles are radians
+/// and zero means both parts have the same orientation.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct JointOptions {
+    /// Hinge: lower and upper angle. Ball socket: swing cone half angle in the second value.
+    pub limits: Option<[f32; 2]>,
+    /// Ball socket only: rotation about the socket axis.
+    pub twist: Option<[f32; 2]>,
+    /// Ball socket only: the axis the cone is centred on.
+    pub axis: [f32; 3],
+    /// Whether the two joined parts still collide with each other.
+    pub collide: bool,
+}
+impl Default for JointOptions {
+    fn default() -> Self {
+        Self {
+            limits: None,
+            twist: None,
+            axis: [1., 0., 0.],
+            collide: true,
+        }
+    }
+}
 pub struct Hit {
     pub part: InstanceId,
     pub position: [f32; 3],
     pub normal: [f32; 3],
     pub distance: f32,
+}
+#[derive(Clone, Copy)]
+struct Motion {
+    dir: [f32; 2],
+    walk_speed: f32,
+    jump_power: f32,
+    step_height: f32,
+    slope: f32,
 }
 #[derive(PartialEq)]
 struct ShapeKey {
@@ -175,6 +207,13 @@ pub struct World {
     jump: bool,
     respawn: [f32; 3],
     player: Option<InstanceId>,
+    humanoids: Vec<InstanceId>,
+    ragdolls: BTreeMap<InstanceId, ragdoll::Ragdoll>,
+    limb_owner: HashMap<ColliderHandle, InstanceId>,
+    /// Player velocity of the last substep, handed to the limbs when a ragdoll starts.
+    velocity: Vector,
+    /// Body the player stands on and its pose after the last substep.
+    platform: Option<(RigidBodyHandle, Pose)>,
 }
 impl Default for World {
     fn default() -> Self {
@@ -206,6 +245,11 @@ impl Default for World {
             jump: false,
             respawn: [0.; 3],
             player: None,
+            humanoids: vec![],
+            ragdolls: BTreeMap::new(),
+            limb_owner: HashMap::new(),
+            velocity: Vector::ZERO,
+            platform: None,
         }
     }
 }
@@ -234,6 +278,17 @@ fn parts(d: &DataModel) -> Vec<InstanceId> {
         }
     }
     ids
+}
+fn humanoids(d: &DataModel) -> Vec<InstanceId> {
+    let mut found = vec![];
+    let mut stack = vec![d.service(C::Workspace)];
+    while let Some(i) = stack.pop() {
+        stack.extend(d.children(i));
+        if d.class(i) == Some(C::Humanoid) {
+            found.push(i);
+        }
+    }
+    found
 }
 pub fn spawn(d: &mut DataModel) -> InstanceId {
     let mut pos = [0., 4., 0.];
@@ -267,6 +322,16 @@ impl World {
         b: Attachment,
         kind: Joint,
     ) -> Option<ImpulseJointHandle> {
+        self.attach_with(a, b, kind, &JointOptions::default())
+    }
+    /// `attach` with angle limits and contact control for ball sockets and hinges.
+    pub fn attach_with(
+        &mut self,
+        a: Attachment,
+        b: Attachment,
+        kind: Joint,
+        options: &JointOptions,
+    ) -> Option<ImpulseJointHandle> {
         let x = self.links.get(&a.part)?.body;
         let y = self.links.get(&b.part)?.body;
         let u = Vector::from_array(a.offset);
@@ -292,15 +357,41 @@ impl World {
                     .local_anchor2(v)
                     .build()
             }
-            Joint::BallSocket => SphericalJointBuilder::new()
-                .local_anchor1(u)
-                .local_anchor2(v)
-                .into(),
+            Joint::BallSocket => {
+                let axis = Vector::from_array(options.axis)
+                    .try_normalize()
+                    .unwrap_or(Vector::X);
+                let rotation = Rotation::from_rotation_arc(Vector::X, axis);
+                let frame = |anchor| {
+                    let mut pose = Pose::from_translation(anchor);
+                    pose.rotation = rotation;
+                    pose
+                };
+                let mut joint = GenericJointBuilder::new(JointAxesMask::LOCKED_SPHERICAL_AXES)
+                    .local_frame1(frame(u))
+                    .local_frame2(frame(v))
+                    .contacts_enabled(options.collide);
+                if let Some([_, cone]) = options.limits {
+                    let cone = cone.abs().min(3.1);
+                    joint = joint
+                        .limits(JointAxis::AngY, [-cone, cone])
+                        .limits(JointAxis::AngZ, [-cone, cone]);
+                }
+                if let Some([lo, hi]) = options.twist {
+                    joint = joint.limits(JointAxis::AngX, [lo.min(hi), lo.max(hi)]);
+                }
+                joint.build()
+            }
             Joint::Hinge(axis) => {
-                RevoluteJointBuilder::new(Vector::from_array(axis).try_normalize()?)
-                    .local_anchor1(u)
-                    .local_anchor2(v)
-                    .into()
+                let mut joint =
+                    RevoluteJointBuilder::new(Vector::from_array(axis).try_normalize()?)
+                        .local_anchor1(u)
+                        .local_anchor2(v)
+                        .contacts_enabled(options.collide);
+                if let Some([lo, hi]) = options.limits {
+                    joint = joint.limits([lo.min(hi).max(-3.1), lo.max(hi).min(3.1)]);
+                }
+                joint.into()
             }
             Joint::Prismatic(axis) => {
                 PrismaticJointBuilder::new(Vector::from_array(axis).try_normalize()?)
@@ -492,6 +583,7 @@ impl World {
                 })
                 .take(6000)
                 .collect();
+            self.humanoids = humanoids(d);
             self.mobile.retain(|id| all.contains(id));
             self.links.retain(|id, l| {
                 if all.contains(id) {
@@ -778,6 +870,97 @@ impl World {
         let _ = d.set_property(id, "Size", Value::Vector3(size));
         let _ = d.set_property(id, "Position", Value::Vector3(pos));
     }
+    /// One substep of the kinematic player: walking, climbing, steps, slopes and platforms.
+    fn walk(
+        &mut self,
+        d: &DataModel,
+        (body, col, half): (RigidBodyHandle, ColliderHandle, Vector),
+        motion: Motion,
+    ) {
+        let rb = &self.sim.bodies[body];
+        let mut pose = *rb.position();
+        // Ride the body under the feet: scripted, physical and rotating platforms alike.
+        if let Some((ground, last)) = self.platform {
+            if let Some(platform) = self.sim.bodies.get(ground) {
+                let local = last.inverse() * Pose::from_translation(pose.translation);
+                let carried = (*platform.position() * local).translation;
+                // A longer jump is a teleport, not a ride.
+                if carried.distance(pose.translation) < 4. {
+                    pose.translation = carried;
+                }
+            }
+        }
+        if self.jump && self.ground {
+            self.vertical = motion.jump_power;
+            self.platform = None;
+        }
+        self.vertical = (self.vertical - 90. * STEP).max(-125.);
+        let climbing = self.climb_axis != 0.
+            && self
+                .region(
+                    pose.translation.to_array(),
+                    (half * 2. + Vector::splat(0.45)).to_array(),
+                )
+                .into_iter()
+                .any(|id| d.tags(id).is_ok_and(|tags| tags.contains("Ladder")));
+        let desired = if climbing {
+            self.vertical = self.climb_axis.clamp(-1., 1.) * 10.;
+            Vector::Y * self.vertical
+        } else {
+            let speed = if self.standing.is_some() {
+                motion.walk_speed.min(8.)
+            } else {
+                motion.walk_speed
+            };
+            Vector::new(motion.dir[0], 0., motion.dir[1]).clamp_length_max(1.) * speed
+                + Vector::Y * self.vertical
+        };
+        self.velocity = desired;
+        let controller = KinematicCharacterController {
+            offset: CharacterLength::Absolute(0.008),
+            autostep: (motion.step_height > 0.).then_some(CharacterAutostep {
+                max_height: CharacterLength::Absolute(motion.step_height),
+                min_width: CharacterLength::Absolute(0.2),
+                include_dynamic_bodies: false,
+            }),
+            // Walkable slopes never slide; steeper ones cannot be climbed and slide off.
+            max_slope_climb_angle: motion.slope,
+            min_slope_slide_angle: motion.slope + 0.02,
+            snap_to_ground: Some(CharacterLength::Absolute(0.3)),
+            ..Default::default()
+        };
+        let filter = QueryFilter::default()
+            .exclude_sensors()
+            .exclude_rigid_body(body);
+        let movement = controller.move_shape(
+            STEP,
+            &self.sim.query_pipeline_with_filter(filter),
+            self.sim.colliders[col].shape(),
+            &pose,
+            desired * STEP,
+            |_| {},
+        );
+        self.ground = movement.grounded;
+        if (self.ground && self.vertical < 0.)
+            || (self.vertical > 0. && movement.translation.y < 0.0001)
+        {
+            self.vertical = 0.;
+        }
+        let next = pose.translation + movement.translation;
+        self.platform = None;
+        if self.ground && self.vertical <= 0. {
+            let filter = QueryFilter::default()
+                .exclude_sensors()
+                .exclude_rigid_body(body);
+            let ray = Ray::new(next, Vector::NEG_Y);
+            if let Some((hit, _)) = self.sim.cast_ray(&ray, half.y + 0.6, true, filter) {
+                if let Some(ground) = self.sim.colliders[hit].parent() {
+                    self.platform = Some((ground, *self.sim.bodies[ground].position()));
+                }
+            }
+        }
+        self.sim.bodies[body].set_next_kinematic_translation(next);
+    }
     /// Read-only poses from the last two simulation samples. Never feed back into the solver.
     pub fn presentation(
         &self,
@@ -818,6 +1001,8 @@ impl World {
             self.ground = false;
             self.vertical = 0.;
             self.jump = false;
+            self.platform = None;
+            self.velocity = Vector::ZERO;
             if let Some(id) = player {
                 self.respawn = vector(d, id, "Position")
             }
@@ -850,82 +1035,66 @@ impl World {
         let walk_speed = stat("WalkSpeed", 16.) * if self.running { 1.625 } else { 1. };
         let jump_power = stat("JumpPower", 32.);
         let mut killed = stat("Health", 100.) == 0.;
+        let step_height = stat("StepHeight", 0.8).min(20.);
+        let slope = stat("MaxSlopeAngle", 45.).min(89.).to_radians();
+        let ragdoll_death = humanoid.is_some_and(|h| {
+            d.property(h, "RagdollOnDeath") != Some(&Value::Bool(false)) && Self::has_rig(d, h)
+        });
+        if self.hierarchy != d.tree_revision() {
+            self.humanoids = humanoids(d);
+        }
+        self.update_ragdolls(d);
         self.sync(d);
+        self.join_ragdolls(d);
         for substep in 0..count {
             if let Some(l) = player.and_then(|id| self.links.get(&id)) {
                 let rb = &self.sim.bodies[l.body];
                 if self.dead_steps == 0 && (killed || rb.translation().y < -80.) {
-                    self.dead_steps = STEP_HZ;
+                    self.dead_steps = if ragdoll_death { STEP_HZ * 3 } else { STEP_HZ };
                     self.vertical = 0.;
                     self.ground = false;
+                    self.platform = None;
                     if let Some(h) = humanoid {
                         let _ = d.set_property(h, "Health", Value::Number(0.));
                         self.events.push(Touch::Died(h));
                     }
                 }
+                let (body, col, half) = (l.body, l.col, l.key.half);
+                let torso = player
+                    .and_then(|p| self.ragdoll_torso(p))
+                    .and_then(|t| self.links.get(&t))
+                    .map(|t| self.sim.bodies[t.body].translation());
+                if let Some(at) = torso {
+                    // The camera and scripts keep following the body through the root.
+                    self.sim.bodies[body].set_next_kinematic_translation(at + Vector::Y * 0.12);
+                }
                 if self.dead_steps > 0 {
                     self.dead_steps -= 1;
                     if self.dead_steps == 0 {
                         killed = false;
-                        self.sim.bodies[l.body].set_translation(self.respawn.into(), true);
+                        self.sim.bodies[body].set_translation(self.respawn.into(), true);
+                        self.sim.bodies[body].set_next_kinematic_translation(self.respawn.into());
                         if let Some(h) = humanoid {
                             let _ = d.set_property(h, "Health", Value::Number(100.));
+                            if let Some(r) = self.ragdolls.get_mut(&h) {
+                                // Restored by `update_ragdolls` on the next advance.
+                                r.respawned = true;
+                                let _ = d.set_property(h, "Ragdoll", Value::Bool(false));
+                            }
                         }
                     }
-                } else if rb.is_kinematic() {
-                    if self.jump && self.ground {
-                        self.vertical = jump_power;
-                    }
-                    self.vertical = (self.vertical - 90. * STEP).max(-125.);
-                    let climbing = self.climb_axis != 0.
-                        && self
-                            .region(
-                                rb.translation().to_array(),
-                                (l.key.half * 2. + Vector::splat(0.45)).to_array(),
-                            )
-                            .into_iter()
-                            .any(|id| d.tags(id).is_ok_and(|tags| tags.contains("Ladder")));
-                    let desired = if climbing {
-                        self.vertical = self.climb_axis.clamp(-1., 1.) * 10.;
-                        Vector::Y * self.vertical
-                    } else {
-                        let speed = if self.standing.is_some() {
-                            walk_speed.min(8.)
-                        } else {
-                            walk_speed
-                        };
-                        Vector::new(dir[0], 0., dir[1]).clamp_length_max(1.) * speed
-                            + Vector::Y * self.vertical
-                    };
-                    let controller = KinematicCharacterController {
-                        offset: CharacterLength::Absolute(0.008),
-                        autostep: Some(CharacterAutostep {
-                            max_height: CharacterLength::Absolute(0.8),
-                            min_width: CharacterLength::Absolute(0.2),
-                            include_dynamic_bodies: false,
-                        }),
-                        snap_to_ground: Some(CharacterLength::Absolute(0.15)),
-                        ..Default::default()
-                    };
-                    let filter = QueryFilter::default()
-                        .exclude_sensors()
-                        .exclude_rigid_body(l.body);
-                    let movement = controller.move_shape(
-                        STEP,
-                        &self.sim.query_pipeline_with_filter(filter),
-                        self.sim.colliders[l.col].shape(),
-                        rb.position(),
-                        desired * STEP,
-                        |_| {},
+                } else if torso.is_none() && self.sim.bodies[body].is_kinematic() {
+                    self.walk(
+                        d,
+                        (body, col, half),
+                        Motion {
+                            dir,
+                            walk_speed,
+                            jump_power,
+                            step_height,
+                            slope,
+                        },
                     );
-                    self.ground = movement.grounded;
-                    if (self.ground && self.vertical < 0.)
-                        || (self.vertical > 0. && movement.translation.y < 0.0001)
-                    {
-                        self.vertical = 0.;
-                    }
-                    let next = rb.translation() + movement.translation;
-                    self.sim.bodies[l.body].set_next_kinematic_translation(next);
                 }
             }
             self.animate_motors();
@@ -940,7 +1109,8 @@ impl World {
                     }
                 }
             }
-            self.sim.step();
+            self.sim
+                .step_with_events(&ragdoll::SelfCollision(&self.limb_owner), &());
             self.completed_steps += 1;
             self.collect();
         }

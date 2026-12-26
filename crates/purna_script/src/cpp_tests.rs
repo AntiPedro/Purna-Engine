@@ -489,3 +489,31 @@ fn play_build_skips_disabled_scripts_and_respects_run_context() {
         .unwrap();
     assert!(has(&Runtime::play_sources(&d, true).unwrap(), "ClientOnly"));
 }
+
+#[test]
+fn ragdoll_example_builds_a_limited_door_and_toggles_the_player() {
+    let source = include_str!("../../../examples/cpp/ragdoll.cpp");
+    let Some(wasm) = compile("Ragdoll", source) else {
+        return;
+    };
+    let mut vm = Runtime::new().unwrap();
+    let mut d = DataModel::new();
+    let ws = d.service(C::Workspace);
+    let body = d.create(C::Model, ws).unwrap();
+    d.set_name(body, "Player").unwrap();
+    let humanoid = d.create(C::Humanoid, body).unwrap();
+    let logs = vm.run_wasm(&mut d, None, "Ragdoll", &wasm);
+    assert!(logs.is_empty(), "{:?}", prints(&logs));
+    let hinge = d.child(ws, "DoorHinge").expect("hinge");
+    assert_eq!(d.property(hinge, "UpperAngle"), Some(&Value::Number(90.)));
+    assert_eq!(
+        d.property(hinge, "CollideConnected"),
+        Some(&Value::Bool(false))
+    );
+    for (held, ragdoll) in [(true, true), (false, true), (true, false)] {
+        let keys: &[&str] = if held { &["R"] } else { &[] };
+        vm.input(keys, [0.; 2]).unwrap();
+        vm.tick(&mut d, 0.1);
+        assert_eq!(d.property(humanoid, "Ragdoll"), Some(&Value::Bool(ragdoll)));
+    }
+}

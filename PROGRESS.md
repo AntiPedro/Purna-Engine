@@ -506,3 +506,12 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Paket yokken ağ ayarı taraması atlanıyor. Bekleyen paketler teslim edilmeye devam ediyor. Süre ölçülmedi.
 
 - Motion Run, dört yeni geçiş, tek geçişli anahtar seçimi ve Türkçe Studio rehberi eklendi. Şablonun kaydı ve Play konumu CI testlerinde. Yerelde derleme ve test yapılmadı.
+
+## feat/eksikler — Aşama 1: ragdoll ve karakter
+
+- Yapıldı: Hinge/BallSocket açı sınırları, `CollideConnected`; `Humanoid.Ragdoll` / `RagdollOnDeath`
+  (standart rig, kendi uzuvlarıyla çarpışmaz); `StepHeight`, `MaxSlopeAngle`; hareketli platformla taşınma.
+  Testler `purna_physics/src/tests.rs` ve `cpp_tests.rs`; örnek `examples/cpp/ragdoll.cpp`.
+- Kalan: eklem açıları yalnız parça dönüşlerine göre (Attachment yönelimi yok); eski kayıtlı
+  projelerin Animate betiği `Ragdoll` denetimi içermez.
+- Doğrulanmadı: yerelde derleme/test yok (CI); ekranda gözle ragdoll ve merdiven denenmedi.

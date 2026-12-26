@@ -1151,9 +1151,9 @@ impl ClassName {
             | ClassName::MeshPart
             | ClassName::Seat
             | ClassName::VehicleSeat => PART_PROPS,
-            ClassName::HingeConstraint
-            | ClassName::BallSocketConstraint
-            | ClassName::PrismaticConstraint
+            ClassName::HingeConstraint => HINGE_PROPS,
+            ClassName::BallSocketConstraint => BALL_PROPS,
+            ClassName::PrismaticConstraint
             | ClassName::SpringConstraint
             | ClassName::RopeConstraint
             | ClassName::RodConstraint => JOINT_PROPS,
@@ -1470,6 +1470,10 @@ const HUMANOID_PROPS: &[PropDef] = &[
     p("Health", "Character", PropKind::Number(100.)),
     p("WalkSpeed", "Character", PropKind::Number(16.)),
     p("JumpPower", "Character", PropKind::Number(32.)),
+    p("StepHeight", "Character", PropKind::Number(0.8)),
+    p("MaxSlopeAngle", "Character", PropKind::Number(45.)),
+    p("Ragdoll", "Character", PropKind::Bool(false)),
+    p("RagdollOnDeath", "Character", PropKind::Bool(true)),
 ];
 const ATTACHMENT_PROPS: &[PropDef] = &[p("Position", "Transform", PropKind::Vector3([0.; 3]))];
 const SPAWN_PROPS: &[PropDef] = &[
@@ -1540,6 +1544,35 @@ const JOINT_PROPS: &[PropDef] = &[
     p("Length", "Joint", PropKind::Number(4.)),
     p("Stiffness", "Joint", PropKind::Number(150.)),
     p("Damping", "Joint", PropKind::Number(12.)),
+];
+const HINGE_PROPS: &[PropDef] = &[
+    flag("Enabled", "Behavior", true),
+    text("Attachment0", "Joint", ""),
+    text("Attachment1", "Joint", ""),
+    vec3("Axis", "Joint", [1., 0., 0.]),
+    num("Length", "Joint", 4.),
+    num("Stiffness", "Joint", 150.),
+    num("Damping", "Joint", 12.),
+    flag("LimitsEnabled", "Limits", false),
+    num("LowerAngle", "Limits", -45.),
+    num("UpperAngle", "Limits", 45.),
+    flag("CollideConnected", "Behavior", true),
+];
+const BALL_PROPS: &[PropDef] = &[
+    flag("Enabled", "Behavior", true),
+    text("Attachment0", "Joint", ""),
+    text("Attachment1", "Joint", ""),
+    vec3("Axis", "Joint", [1., 0., 0.]),
+    num("Length", "Joint", 4.),
+    num("Stiffness", "Joint", 150.),
+    num("Damping", "Joint", 12.),
+    flag("LimitsEnabled", "Limits", false),
+    num("LowerAngle", "Limits", -45.),
+    num("UpperAngle", "Limits", 45.),
+    flag("TwistLimitsEnabled", "Limits", false),
+    num("TwistLowerAngle", "Limits", -45.),
+    num("TwistUpperAngle", "Limits", 45.),
+    flag("CollideConnected", "Behavior", true),
 ];
 const VECTOR_MOVER_PROPS: &[PropDef] = &[
     p("Enabled", "Behavior", PropKind::Bool(true)),

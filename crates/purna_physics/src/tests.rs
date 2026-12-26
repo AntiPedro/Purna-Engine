@@ -433,3 +433,191 @@ fn zero_gravity_and_drag_can_change_in_play() {
     run(&mut w, &mut d, 30);
     assert!(vector(&d, id, "Position")[1] < 49.);
 }
+
+/// The standard character standing on a floor, with its Humanoid.
+fn character(d: &mut DataModel, at: [f32; 3]) -> (InstanceId, InstanceId, InstanceId) {
+    let template = d
+        .child(d.service(C::StarterPlayer), "StarterCharacter")
+        .unwrap();
+    let body = d.clone_tree(template).unwrap();
+    d.reparent(body, d.service(C::Workspace)).unwrap();
+    for part in d.children(body).to_vec() {
+        if d.class(part) == Some(C::Part) {
+            let offset = vector(d, part, "Position");
+            let p = [0, 1, 2].map(|i| offset[i] + at[i]);
+            d.set_property(part, "Position", Value::Vector3(p)).unwrap();
+        }
+    }
+    let root = d.child(body, "HumanoidRootPart").unwrap();
+    let humanoid = d.child(body, "Humanoid").unwrap();
+    (body, root, humanoid)
+}
+fn slab(d: &mut DataModel, position: [f32; 3], size: [f32; 3]) -> InstanceId {
+    let id = block(d, position);
+    d.set_property(id, "Size", Value::Vector3(size)).unwrap();
+    d.set_property(id, "Anchored", Value::Bool(true)).unwrap();
+    id
+}
+fn walk(w: &mut World, d: &mut DataModel, root: InstanceId, frames: usize, dir: [f32; 2]) {
+    for _ in 0..frames {
+        w.advance(d, Some(root), 1. / 60., dir, false);
+    }
+}
+/// Rotation of `child` about the character's right axis relative to `parent`, in degrees.
+fn bend(d: &DataModel, body: InstanceId, parent: &str, child: &str) -> f32 {
+    let rotation = |name| {
+        let id = d.child(body, name).unwrap();
+        let [x, y, z] = vector(d, id, "Rotation").map(f32::to_radians);
+        Rotation::from_euler(EulerRot::XYZ, x, y, z)
+    };
+    let q = rotation(parent).inverse() * rotation(child);
+    let sign = if q.w < 0. { -1. } else { 1. };
+    (2. * (q.x * sign).atan2(q.w * sign)).to_degrees()
+}
+#[test]
+fn ragdoll_falls_keeps_joints_and_stands_up() {
+    let mut d = DataModel::new();
+    let mut w = World::default();
+    let (body, root, h) = character(&mut d, [12., 2.2, 0.]);
+    walk(&mut w, &mut d, root, 30, [0., 0.]);
+    let head = d.child(body, "Head").unwrap();
+    let standing = vector(&d, head, "Position")[1];
+    d.set_property(h, "Ragdoll", Value::Bool(true)).unwrap();
+    // A push so it topples instead of balancing on its feet.
+    let torso = d.child(body, "UpperTorso").unwrap();
+    walk(&mut w, &mut d, root, 1, [0., 0.]);
+    assert!(w.is_ragdolled(h));
+    d.set_property(
+        torso,
+        "AssemblyLinearVelocity",
+        Value::Vector3([0., 0., 8.]),
+    )
+    .unwrap();
+    walk(&mut w, &mut d, root, 360, [0., 0.]);
+    assert!(vector(&d, head, "Position")[1] < standing - 1.5);
+    for (parent, child, low, high) in [
+        ("LeftUpperArm", "LeftLowerArm", -20., 155.),
+        ("RightUpperArm", "RightLowerArm", -20., 155.),
+        ("LeftUpperLeg", "LeftLowerLeg", -155., 20.),
+        ("RightUpperLeg", "RightLowerLeg", -155., 20.),
+    ] {
+        let angle = bend(&d, body, parent, child);
+        assert!(angle > low && angle < high, "{child} bent {angle}");
+    }
+    for &part in d.children(body) {
+        if part == root || d.class(part) != Some(C::Part) {
+            continue;
+        }
+        let p = vector(&d, part, "Position");
+        let v = Vector::from_array(vector(&d, part, "AssemblyLinearVelocity"));
+        let torso_at = Vector::from_array(vector(&d, torso, "Position"));
+        assert!(
+            Vector::from_array(p).distance(torso_at) < 3.5,
+            "detached {p:?}"
+        );
+        assert!(p[1] > -0.5, "fell through the floor {p:?}");
+        assert!(v.length() < 1.5, "still jittering {v:?}");
+    }
+    d.set_property(h, "Ragdoll", Value::Bool(false)).unwrap();
+    walk(&mut w, &mut d, root, 30, [0., 0.]);
+    assert!(!w.is_ragdolled(h));
+    assert_eq!(d.property(head, "Anchored"), Some(&Value::Bool(true)));
+    assert_eq!(d.property(root, "CanCollide"), Some(&Value::Bool(true)));
+    assert!((vector(&d, head, "Position")[1] - standing).abs() < 0.3);
+}
+#[test]
+fn death_ragdolls_then_respawns_standing() {
+    let mut d = DataModel::new();
+    let mut w = World::default();
+    let (_, root, h) = character(&mut d, [12., 2.2, 0.]);
+    walk(&mut w, &mut d, root, 30, [0., 0.]);
+    d.set_property(h, "Health", Value::Number(0.)).unwrap();
+    walk(&mut w, &mut d, root, 90, [0., 0.]);
+    assert!(w.is_ragdolled(h));
+    walk(&mut w, &mut d, root, 150, [0., 0.]);
+    assert!(!w.is_ragdolled(h));
+    assert_eq!(d.property(h, "Health"), Some(&Value::Number(100.)));
+    assert_eq!(d.property(h, "Ragdoll"), Some(&Value::Bool(false)));
+}
+#[test]
+fn character_climbs_stairs_up_to_step_height() {
+    for (height, climbs) in [(0.8, true), (0., false)] {
+        let mut d = DataModel::new();
+        let mut w = World::default();
+        let (_, root, h) = character(&mut d, [12., 2.2, 0.]);
+        d.set_property(h, "StepHeight", Value::Number(height))
+            .unwrap();
+        for i in 0..4 {
+            let top = 0.6 * (i + 1) as f32;
+            slab(&mut d, [12., top * 0.5, -5. - i as f32 * 2.], [8., top, 2.]);
+        }
+        walk(&mut w, &mut d, root, 28, [0., -1.]);
+        let y = vector(&d, root, "Position")[1];
+        assert_eq!(y > 3., climbs, "StepHeight {height}: y = {y}");
+    }
+}
+#[test]
+fn character_does_not_slide_on_walkable_slopes() {
+    let mut d = DataModel::new();
+    let mut w = World::default();
+    let ramp = slab(&mut d, [0., 4., 0.], [20., 1., 20.]);
+    d.set_property(ramp, "Rotation", Value::Vector3([30., 0., 0.]))
+        .unwrap();
+    let (_, root, _) = character(&mut d, [0., 9., 0.]);
+    walk(&mut w, &mut d, root, 120, [0., 0.]);
+    let before = Vector::from_array(vector(&d, root, "Position"));
+    walk(&mut w, &mut d, root, 120, [0., 0.]);
+    let after = Vector::from_array(vector(&d, root, "Position"));
+    assert!(before.distance(after) < 0.05, "{before:?} {after:?}");
+}
+#[test]
+fn character_rides_a_moving_platform() {
+    let mut d = DataModel::new();
+    let mut w = World::default();
+    let platform = slab(&mut d, [0., 4., 0.], [8., 1., 8.]);
+    let (_, root, _) = character(&mut d, [0., 6.7, 0.]);
+    walk(&mut w, &mut d, root, 60, [0., 0.]);
+    for i in 1..=60 {
+        let x = i as f32 * 0.15;
+        d.set_property(platform, "Position", Value::Vector3([x, 4. + x * 0.25, 0.]))
+            .unwrap();
+        walk(&mut w, &mut d, root, 1, [0., 0.]);
+    }
+    walk(&mut w, &mut d, root, 10, [0., 0.]);
+    let p = vector(&d, root, "Position");
+    assert!((p[0] - 9.).abs() < 0.3, "left behind: {p:?}");
+    assert!((p[1] - 8.75).abs() < 0.3, "not on top: {p:?}");
+}
+#[test]
+fn hinge_limits_and_connected_collision() {
+    let mut d = DataModel::new();
+    let mut w = World::default();
+    let base = slab(&mut d, [0., 20., 0.], [1., 1., 1.]);
+    let arm = block(&mut d, [0., 20., 3.]);
+    d.set_property(arm, "Size", Value::Vector3([1., 1., 2.]))
+        .unwrap();
+    run(&mut w, &mut d, 1);
+    d.set_property(arm, "Position", Value::Vector3([0., 20., 3.]))
+        .unwrap();
+    run(&mut w, &mut d, 1);
+    let a = Attachment {
+        part: base,
+        offset: [0.; 3],
+    };
+    let b = Attachment {
+        part: arm,
+        offset: [0., 0., -3.],
+    };
+    let options = JointOptions {
+        limits: Some([-0.5, 0.5]),
+        collide: false,
+        ..Default::default()
+    };
+    assert!(w
+        .attach_with(a, b, Joint::Hinge([1., 0., 0.]), &options)
+        .is_some());
+    run(&mut w, &mut d, 360);
+    let angle = vector(&d, arm, "Rotation")[0];
+    // Gravity pulls the free end down until the limit holds it.
+    assert!(angle.abs() > 20. && angle.abs() < 36., "{angle}");
+}

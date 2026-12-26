@@ -104,3 +104,21 @@ $env:PURNA_REQUIRE_WASI = "1"
 cargo test -p purna_editor cpp_script_is_inserted_saved_and_played
 cargo test --workspace
 ```
+
+## Ragdoll, joint limits and character movement
+
+```cpp
+humanoid.Set("Ragdoll", true);          // false stands the character up again
+humanoid.Set("RagdollOnDeath", false);  // default true; respawn then takes 1 s instead of 3 s
+humanoid.Set("StepHeight", 1.2f);       // highest step walked up; 0 disables
+humanoid.Set("MaxSlopeAngle", 50.0f);   // steeper ground slides, anything flatter holds
+hinge.Set("LimitsEnabled", true);       // HingeConstraint / BallSocketConstraint
+hinge.Set("LowerAngle", 0.0f);          // degrees, 0 = both parts share one orientation
+hinge.Set("UpperAngle", 120.0f);        // ball socket: swing cone half angle around Axis
+socket.Set("TwistLimitsEnabled", true); // with TwistLowerAngle / TwistUpperAngle
+hinge.Set("CollideConnected", false);   // joined parts pass through each other
+```
+
+Ragdolls need the standard rig (`HumanoidRootPart`, `LowerTorso`, ...). The player also rides
+whatever it stands on, including scripted and rotating platforms.
+Example: `examples/cpp/ragdoll.cpp`.
