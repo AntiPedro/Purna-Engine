@@ -442,8 +442,9 @@ impl Client for Game {
         {
             g.window.set_title(text);
         }
-        self.audio.sync(&self.model);
         self.camera.follow(&self.model);
+        self.audio.set_listener(self.camera.eye.to_array());
+        self.audio.sync(&self.model);
         let size = g.window.inner_size();
         self.scene.resize(&g.device, [size.width, size.height]);
         self.scene.sprites = purna_hud::particle_sprites(

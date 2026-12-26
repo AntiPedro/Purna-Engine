@@ -41,6 +41,7 @@ pub type Assets = &'static [(&'static str, &'static [u8])];
 pub struct Audio {
     output: std::cell::OnceCell<Option<(OutputStream, OutputStreamHandle)>>,
     voices: HashMap<InstanceId, Voice>,
+    listener: Option<[f32; 3]>,
 }
 
 fn open(
@@ -84,7 +85,44 @@ fn open(
     Ok(sink)
 }
 
+fn distance_gain(m: &DataModel, id: InstanceId, listener: Option<[f32; 3]>) -> f32 {
+    let Some(eye) = listener else { return 1. };
+    if !m
+        .parent(id)
+        .and_then(|p| m.class(p))
+        .is_some_and(|c| c.is_base_part() || c == C::Attachment)
+    {
+        return 1.;
+    }
+    let Some(origin) = crate::particle_origin(m, id) else {
+        return 1.;
+    };
+    let distance = origin
+        .into_iter()
+        .zip(eye)
+        .map(|(a, b)| (a - b).powi(2))
+        .sum::<f32>()
+        .sqrt();
+    let min = gui::number(m, id, "RollOffMinDistance", 10.).max(0.001);
+    let max = gui::number(m, id, "RollOffMaxDistance", 10000.).max(min + 0.001);
+    if distance <= min {
+        return 1.;
+    }
+    if distance >= max {
+        return 0.;
+    }
+    let linear = (max - distance) / (max - min);
+    match gui::choice(m, id, "RollOffMode", 0) {
+        1 => linear,
+        2 => linear * linear,
+        3 => (min / distance).min(linear * linear),
+        _ => min / distance,
+    }
+}
 impl Audio {
+    pub fn set_listener(&mut self, eye: [f32; 3]) {
+        self.listener = Some(eye);
+    }
     pub fn sync(&mut self, m: &DataModel) {
         self.sync_in(m, Path::new("."), &[], false)
     }
@@ -96,14 +134,17 @@ impl Audio {
             return;
         }
 
-        let mut seen = Vec::new();
+        let mut seen = std::collections::HashSet::new();
         let mut stack = vec![m.root()];
         while let Some(id) = stack.pop() {
+            if matches!(m.class(id), Some(C::ServerStorage | C::ReplicatedStorage)) {
+                continue;
+            }
             stack.extend_from_slice(m.children(id));
             if m.class(id) != Some(C::Sound) {
                 continue;
             }
-            seen.push(id);
+            seen.insert(id);
             let playing = gui::flag(m, id, "Playing", false);
             let position = gui::number(m, id, "TimePosition", 0.);
             let last = self.voices.get(&id).map(|v| v.position);
@@ -149,7 +190,7 @@ impl Audio {
             }
             if let Some(voice) = self.voices.get_mut(&id) {
                 voice.position = position;
-                let gain = voice.controls.sync(m, id);
+                let gain = voice.controls.sync(m, id) * distance_gain(m, id, self.listener);
                 if let Some(sink) = &voice.sink {
                     sink.set_volume((gain * gui::number(m, id, "Volume", 0.5)).clamp(0., 10.));
                     sink.set_speed(gui::number(m, id, "PlaybackSpeed", 1.).clamp(0.01, 20.));
@@ -181,4 +222,26 @@ fn silent_scene_never_opens_native_audio() {
     d.create(C::Sound, d.service(C::SoundService)).unwrap();
     audio.sync(&d);
     assert!(audio.output.get().is_none());
+}
+
+#[test]
+fn distance_gain_is_local_to_attached_sounds() {
+    let mut m = DataModel::new();
+    let part = m.create(C::Part, m.service(C::Workspace)).unwrap();
+    m.set_property(part, "Position", Value::Vector3([0.; 3]))
+        .unwrap();
+    let sound = m.create(C::Sound, part).unwrap();
+    m.set_property(sound, "RollOffMinDistance", Value::Number(2.))
+        .unwrap();
+    m.set_property(sound, "RollOffMaxDistance", Value::Number(10.))
+        .unwrap();
+    for (mode, want) in [(0, 1. / 3.), (1, 0.5), (2, 0.25), (3, 0.25)] {
+        m.set_property(sound, "RollOffMode", Value::Enum(mode))
+            .unwrap();
+        assert_eq!(distance_gain(&m, sound, Some([0.; 3])), 1.);
+        assert!((distance_gain(&m, sound, Some([6., 0., 0.])) - want).abs() < 0.001);
+        assert_eq!(distance_gain(&m, sound, Some([10., 0., 0.])), 0.);
+    }
+    m.reparent(sound, m.service(C::SoundService)).unwrap();
+    assert_eq!(distance_gain(&m, sound, Some([100.; 3])), 1.);
 }

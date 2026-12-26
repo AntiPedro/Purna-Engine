@@ -232,6 +232,9 @@ impl Editor {
         state
             .sim
             .advance(&mut self.model, ctx.input(|i| i.stable_dt) as f64, &input);
+        state
+            .audio
+            .set_listener(self.viewport.camera.eye.to_array());
         state.audio.sync_in(
             &self.model,
             &state.root,

@@ -627,3 +627,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Özellikler panelinde Türkçe arama, değiştirilmiş ve oturumda sabitlenmiş alanlar, tür seçilebilen nitelikler, C++ editörüne geçiş ve Lighting kalite ayarları. Yerelde derleme/test yok.
 
 - Assets proje klasöründeki medya ve modelleri listeler. C++ araması ilk 100 eşleşmeye gider. ServerStorage/StudioTemplates içindeki şablonlar bağımsız kopya olarak eklenir, canlı bağlantı yok.
+
+- Sound için Part ve Attachment konumuna göre dört uzaklık eğrisi. Depodaki şablon sesleri çalmaz. Donanım hoparlöründe dinlenmedi.
