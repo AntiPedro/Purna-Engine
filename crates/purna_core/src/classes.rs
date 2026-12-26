@@ -1995,6 +1995,15 @@ const VEHICLE_PROPS: &[PropDef] = &[
     p("Force", "Drive", PropKind::Number(0.)),
     p("Steer", "Drive", PropKind::Number(0.)),
     p("Brake", "Drive", PropKind::Number(0.)),
+    num("MotorPower", "Controls", 0.),
+    num("BrakePower", "Controls", 1500.),
+    num("Throttle", "Controls", 0.),
+    num("Steering", "Controls", 0.),
+    flag("HandBrake", "Controls", false),
+    num("MaxSteerAngle", "Controls", 30.),
+    num("SteerSpeed", "Controls", 90.),
+    num("MaxSpeed", "Controls", 0.),
+    num("RollResistance", "Controls", 0.),
 ];
 const MODULE_PROPS: &[PropDef] = &[p("Source", "Data", PropKind::Text("// C++ module\n"))];
 const RIG_PROPS: &[PropDef] = &[

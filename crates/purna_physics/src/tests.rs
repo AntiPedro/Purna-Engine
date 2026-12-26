@@ -621,3 +621,46 @@ fn hinge_limits_and_connected_collision() {
     // Gravity pulls the free end down until the limit holds it.
     assert!(angle.abs() > 20. && angle.abs() < 36., "{angle}");
 }
+
+#[test]
+fn driven_vehicle_accelerates_steers_brakes_and_resists_rolling() {
+    let mut d = DataModel::new();
+    let mut w = World::default();
+    let id = block(&mut d, [40., 1.6, 0.]);
+    d.set_property(id, "Size", Value::Vector3([4., 1., 7.]))
+        .unwrap();
+    let car = d.create(C::Vehicle, id).unwrap();
+    let set = |d: &mut DataModel, key, value| d.set_property(car, key, value).unwrap();
+    set(&mut d, "MotorPower", Value::Number(900.));
+    set(&mut d, "MaxSpeed", Value::Number(30.));
+    run(&mut w, &mut d, 120);
+    let start = vector(&d, id, "Position");
+    set(&mut d, "Throttle", Value::Number(1.));
+    run(&mut w, &mut d, 120);
+    let fast = vector(&d, id, "AssemblyLinearVelocity")[2];
+    assert!(
+        vector(&d, id, "Position")[2] < start[2] - 3.,
+        "forward is -Z"
+    );
+    assert!(fast < -5. && fast > -33., "{fast}");
+    set(&mut d, "Steering", Value::Number(0.5));
+    run(&mut w, &mut d, 90);
+    assert!(
+        vector(&d, id, "Position")[0] > start[0] + 0.5,
+        "turns right"
+    );
+    set(&mut d, "Steering", Value::Number(0.));
+    set(&mut d, "Throttle", Value::Number(0.));
+    set(&mut d, "HandBrake", Value::Bool(true));
+    run(&mut w, &mut d, 360);
+    let speed = Vector::from_array(vector(&d, id, "AssemblyLinearVelocity")).length();
+    assert!(speed < 2., "handbrake left {speed}");
+    set(&mut d, "HandBrake", Value::Bool(false));
+    set(&mut d, "RollResistance", Value::Number(3.));
+    d.set_property(id, "AssemblyAngularVelocity", Value::Vector3([0., 0., 3.]))
+        .unwrap();
+    run(&mut w, &mut d, 360);
+    let [x, y, z] = vector(&d, id, "Rotation").map(f32::to_radians);
+    let up = Rotation::from_euler(EulerRot::XYZ, x, y, z) * Vector::Y;
+    assert!(up.y > 0.95, "rolled over: {up:?}");
+}

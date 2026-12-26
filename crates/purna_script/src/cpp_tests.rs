@@ -517,3 +517,24 @@ fn ragdoll_example_builds_a_limited_door_and_toggles_the_player() {
         assert_eq!(d.property(humanoid, "Ragdoll"), Some(&Value::Bool(ragdoll)));
     }
 }
+
+#[test]
+fn car_example_builds_a_drivable_vehicle() {
+    let source = include_str!("../../../examples/cpp/car.cpp");
+    let Some(wasm) = compile("Car", source) else {
+        return;
+    };
+    let mut vm = Runtime::new().unwrap();
+    let mut d = DataModel::new();
+    let ws = d.service(C::Workspace);
+    let logs = vm.run_wasm(&mut d, None, "Car", &wasm);
+    assert!(logs.is_empty(), "{:?}", prints(&logs));
+    let chassis = d.child(ws, "Car").expect("chassis");
+    let vehicle = d.child(chassis, "Vehicle").expect("vehicle");
+    vm.input(&["I", "L", "Space"], [0.; 2]).unwrap();
+    vm.tick(&mut d, 0.1);
+    for (key, value) in [("Throttle", 1.), ("Steering", 1.)] {
+        assert_eq!(d.property(vehicle, key), Some(&Value::Number(value)));
+    }
+    assert_eq!(d.property(vehicle, "HandBrake"), Some(&Value::Bool(true)));
+}

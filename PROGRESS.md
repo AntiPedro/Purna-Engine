@@ -515,3 +515,10 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Kalan: eklem açıları yalnız parça dönüşlerine göre (Attachment yönelimi yok); eski kayıtlı
   projelerin Animate betiği `Ragdoll` denetimi içermez.
 - Doğrulanmadı: yerelde derleme/test yok (CI); ekranda gözle ragdoll ve merdiven denenmedi.
+
+## feat/eksikler — Aşama 2: araç
+
+- Yapıldı: `Vehicle.MotorPower` açıkken gaz, fren, el freni, yumuşak direksiyon, hız sınırı,
+  devrilme direnci; VehicleSeat girişi. Örnek `examples/cpp/car.cpp`, fizik ve C++ testleri.
+- Kalan: görünür tekerlek modeli/dönüşü yok, vites yok.
+- Doğrulanmadı: sürüş hissi elle denenmedi; yalnız CI.

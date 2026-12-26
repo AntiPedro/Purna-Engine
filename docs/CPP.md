@@ -122,3 +122,11 @@ hinge.Set("CollideConnected", false);   // joined parts pass through each other
 Ragdolls need the standard rig (`HumanoidRootPart`, `LowerTorso`, ...). The player also rides
 whatever it stands on, including scripted and rotating platforms.
 Example: `examples/cpp/ragdoll.cpp`.
+
+## Driving
+
+Put a `Vehicle` under an unanchored part and set `MotorPower` above zero. Inputs: `Throttle`
+and `Steering` (-1..1), `HandBrake`. Tuning: `BrakePower`, `MaxSteerAngle` (degrees),
+`SteerSpeed` (degrees/s), `MaxSpeed` (0 = none), `RollResistance` (0..10). The car faces -Z.
+When the chassis is a `VehicleSeat`, the seated player's WASD overrides `Throttle`/`Steering`.
+Example: `examples/cpp/car.cpp`.

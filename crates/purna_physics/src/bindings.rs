@@ -10,6 +10,8 @@ pub(super) struct Bindings {
     joints: BTreeMap<InstanceId, (Spec, ImpulseJointHandle)>,
     cars: BTreeMap<InstanceId, ([f32; 3], f32, f32)>,
     movers: Vec<(InstanceId, InstanceId)>,
+    /// (chassis part, Vehicle) pairs.
+    pub(super) drivers: Vec<(InstanceId, InstanceId)>,
 }
 fn number(d: &DataModel, id: InstanceId, key: &str) -> f32 {
     match d.property(id, key) {
@@ -500,7 +502,10 @@ impl World {
                 }
             }
             self.bindings.cars.insert(part, spec);
-            self.drive(part, n("Force"), n("Steer"), n("Brake"));
+            self.bindings.drivers.push((part, id));
+            if n("MotorPower") <= 0. {
+                self.drive(part, n("Force"), n("Steer"), n("Brake"));
+            }
         }
         for part in old.cars.keys() {
             self.vehicles.remove(part);
