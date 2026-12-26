@@ -900,6 +900,17 @@ fn jump_paths_cross_a_ledge_that_walking_paths_cannot() {
         w.find_path([0., 1., 0.], [0., 1., -20.], &agent, &Default::default())
     };
     assert!(find(0.).is_empty());
+    for z in [-4, -6, -7, -8, -9, -10, -12, -13, -14, -16] {
+        let goal = [0., if (-12..=-8).contains(&z) { 4. } else { 1. }, z as f32];
+        for jump in [0., 5.] {
+            let agent = Agent {
+                jump,
+                ..Default::default()
+            };
+            let path = w.find_path([0., 1., 0.], goal, &agent, &Default::default());
+            eprintln!("z={z} jump={jump}: {path:?}");
+        }
+    }
     let path = find(5.);
     assert!(path.iter().any(|p| (p[1] - 3.).abs() < 0.1), "{path:?}");
 }
