@@ -667,6 +667,7 @@ fn animation_tracks_pose_an_imported_rig() {
     };
     let rig = Rig {
         nodes: vec![RigNode {
+            name: String::new(),
             parent: None,
             translation: [0.; 3],
             rotation: [0., 0., 0., 1.],
@@ -726,6 +727,34 @@ fn animation_tracks_pose_an_imported_rig() {
         d.property(part, "AnimationTime"),
         Some(Value::Number(t)) if *t > 0.3
     ));
+    // A second, half-weight track turns on layered blending; SetIK writes the goal list.
+    let layered = cpp!(
+        r#"
+    auto mesh = w("MeshPart");
+    auto control = mesh.FindFirstChild("AnimationController");
+    auto anim = mesh.FindFirstChild("Animation");
+    auto track = control.Call("LoadAnimation", {anim}).As<I>();
+    track.Call("Play", {0.0});
+    track.Call("AdjustWeight", {0.5, 0.0});
+    purna::SetIK(mesh, {{"Foot", purna::Vector3(1, 2, 3), 0.5f}});
+"#
+    );
+    let mut out = vm.run(&mut d, None, layered);
+    out.extend(vm.tick(&mut d, 0.05));
+    assert!(out.is_empty(), "{out:?}");
+    let Some(Value::Text(layers)) = d.property(part, "AnimationLayers") else {
+        panic!("no layers")
+    };
+    assert_eq!(
+        purna_core::anim::parse_layers(layers).len(),
+        2,
+        "{layers:?}"
+    );
+    let Some(Value::Text(ik)) = d.property(part, "AnimationIK") else {
+        panic!("no goals")
+    };
+    let goals = purna_core::anim::parse_ik(ik);
+    assert_eq!(goals[0].target, [1., 2., 3.]);
 }
 
 #[test]

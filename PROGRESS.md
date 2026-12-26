@@ -522,3 +522,11 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
   devrilme direnci; VehicleSeat girişi. Örnek `examples/cpp/car.cpp`, fizik ve C++ testleri.
 - Kalan: görünür tekerlek modeli/dönüşü yok, vites yok.
 - Doğrulanmadı: sürüş hissi elle denenmedi; yalnız CI.
+
+## feat/eksikler — Aşama 3: animasyon ve IK
+
+- Yapıldı: iz ağırlığı/fade ve öncelik katmanları poza uygulanıyor (`AnimationLayers`);
+  glTF zincirleri için iki kemikli IK (`purna::SetIK`); parça karakterde eğimde ayak yerleşimi.
+- Kalan: kutup (pole) hedefi yok; GPU skinning yolu (editör önizlemesi) karışım/IK uygulamaz;
+  eski içe aktarılan rig'lerde kemik adı yok.
+- Doğrulanmadı: skinned modelde yürü-koş geçişi ve eğimde ayaklar gözle bakılmadı.

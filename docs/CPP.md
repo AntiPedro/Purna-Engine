@@ -130,3 +130,18 @@ and `Steering` (-1..1), `HandBrake`. Tuning: `BrakePower`, `MaxSteerAngle` (degr
 `SteerSpeed` (degrees/s), `MaxSpeed` (0 = none), `RollResistance` (0..10). The car faces -Z.
 When the chassis is a `VehicleSeat`, the seated player's WASD overrides `Throttle`/`Steering`.
 Example: `examples/cpp/car.cpp`.
+
+## Animation blending and IK
+
+Several playing tracks on one rigged MeshPart are blended: equal `Priority` tracks average by
+`AdjustWeight`, a higher priority covers lower ones by its weight on the nodes it animates.
+
+```cpp
+walk.Call("AdjustWeight", {1.0 - run_amount, 0.1});
+run.Call("AdjustWeight", {run_amount, 0.1});
+// Two-bone IK: the node "LeftFoot" and its two parents reach a world position.
+purna::SetIK(mesh, {{"LeftFoot", ground_point, 1.0f}});
+```
+
+Bone names are glTF node names (re-import models saved before this change). The standard
+part-based character plants its feet on slopes and steps through `Avatar` (`FootHeight`, `LegBend`).

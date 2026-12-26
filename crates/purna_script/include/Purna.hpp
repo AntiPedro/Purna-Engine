@@ -613,6 +613,22 @@ struct RaycastParams {
     }
 };
 using OverlapParams = RaycastParams;
+// Two-bone IK on a rigged MeshPart: the chain ending at `bone` reaches the world `target`.
+struct IKGoal {
+    std::string bone;
+    Vector3 target;
+    float weight = 1;
+};
+inline void SetIK(const Instance& mesh, const std::vector<IKGoal>& goals) {
+    std::string text;
+    for (const auto& g : goals) {
+        text += g.bone;
+        for (float n : {g.target.x, g.target.y, g.target.z, g.weight})
+            text += "\t" + std::to_string(n);
+        text += "\n";
+    }
+    mesh.Set("AnimationIK", text);
+}
 enum class NormalId { Right, Top, Back, Left, Bottom, Front };
 enum class AnimationPriority { Idle, Movement, Action, Action2, Action3, Action4, Core };
 enum class Material { Plastic, Wood, Metal, Concrete, Grass, Glass, Neon, Brick, Marble, Asphalt, Basalt, Cardboard, Carpet, CeramicTiles, ClayRoofTiles, Cobblestone, CorrodedMetal, CrackedLava, DiamondPlate, Fabric, Foil, Glacier, Granite, Ground, Ice, LeafyGrass, Leather, Limestone, Mud, Pavement, Pebble, Plaster, Rock, RoofShingles, Rubber, Salt, Sand, Sandstone, Slate, Snow, WoodPlanks };

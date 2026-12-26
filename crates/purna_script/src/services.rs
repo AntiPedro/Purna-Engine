@@ -1080,6 +1080,7 @@ impl Api {
                         *animator,
                         animation,
                         number("TimePosition"),
+                        number("WeightCurrent"),
                     ));
                 }
             } else if self.systems.driven.contains_key(&key) {
@@ -1091,11 +1092,15 @@ impl Api {
                 if self.d.class(part).is_some() {
                     self.d
                         .set_property(part, "AnimationClip", Value::Text(String::new()))?;
+                    self.d
+                        .set_property(part, "AnimationLayers", Value::Text(String::new()))?;
                 }
             }
         }
         playing.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-        for (_, key, animator, animation, time) in playing {
+        let mut mixes: std::collections::BTreeMap<Id, Vec<purna_core::anim::Layer>> =
+            Default::default();
+        for (priority, key, animator, animation, time, weight) in playing {
             let Some(name) = self.clip_name(animation) else {
                 continue;
             };
@@ -1110,6 +1115,15 @@ impl Api {
                 })
                 .collect();
             for &part in &parts {
+                mixes
+                    .entry(part)
+                    .or_default()
+                    .push(purna_core::anim::Layer {
+                        priority,
+                        weight: weight as f32,
+                        time: time as f32,
+                        clip: name.clone(),
+                    });
                 self.d
                     .set_property(part, "AnimationPlaying", Value::Bool(false))?;
                 self.d
@@ -1120,6 +1134,16 @@ impl Api {
             if !parts.is_empty() {
                 self.systems.driven.insert(key, parts);
             }
+        }
+        // A single full-weight track stays on the cheap path through `AnimationClip`.
+        for (part, layers) in mixes {
+            let text = if matches!(layers.as_slice(), [only] if only.weight >= 0.999) {
+                String::new()
+            } else {
+                purna_core::anim::format_layers(&layers)
+            };
+            self.d
+                .set_property(part, "AnimationLayers", Value::Text(text))?;
         }
         Ok(())
     }

@@ -347,19 +347,38 @@ impl World {
     ) -> Option<Geometry> {
         let asset = model.asset(id)?;
         let rig = asset.rig.as_ref()?;
-        let Some(Text(clip)) = model.property(id, "AnimationClip") else {
-            return None;
+        let text = |key| match model.property(id, key) {
+            Some(Text(t)) => t.as_str(),
+            _ => "",
         };
-        if clip.is_empty() {
+        let clip = text("AnimationClip");
+        let (layer_text, ik_text) = (text("AnimationLayers"), text("AnimationIK"));
+        let blended = !layer_text.is_empty() || !ik_text.is_empty();
+        if clip.is_empty() && !blended {
             return None;
         }
         let time = match model.property(id, "AnimationTime") {
             Some(Number(t)) => *t as f32,
             _ => 0.,
         };
+        let vector = |key| match model.property(id, key) {
+            Some(Vector3(v)) => glam::Vec3::from_array(*v),
+            _ => glam::Vec3::ZERO,
+        };
+        let label = if blended {
+            // IK targets are in world space, so the part transform is part of the pose.
+            format!(
+                "{clip}|{layer_text}|{ik_text}|{}|{}|{}",
+                vector("Position"),
+                vector("Rotation"),
+                vector("Size")
+            )
+        } else {
+            clip.to_string()
+        };
         let key = (
             std::sync::Arc::as_ptr(asset) as usize,
-            clip.clone(),
+            label,
             time.to_bits(),
         );
         if let Some((found, geometry)) = self.poses.get(&slot) {
@@ -367,8 +386,35 @@ impl World {
                 return Some(geometry.clone());
             }
         }
-        let geometry: Geometry =
-            std::sync::Arc::new(purna_render::animation::pose(rig, clip, time)?);
+        let geometry: Geometry = std::sync::Arc::new(if blended {
+            let mut layers = purna_core::anim::parse_layers(layer_text);
+            if layers.is_empty() && !clip.is_empty() {
+                layers.push(purna_core::anim::Layer {
+                    priority: 0.,
+                    weight: 1.,
+                    time,
+                    clip: clip.to_string(),
+                });
+            }
+            let r = vector("Rotation") * (std::f32::consts::PI / 180.);
+            let turn = glam::Quat::from_euler(glam::EulerRot::XYZ, r.x, r.y, r.z);
+            let (position, size) = (
+                vector("Position"),
+                vector("Size").max(glam::Vec3::splat(0.01)),
+            );
+            let goals = purna_core::anim::parse_ik(ik_text);
+            let goals: Vec<_> = goals
+                .iter()
+                .map(|g| purna_render::blend::Goal {
+                    bone: &g.bone,
+                    target: turn.inverse() * (glam::Vec3::from_array(g.target) - position) / size,
+                    weight: g.weight,
+                })
+                .collect();
+            purna_render::blend::pose_blended(rig, &layers, &goals)?
+        } else {
+            purna_render::animation::pose(rig, clip, time)?
+        });
         self.poses.insert(slot, (key, geometry.clone()));
         Some(geometry)
     }

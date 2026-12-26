@@ -2349,6 +2349,8 @@ const TERRAIN_PROPS: &[PropDef] = &[text("Voxels", "Data", "")];
 /// Purna: the clip of an imported rig and the moment shown; `AnimationPlaying` loops it in Play.
 const MESH_ANIMATION_PROPS: &[PropDef] = &[
     text("AnimationClip", "Animation", ""),
+    text("AnimationLayers", "Animation", ""),
+    text("AnimationIK", "Animation", ""),
     num("AnimationTime", "Animation", 0.),
     flag("AnimationPlaying", "Animation", false),
     flag("AnimationLooped", "Animation", true),
