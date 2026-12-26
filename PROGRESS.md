@@ -482,3 +482,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Ubuntu CI yeni eklem kapatma testini yakaladı. Oluşturma ve güncelleme aynı sınıf kontrollerini kullanıyor. Test korundu.
 
 - Windows ana iş parçacığında boş sahne ve Baseplate için Play, Pause, devam, Stop ve geri yükleme denetimi eklendi. Paketleme öncesi GitHub Actions çalıştırır.
+
+- Windows çökme dökümünde ana iş parçacığının yığını tükenmiş. Wasmi portable-dispatch Windows için açıldı. Yerel derleme yapılmadı.

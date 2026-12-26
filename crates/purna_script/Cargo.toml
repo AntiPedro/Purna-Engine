@@ -9,11 +9,18 @@ serde_json = "1"
 getrandom = "0.4"
 purna_physics = {path="../purna_physics"}
 glam = "=0.33.12"
-wasmi = "2.0.6"
 sha2 = { version = "0.11.3", default-features = false }
 flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }
 tar = { version = "0.4.47", default-features = false }
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
+
+# Optimized Windows builds can retain a native frame per Wasm instruction.
+# Use the interpreter loop there so instruction count cannot exhaust the main stack.
+[target.'cfg(windows)'.dependencies]
+wasmi = { version = "2.0.6", features = ["portable-dispatch"] }
+
+[target.'cfg(not(windows))'.dependencies]
+wasmi = "2.0.6"
 
 [dev-dependencies]
 wat = "1.264.0"
