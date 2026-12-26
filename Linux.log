@@ -2,26 +2,26 @@ test audio::silent_scene_never_opens_native_audio ... ok
 test audio::voices_follow_the_simulation ... ok
 test audio::effects::every_insert_changes_a_signal_and_can_be_bypassed ... ok
 test camera_sequence_controls_position_and_lens_in_play ... ok
-test example_tests::color_code_accepts_the_sequence ... ok
 test example_tests::coin_rush_collects_every_coin ... ok
+test example_tests::color_code_accepts_the_sequence ... ok
 test example_tests::obby_finishes ... ok
 test example_tests::gate_puzzle_opens_and_solves ... ok
 test example_tests::laser_dash_resets_on_hit_and_wins ... ok
 test native_controls_motion_camera_and_jump ... ok
 test net::tests::join_replicate_predict_and_leave ... ok
-test net::tests::server_ignores_cheating_input ... ok
-test net::tests::track_interpolates_and_holds_still_objects ... ok
 test example_tests::relay_run_visits_beacons_in_order ... ok
+test net::tests::track_interpolates_and_holds_still_objects ... ok
+test net::tests::server_ignores_cheating_input ... ok
 test paused_play_clears_frame_timings ... ok
 test play_cost ... ignored, benchmark
 test example_tests::patrol_lab_walks_around_the_barrier_and_returns ... ok
 test simulation_pause_and_restore ... ok
 test six_templates_boot_with_real_character ... ok
 test example_tests::editor_starters_play_without_errors ... ok
-test remote_events_and_prompts_cross_the_server_client_boundary ... ok
 test network::emulation_delays_reliable_and_drops_only_unreliable ... ok
+test remote_events_and_prompts_cross_the_server_client_boundary ... ok
 
-test result: ok. 23 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 15.51s
+test result: ok. 23 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 11.67s
 
      Running unittests src/lib.rs (target/debug/build/purna_script/621416566723f691/out/purna_script-621416566723f691)
 
@@ -31,12 +31,12 @@ test class_tests::blast_hits_once_and_thrusters_persist ... ok
 test class_tests::animator_loads_tracks_that_play_loop_and_end ... ok
 test class_tests::animation_tracks_pose_an_imported_rig ... ok
 test class_tests::class_rules_and_persistence ... ok
-test class_tests::bounded_numbers_round_clamp_and_reload ... ok
 test class_tests::brush_only_recolors_existing_voxels_from_cpp ... ok
+test class_tests::bounded_numbers_round_clamp_and_reload ... ok
 test class_tests::bursts_keep_their_origin_until_their_lifetime_expires ... ok
 test class_tests::cpp_body_movers_roundtrip ... ok
-test class_tests::cpp_controls_responsive_hud_limits ... ok
 test class_tests::cpp_curves_animate_after_save_and_emit_markers ... ok
+test class_tests::cpp_controls_responsive_hud_limits ... ok
 test class_tests::cpp_mounts_legacy_and_axis_joints ... ok
 test class_tests::cpp_scripts_control_fog_and_atmosphere ... ok
 test class_tests::cpp_vehicle_tuning_survives_reload ... ok
@@ -67,16 +67,16 @@ test cpp_tests::animator_step_and_fade_are_owned_by_the_animator ... ok
 test cpp_tests::big_world_example_builds_the_field_and_toggles_streaming ... ok
 test cpp_tests::car_example_builds_a_drivable_vehicle ... ok
 test cpp_tests::chaser_example_walks_around_the_wall_to_the_player ... ok
-test cpp_tests::default_script_source_is_compilable_cpp ... ok
 test cpp_tests::cpp_script_drives_the_scene ... ok
+test cpp_tests::default_script_source_is_compilable_cpp ... ok
 test cpp_tests::cpp_remote_event_crosses_server_and_client ... ok
 test cpp_tests::disconnected_slots_are_reused ... ok
 test cpp_tests::host_abi_from_raw_wasm ... ok
 test cpp_tests::interpreter_speed ... ignored, benchmark
 test cpp_tests::detects_cpp_sources ... ok
-test cpp_tests::graphics_example_switches_lighting_options ... ok
-test cpp_tests::play_build_skips_disabled_scripts_and_respects_run_context ... ok
 test cpp_tests::compile_errors_runtime_errors_and_limits_are_reported ... ok
+test cpp_tests::play_build_skips_disabled_scripts_and_respects_run_context ... ok
+test cpp_tests::graphics_example_switches_lighting_options ... ok
 test cpp_tests::npc_example_move_to_jumps_the_wall ... ok
 test cpp_tests::particle_example_creates_the_four_effects ... ok
 test cpp_tests::tick_cost ... ignored, benchmark
@@ -120,28 +120,28 @@ test tests::proximity_prompts_trigger_after_their_hold_duration ... ok
 test tests::metadata_and_vm_context ... ok
 test tests::reflected_base_and_invalid_member ... ok
 test tests::remote_events_loop_back_in_one_vm ... ok
-test tests::script_instance_cap_blocks_new_and_clone ... ok
 test tests::remote_events_cross_between_bridged_vms ... ok
+test tests::script_instance_cap_blocks_new_and_clone ... ok
 test tests::seats_seat_the_player_and_release_on_jump ... ok
 test tests::services_advance_on_simulation_time ... ok
-test tests::session::interrupts_loop ... ok
 test tests::session::typed_cpp_and_update ... ok
+test tests::session::interrupts_loop ... ok
 test tests::shape_queries_and_part_data ... ok
 test tests::syntax_check ... ok
 test tests::simulation_signal_order ... ok
 test tests::supported_constructors_and_material_ids ... ok
 test tests::tools_are_picked_up_hotbar_equipped_and_dropped ... ok
-test tests::starter_round_trip_and_controls ... ok
-test tests::transforms_round_trip ... ok
 test tests::tools_equip_activate_and_unequip ... ok
+test tests::transforms_round_trip ... ok
+test tests::starter_round_trip_and_controls ... ok
 test tests::value_objects_fire_changed_and_round ... ok
 test timeline::step_smooth_and_unwrapped_euler_interpolation ... ok
 test timeline::transition_shapes_and_unsorted_duplicate_times ... ok
-test tests::vehicle_seats_report_throttle_and_steer ... ok
 test tests::weld_parts_read_back_as_instances_and_survive_renames ... ok
+test tests::vehicle_seats_report_throttle_and_steer ... ok
 test tests::workspace_queries_observe_script_writes ... ok
 
-test result: ok. 112 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 125.95s
+test result: ok. 112 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 95.65s
 
    Doc-tests purna_ai
 
