@@ -7,8 +7,15 @@ use purna_gfx::wgpu::*;
 pub(crate) struct Gpu {
     pub d: Device,
     pub q: Queue,
+    // Release only after the device and queue. Concurrent adapter teardown can
+    // crash the software Vulkan driver even between unrelated offscreen tests.
+    _exclusive: std::sync::MutexGuard<'static, ()>,
 }
 pub(crate) fn gpu() -> Option<Gpu> {
+    static DEVICE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let exclusive = DEVICE_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let instance = Instance::default();
     let found = pollster::block_on(instance.request_adapter(&RequestAdapterOptions::default()))
         .and_then(|a| {
@@ -29,7 +36,11 @@ pub(crate) fn gpu() -> Option<Gpu> {
         );
         eprintln!("SKIPPED GPU test: no adapter");
     }
-    found.map(|(d, q)| Gpu { d, q })
+    found.map(|(d, q)| Gpu {
+        d,
+        q,
+        _exclusive: exclusive,
+    })
 }
 /// Draw and read the colour target back as tightly packed RGBA.
 pub(crate) fn render(

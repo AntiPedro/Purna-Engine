@@ -675,3 +675,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Ekran görüntüsündeki yüzen ince su yüzeyi için yan/alt yüzeyler, küçük su hacminde sakin dalga ve SpawnLocation dışına yerleştirme. Eski sahneler Properties içinden taşınabilir. Su hazırlığı timer ödüncünden önce yapılır.
 
 - Water: ana dalga katsayıları renderer ve Rapier için ortak. Düz sabit zeminde sınırlı dikdörtgen yayılım, duvar sınırı ve hacim testi. Eğime akış yok. FFT ince detayı görsel.
+
+- Tekil Vulkan ve fizik kontrolleri geçti. Paralel renderer testlerindeki SIGSEGV için GPU test cihazı ömürleri seri hale getirildi. Testler ve doğrulamalar korunuyor.
