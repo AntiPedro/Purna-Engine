@@ -406,3 +406,30 @@ fn wedge_and_truss_classes_are_solid() {
         assert!(y > 0. && y < 7., "{class:?} {y}");
     }
 }
+
+#[test]
+fn zero_gravity_and_drag_can_change_in_play() {
+    let mut d = DataModel::new();
+    let mut w = World::default();
+    let id = block(&mut d, [0., 50., 0.]);
+    for (key, value) in [
+        ("GravityScale", 0.),
+        ("LinearDamping", 10.),
+        ("AngularDamping", 10.),
+    ] {
+        d.set_property(id, key, Value::Number(value)).unwrap();
+    }
+    for key in &KEYS[2..] {
+        d.set_property(id, key, Value::Vector3([10., 0., 0.]))
+            .unwrap();
+    }
+    run(&mut w, &mut d, 30);
+    assert!((vector(&d, id, "Position")[1] - 50.).abs() < 0.01);
+    for key in &KEYS[2..] {
+        assert!(vector(&d, id, key)[0].abs() < 3.);
+    }
+    d.set_property(id, "GravityScale", Value::Number(1.))
+        .unwrap();
+    run(&mut w, &mut d, 30);
+    assert!(vector(&d, id, "Position")[1] < 49.);
+}

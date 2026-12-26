@@ -961,3 +961,26 @@ fn part_markers_persist_from_cpp() {
         assert_eq!(saved.property(child, "Thickness"), Some(&Value::Number(4.)));
     }
 }
+
+#[test]
+fn body_controls_survive_cpp_round_trip() {
+    let mut d = DataModel::new();
+    let mut vm = Runtime::new().unwrap();
+    let src = cpp!(
+        r#"
+ auto p=make("Part");
+ p["Name"]="Float";
+ p["GravityScale"]=0;
+ p["LinearDamping"]=2;
+ p["AngularDamping"]=3;
+ P(num(p,"GravityScale"),num(p,"LinearDamping"),num(p,"AngularDamping"));
+ "#
+    );
+    assert_eq!(vm.run(&mut d, None, src), [Message::Print("0 2 3".into())]);
+    let saved = DataModel::from_purna(&d.to_purna().unwrap()).unwrap();
+    let part = saved.child(saved.service(C::Workspace), "Float").unwrap();
+    assert_eq!(
+        saved.property(part, "GravityScale"),
+        Some(&Value::Number(0.))
+    );
+}

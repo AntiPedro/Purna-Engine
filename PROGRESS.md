@@ -464,3 +464,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 
 - Aynada görünen yüzeyler artık güneş gölgesi alıyor; güneş gölgesi kenarları 3x3 örneklemeyle yumuşatıldı.
 - Yerelde derlenmedi; doğrulama CI'da. Ekranda gözle kontrol edilmedi.
+
+- Parça bazında GravityScale ve doğrusal/açısal sönümleme, fizik ve C++ kayıt testleri eklendi. Doğrulama CI üzerinde.

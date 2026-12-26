@@ -635,6 +635,12 @@ impl World {
                 true,
             );
             rb.lock_rotations(me, true);
+            let gravity = number("GravityScale", 1.).clamp(-10., 10.);
+            if rb.gravity_scale() != gravity {
+                rb.set_gravity_scale(gravity, true);
+            }
+            rb.set_linear_damping(number("LinearDamping", 0.).clamp(0., 100.));
+            rb.set_angular_damping(number("AngularDamping", 0.).clamp(0., 100.));
             let state = KEYS.map(|k| vector(d, id, k).map(|v| if v.is_finite() { v } else { 0. }));
             let changed = |i: usize| link.last.is_none_or(|last| last[i] != state[i]);
             if changed(0) {

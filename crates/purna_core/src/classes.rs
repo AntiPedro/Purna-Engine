@@ -1136,6 +1136,9 @@ const PART_PROPS: &[PropDef] = &[
     p("UseMaterialPhysics", "Physics", PropKind::Bool(false)),
     p("Massless", "Physics", PropKind::Bool(false)),
     p("Density", "Physics", PropKind::Number(1.0)),
+    num("GravityScale", "Physics", 1.),
+    num("LinearDamping", "Physics", 0.),
+    num("AngularDamping", "Physics", 0.),
     p("Friction", "Physics", PropKind::Number(0.5)),
     p("Elasticity", "Physics", PropKind::Number(0.0)),
     p(
