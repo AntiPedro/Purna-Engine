@@ -191,6 +191,7 @@ fn fs(input:V,@builtin(front_facing) front:bool)->@location(0) vec4f{
       ruv=suv; hit=behind_at(suv)*METRES;
     }
     let thick=min(distance(i.world,hit),80.0);
+    let behind=textureSampleLevel(t_scene,s_clamp,ruv,0.0).rgb;
     let trans = exp(-thick * vec3f(0.38, 0.11, 0.075) / clarity);
     let body = vec3f(0.004, 0.036, 0.058) * (0.5 + 0.9 * max(dot(N, sun_dir), 0.0) * sun_up + 0.3) * daylight;
     var refr = behind * trans + body * (1.0 - trans);

@@ -665,3 +665,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Water: AntiPedro/Water yüzey, köpük ve ripple kodu uyarlandı. Sabit fizik adımında darbe, yayılma, sürüklenme ve kaldırma hesabı. FFT hızı ilk Water'dan ortak, en fazla dört görünür hacim. Doğrulama CI'da.
 
 - Properties: Water hazır ayarları ve tam dosya yolu ile doku gömme. PNG/JPG yolu ve kaydetme testi eklendi.
+
+- Vulkan CI: kırılma için sahne rengi okuması geri eklendi. LOD ve streaming artık world ölçeğini kullanıyor.

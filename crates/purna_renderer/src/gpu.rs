@@ -903,8 +903,18 @@ impl Renderer {
             let height = self.size[1];
             // Projected radius in pixels, or `None` outside the streamed region.
             let on_screen = |i: usize| {
-                let half = world.local_half(i).max_element();
-                let distance = world.transforms[i].w_axis.truncate().distance(camera.eye);
+                // LOD and streaming use world studs, not the unit primitive's mesh bounds.
+                let transform = self
+                    .display
+                    .get(i)
+                    .copied()
+                    .flatten()
+                    .map_or(world.transforms[i], |p| p.0);
+                let local = world.local_half(i);
+                let half = (transform.x_axis.truncate().length() * local.x)
+                    .max(transform.y_axis.truncate().length() * local.y)
+                    .max(transform.z_axis.truncate().length() * local.z);
+                let distance = transform.w_axis.truncate().distance(camera.eye);
                 if streaming.is_some_and(|radius| distance - half > radius) {
                     return None;
                 }
