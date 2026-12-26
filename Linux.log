@@ -1,5 +1,5 @@
-test audio::voices_follow_the_simulation ... ok
 test audio::silent_scene_never_opens_native_audio ... ok
+test audio::voices_follow_the_simulation ... ok
 test audio::effects::every_insert_changes_a_signal_and_can_be_bypassed ... ok
 test camera_sequence_controls_position_and_lens_in_play ... ok
 test example_tests::color_code_accepts_the_sequence ... ok
@@ -18,10 +18,10 @@ test example_tests::patrol_lab_walks_around_the_barrier_and_returns ... ok
 test simulation_pause_and_restore ... ok
 test six_templates_boot_with_real_character ... ok
 test example_tests::editor_starters_play_without_errors ... ok
-test network::emulation_delays_reliable_and_drops_only_unreliable ... ok
 test remote_events_and_prompts_cross_the_server_client_boundary ... ok
+test network::emulation_delays_reliable_and_drops_only_unreliable ... ok
 
-test result: ok. 23 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 22.64s
+test result: ok. 23 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 15.51s
 
      Running unittests src/lib.rs (target/debug/build/purna_script/621416566723f691/out/purna_script-621416566723f691)
 
@@ -43,8 +43,8 @@ test class_tests::cpp_vehicle_tuning_survives_reload ... ok
 test class_tests::effect_and_decal_classes_hold_roblox_properties_and_references ... ok
 test class_tests::effects_surface_light_and_animation_controller_are_scriptable ... ok
 test class_tests::gradient_and_world_guis_are_scriptable ... ok
-test class_tests::host_gui_signals_reach_cpp_listeners ... ok
 test class_tests::gui_classes_are_scriptable_and_report_absolute_geometry ... ok
+test class_tests::host_gui_signals_reach_cpp_listeners ... ok
 test class_tests::http_service_json_guid_and_url_encoding ... ok
 test class_tests::mirror_properties_are_saved_from_cpp ... ok
 test class_tests::new_classes_work_from_cpp_scripts ... ok
@@ -59,10 +59,10 @@ test class_tests::shields_damage_body_colors_and_highlights_are_scriptable ... o
 test class_tests::sky_appearance_team_and_sound_service_are_scriptable ... ok
 test class_tests::sound_insert_chain_round_trip ... ok
 test class_tests::sound_plays_pauses_resumes_loops_and_ends ... ok
-test class_tests::texture_fields_from_cpp ... ok
-test cpp_tests::bad_wasm_is_an_error_not_a_panic ... ok
-test class_tests::visual_mesh_switches_from_cpp ... ok
 test class_tests::terrain_is_filled_and_read_from_cpp ... ok
+test cpp_tests::bad_wasm_is_an_error_not_a_panic ... ok
+test class_tests::texture_fields_from_cpp ... ok
+test class_tests::visual_mesh_switches_from_cpp ... ok
 test cpp_tests::animator_step_and_fade_are_owned_by_the_animator ... ok
 test cpp_tests::big_world_example_builds_the_field_and_toggles_streaming ... ok
 test cpp_tests::car_example_builds_a_drivable_vehicle ... ok
@@ -82,8 +82,8 @@ test cpp_tests::particle_example_creates_the_four_effects ... ok
 test cpp_tests::tick_cost ... ignored, benchmark
 test destroyed_children_lose_listeners_and_focus ... ok
 test diagnostics::compiler_output_becomes_positions ... ok
-test cpp_tests::ragdoll_example_builds_a_limited_door_and_toggles_the_player ... ok
 test cpp_tests::script_instance_runs_through_start_and_survives_save ... ok
+test cpp_tests::ragdoll_example_builds_a_limited_door_and_toggles_the_player ... ok
 test error_text::tests::callback_errors_show_their_cause ... ok
 test error_text::tests::prefix_and_traceback_are_removed ... ok
 test number_format::tests::f32_noise_is_hidden ... ok
@@ -120,28 +120,28 @@ test tests::proximity_prompts_trigger_after_their_hold_duration ... ok
 test tests::metadata_and_vm_context ... ok
 test tests::reflected_base_and_invalid_member ... ok
 test tests::remote_events_loop_back_in_one_vm ... ok
-test tests::remote_events_cross_between_bridged_vms ... ok
 test tests::script_instance_cap_blocks_new_and_clone ... ok
+test tests::remote_events_cross_between_bridged_vms ... ok
 test tests::seats_seat_the_player_and_release_on_jump ... ok
 test tests::services_advance_on_simulation_time ... ok
-test tests::session::typed_cpp_and_update ... ok
 test tests::session::interrupts_loop ... ok
+test tests::session::typed_cpp_and_update ... ok
 test tests::shape_queries_and_part_data ... ok
 test tests::syntax_check ... ok
 test tests::simulation_signal_order ... ok
 test tests::supported_constructors_and_material_ids ... ok
 test tests::tools_are_picked_up_hotbar_equipped_and_dropped ... ok
+test tests::starter_round_trip_and_controls ... ok
 test tests::transforms_round_trip ... ok
 test tests::tools_equip_activate_and_unequip ... ok
-test tests::starter_round_trip_and_controls ... ok
 test tests::value_objects_fire_changed_and_round ... ok
 test timeline::step_smooth_and_unwrapped_euler_interpolation ... ok
 test timeline::transition_shapes_and_unsorted_duplicate_times ... ok
 test tests::vehicle_seats_report_throttle_and_steer ... ok
-test tests::workspace_queries_observe_script_writes ... ok
 test tests::weld_parts_read_back_as_instances_and_survive_renames ... ok
+test tests::workspace_queries_observe_script_writes ... ok
 
-test result: ok. 112 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 184.37s
+test result: ok. 112 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 125.95s
 
    Doc-tests purna_ai
 
