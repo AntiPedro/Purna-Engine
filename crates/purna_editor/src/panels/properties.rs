@@ -68,6 +68,116 @@ impl Editor {
         });
         ui.separator();
     }
+    fn capture_pose(
+        &mut self,
+        seq: InstanceId,
+        part: InstanceId,
+        time: f64,
+    ) -> std::result::Result<(), purna_core::CoreError> {
+        let mut m = self.model.clone();
+        let existing = m
+            .children(seq)
+            .iter()
+            .copied()
+            .find(|&k| m.property(k, "Time") == Some(&Value::Number(time)));
+        let key = if let Some(k) = existing {
+            k
+        } else {
+            let k = m.create(C::Keyframe, seq)?;
+            m.set_property(k, "Time", Value::Number(time))?;
+            m.set_name(k, &format!("Key {time:.3}"))?;
+            k
+        };
+        for (index, property) in ["Position", "Rotation", "Size"].into_iter().enumerate() {
+            let Some(value) = m.property(part, property).cloned() else {
+                continue;
+            };
+            let existing = m.children(key).iter().copied().find(|&k| {
+                m.class(k) == Some(C::Pose)
+                    && m.property(k, "Channel") == Some(&Value::Enum(index))
+                    && m.property(k, "Time") == Some(&Value::Number(0.))
+            });
+            let pose = if let Some(p) = existing {
+                p
+            } else {
+                let p = m.create(C::Pose, key)?;
+                m.set_name(p, property)?;
+                m.set_property(p, "Channel", Value::Enum(index))?;
+                p
+            };
+            m.set_property(pose, "Vector", value)?;
+        }
+        self.model = m;
+        Ok(())
+    }
+    fn apply_pose(
+        &mut self,
+        seq: InstanceId,
+        part: InstanceId,
+        time: f64,
+    ) -> std::result::Result<(), purna_core::CoreError> {
+        let mut m = self.model.clone();
+        for (key, value) in purna_script::sample_timeline(&m, seq, time) {
+            m.set_property(part, key, value)?;
+        }
+        self.model = m;
+        Ok(())
+    }
+    fn pose_controls(&mut self, ui: &mut Ui, seq: InstanceId, sequence: bool) {
+        let Some(part) = self.model.parent(seq) else {
+            return;
+        };
+        let Some(Value::Number(duration)) = self.model.property(seq, "Duration") else {
+            return;
+        };
+        let duration = duration.clamp(0.001, 86400.);
+        let cursor = ui.make_persistent_id(("pose_time", seq));
+        let mut time = ui
+            .data(|d| d.get_temp::<f64>(cursor))
+            .unwrap_or_default()
+            .clamp(0., duration);
+        egui::Frame::group(ui.style()).show(ui, |ui| {
+            kit::caption(ui, tr("Pose editor"));
+            ui.add(
+                egui::Slider::new(&mut time, 0.0..=duration)
+                    .suffix(" s")
+                    .fixed_decimals(3),
+            );
+            if sequence {
+                ui.horizontal_wrapped(|ui| {
+                    let mut times: Vec<_> = self
+                        .model
+                        .children(seq)
+                        .iter()
+                        .filter_map(|&child| match self.model.property(child, "Time") {
+                            Some(Value::Number(v)) => Some(*v),
+                            _ => None,
+                        })
+                        .collect();
+                    times.sort_by(f64::total_cmp);
+                    for at in times {
+                        if ui
+                            .selectable_label(time == at, format!("{at:.3}"))
+                            .clicked()
+                        {
+                            time = at.clamp(0., duration);
+                        }
+                    }
+                });
+            }
+            ui.data_mut(|d| d.insert_temp(cursor, time));
+            ui.horizontal_wrapped(|ui| {
+                if sequence && ui.button(tr("Record transform")).clicked() {
+                    let result = self.capture_pose(seq, part, time);
+                    self.changed(result);
+                }
+                if !self.model.children(seq).is_empty() && ui.button(tr("Apply pose")).clicked() {
+                    let result = self.apply_pose(seq, part, time);
+                    self.changed(result);
+                }
+            });
+        });
+    }
     fn clip_controls(&mut self, ui: &mut Ui, id: InstanceId) {
         let Some(asset) = self.model.asset(id).cloned() else {
             return;
@@ -224,6 +334,13 @@ impl Editor {
                     .all(|&other| self.model.class(other).is_some_and(C::is_base_part))
             {
                 self.finish_controls(ui, id);
+            }
+            if matches!(class, C::KeyframeSequence | C::CurveAnimation)
+                && !multiple
+                && q.is_empty()
+                && self.play.is_none()
+            {
+                self.pose_controls(ui, id, class == C::KeyframeSequence);
             }
             if class == C::MeshPart && !multiple && q.is_empty() {
                 self.clip_controls(ui, id);
@@ -480,5 +597,34 @@ fn finish_presets_undo_together() -> Result<()> {
             Some(&Value::Number(0.))
         );
     }
+    Ok(())
+}
+
+#[test]
+fn pose_capture_updates_existing_keys_and_undoes_as_one_edit() -> Result<()> {
+    let mut e = Editor::default();
+    let p = e.model.create(C::Part, e.model.service(C::Workspace))?;
+    let seq = e.model.create(C::KeyframeSequence, p)?;
+    e.model
+        .set_property(p, "Position", Value::Vector3([1.; 3]))?;
+    e.capture_pose(seq, p, 0.)?;
+    e.model
+        .set_property(p, "Position", Value::Vector3([7.; 3]))?;
+    e.capture_pose(seq, p, 1.)?;
+    e.model
+        .set_property(p, "Position", Value::Vector3([9.; 3]))?;
+    e.capture_pose(seq, p, 1.)?;
+    assert_eq!(e.model.children(seq).len(), 2);
+    e.model.begin_edit();
+    e.apply_pose(seq, p, 0.5)?;
+    assert_eq!(
+        e.model.property(p, "Position"),
+        Some(&Value::Vector3([5.; 3]))
+    );
+    e.model.end_edit().apply(&mut e.model);
+    assert_eq!(
+        e.model.property(p, "Position"),
+        Some(&Value::Vector3([9.; 3]))
+    );
     Ok(())
 }

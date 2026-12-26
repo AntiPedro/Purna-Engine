@@ -26,6 +26,7 @@ pub use services::{particle_origin, ParticleBatch};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
+pub use timeline::sample_timeline;
 
 #[derive(Debug, PartialEq)]
 pub enum Message {

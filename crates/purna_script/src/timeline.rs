@@ -41,6 +41,77 @@ fn sample(keys: &mut [KeyPoint], time: f64, mode: usize) -> Vec3 {
     }
     from.vector.lerp(to.vector, t)
 }
+/// Sample a part animation at an exact editor cursor position without firing markers.
+pub fn sample_timeline(m: &DataModel, id: InstanceId, time: f64) -> Vec<(&'static str, Value)> {
+    let Some(Value::Number(length)) = m.property(id, "Duration") else {
+        return Vec::new();
+    };
+    let length = length.clamp(0.001, 86400.);
+    evaluate(m, id, time.clamp(0., length), length, |_, _| {})
+}
+fn evaluate(
+    m: &DataModel,
+    id: InstanceId,
+    time: f64,
+    length: f64,
+    mut marker: impl FnMut(InstanceId, f64),
+) -> Vec<(&'static str, Value)> {
+    let number = |id, k: &str| match m.property(id, k) {
+        Some(Value::Number(n)) => *n,
+        _ => 0.,
+    };
+    let mut out = Vec::new();
+    let mode = gui::choice(m, id, "Interpolation", 0);
+    let mut tracks = Tracks::new();
+    for &group in m.children(id) {
+        let Some(kind) = m.class(group) else {
+            continue;
+        };
+        if !gui::flag(m, group, "Enabled", true) {
+            continue;
+        }
+        let base = number(group, "Time");
+        for &point in m.children(group) {
+            let at = (base + number(point, "Time")).clamp(0., length);
+            let Some(class) = m.class(point) else {
+                continue;
+            };
+            if class == C::KeyframeMarker {
+                marker(point, at);
+                continue;
+            }
+            let channel = gui::choice(m, point, "Channel", 0);
+            let (key, vector) = if class == C::NumberPose {
+                (
+                    ["Transparency", "Reflectance", "ReflectionRoughness"][channel],
+                    Vec3::splat(number(point, "Value") as f32),
+                )
+            } else {
+                let key = match kind {
+                    C::RotationCurve | C::EulerRotationCurve => "Rotation",
+                    C::ValueCurve => "Color",
+                    _ => ["Position", "Rotation", "Size", "Color"][channel],
+                };
+                (key, Vec3::from(gui::vector(m, point, "Vector")))
+            };
+            tracks.entry(key).or_default().push(KeyPoint {
+                time: at,
+                vector,
+                rotation: key == "Rotation" && kind != C::EulerRotationCurve,
+            });
+        }
+    }
+    for (key, mut points) in tracks {
+        let value = sample(&mut points, time, mode);
+        let v = match key {
+            "Color" => Value::Color3(value.clamp(Vec3::ZERO, Vec3::ONE).to_array()),
+            "Position" | "Rotation" | "Size" => Value::Vector3(value.to_array()),
+            _ => Value::Number(value.x.clamp(0., 1.) as f64),
+        };
+        out.push((key, v));
+    }
+    out
+}
 impl Api {
     fn timeline_write(&mut self, id: InstanceId, key: &str, v: Value) -> ApiResult<()> {
         if self.d.property(id, key).is_some_and(|old| *old != v) {
@@ -63,73 +134,30 @@ impl Api {
             (start + delta).clamp(0., length)
         };
         let time = if looping { end.rem_euclid(length) } else { end };
-        let mode = gui::choice(&self.d, id, "Interpolation", 0);
-        let mut tracks = Tracks::new();
         let mut count = 0.;
         let mut last = None;
-        for &group in self.d.children(id) {
-            let Some(kind) = self.d.class(group) else {
-                continue;
-            };
-            if !gui::flag(&self.d, group, "Enabled", true) {
-                continue;
-            }
-            let base = self.num(group, "Time");
-            for &point in self.d.children(group) {
-                let at = (base + self.num(point, "Time")).clamp(0., length);
-                let Some(class) = self.d.class(point) else {
-                    continue;
-                };
-                if class == C::KeyframeMarker {
-                    let crossings = if looping {
-                        if delta > 0. {
-                            ((end - at) / length).floor() - ((start - at) / length).floor()
-                        } else {
-                            ((start - at) / length).ceil() - ((end - at) / length).ceil()
-                        }
-                    } else if (start < at && at <= end) || (end <= at && at < start) {
-                        1.
-                    } else {
-                        0.
-                    };
-                    if crossings > 0. {
-                        count += crossings;
-                        let age = if delta > 0. { end - at } else { at - end };
-                        let age = if looping { age.rem_euclid(length) } else { age };
-                        if last.is_none_or(|(before, _)| age <= before) {
-                            last = Some((age, point));
-                        }
-                    }
-                    continue;
-                }
-                let channel = gui::choice(&self.d, point, "Channel", 0);
-                let (key, vector) = if class == C::NumberPose {
-                    (
-                        ["Transparency", "Reflectance", "ReflectionRoughness"][channel],
-                        Vec3::splat(self.num(point, "Value") as f32),
-                    )
+        let values = evaluate(&self.d, id, time, length, |point, at| {
+            let crossings = if looping {
+                if delta > 0. {
+                    ((end - at) / length).floor() - ((start - at) / length).floor()
                 } else {
-                    let key = match kind {
-                        C::RotationCurve | C::EulerRotationCurve => "Rotation",
-                        C::ValueCurve => "Color",
-                        _ => ["Position", "Rotation", "Size", "Color"][channel],
-                    };
-                    (key, Vec3::from(gui::vector(&self.d, point, "Vector")))
-                };
-                tracks.entry(key).or_default().push(KeyPoint {
-                    time: at,
-                    vector,
-                    rotation: key == "Rotation" && kind != C::EulerRotationCurve,
-                });
-            }
-        }
-        for (key, mut points) in tracks {
-            let value = sample(&mut points, time, mode);
-            let v = match key {
-                "Color" => Value::Color3(value.clamp(Vec3::ZERO, Vec3::ONE).to_array()),
-                "Position" | "Rotation" | "Size" => Value::Vector3(value.to_array()),
-                _ => Value::Number(value.x.clamp(0., 1.) as f64),
+                    ((start - at) / length).ceil() - ((end - at) / length).ceil()
+                }
+            } else if (start < at && at <= end) || (end <= at && at < start) {
+                1.
+            } else {
+                0.
             };
+            if crossings > 0. {
+                count += crossings;
+                let age = if delta > 0. { end - at } else { at - end };
+                let age = if looping { age.rem_euclid(length) } else { age };
+                if last.is_none_or(|(before, _)| age <= before) {
+                    last = Some((age, point));
+                }
+            }
+        });
+        for (key, v) in values {
             self.timeline_write(target, key, v)?;
         }
         if let Some((_, marker)) = last {
