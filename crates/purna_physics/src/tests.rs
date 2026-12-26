@@ -903,3 +903,45 @@ fn jump_paths_cross_a_ledge_that_walking_paths_cannot() {
     let path = find(5.);
     assert!(path.iter().any(|p| (p[1] - 3.).abs() < 0.1), "{path:?}");
 }
+
+/// `cargo test --release -p purna_physics nav_cost -- --ignored --nocapture`
+#[test]
+#[ignore = "benchmark"]
+fn nav_cost() {
+    let mut d = DataModel::new();
+    let ws = d.service(C::Workspace);
+    let add = |d: &mut DataModel, pos: [f32; 3], size: [f32; 3]| {
+        let id = d.create(C::Part, ws).unwrap();
+        d.set_property(id, "Anchored", Value::Bool(true)).unwrap();
+        d.set_property(id, "Size", Value::Vector3(size)).unwrap();
+        d.set_property(id, "Position", Value::Vector3(pos)).unwrap();
+    };
+    add(&mut d, [0., -1., 0.], [600., 2., 600.]);
+    // Staggered walls every 16 studs force the route to weave.
+    for i in 0..16 {
+        let x = -120. + i as f32 * 16.;
+        let z = if i % 2 == 0 { -12. } else { 12. };
+        add(&mut d, [x, 4., z], [2., 8., 60.]);
+    }
+    let mut w = World::default();
+    w.refresh_queries(&d);
+    println!("| path length | time ms | waypoints |");
+    for length in [40., 120., 240.] {
+        let start = std::time::Instant::now();
+        let mut points = 0;
+        for _ in 0..5 {
+            points = w
+                .find_path(
+                    [-128., 3., 0.],
+                    [-128. + length, 3., 0.],
+                    &nav::Agent::default(),
+                    &Default::default(),
+                )
+                .len();
+        }
+        println!(
+            "| {length} studs | {:.2} | {points} |",
+            start.elapsed().as_secs_f64() * 200.
+        );
+    }
+}

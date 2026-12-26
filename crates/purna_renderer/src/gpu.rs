@@ -502,6 +502,15 @@ impl Renderer {
         self.depth = view(DEPTH);
     }
     /// Whether the last prepared scene has indirect opaque batches.
+    /// Triangles of the last prepared scene pass, before GPU occlusion culling.
+    pub fn triangles(&self) -> u64 {
+        self.prepared.as_ref().map_or(0, |p| {
+            p.batches[1..p.scene_end]
+                .iter()
+                .map(|(i, n)| i.len() as u64 / 3 * n.len() as u64)
+                .sum()
+        })
+    }
     pub fn uses_indirect(&self) -> bool {
         self.prepared.as_ref().is_some_and(|p| p.indirect.is_some())
     }

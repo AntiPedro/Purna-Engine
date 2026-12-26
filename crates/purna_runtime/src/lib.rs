@@ -459,7 +459,7 @@ void Start(){purna::workspace().FindFirstChild("Hello").Call("FireServer",{"hi"}
 #[test]
 #[ignore = "benchmark"]
 fn play_cost() -> Result<(), Box<dyn std::error::Error>> {
-    println!("| parts | kind | start ms | frame ms |");
+    println!("| parts | kind | start ms | frame ms | RSS MB |");
     for count in [100, 1000, 10000] {
         for anchored in [true, false] {
             let mut d = DataModel::new();
@@ -482,13 +482,25 @@ fn play_cost() -> Result<(), Box<dyn std::error::Error>> {
                 play.advance(&mut d, 1. / 60., &Input::default());
             }
             println!(
-                "| {count} | {} | {started:.1} | {:.2} |",
+                "| {count} | {} | {started:.1} | {:.2} | {:.0} |",
                 if anchored { "anchored" } else { "falling" },
-                start.elapsed().as_secs_f64() * 1000. / 30.
+                start.elapsed().as_secs_f64() * 1000. / 30.,
+                resident_mb()
             );
         }
     }
     Ok(())
+}
+/// Resident memory of the test process; NaN where `/proc` is absent.
+#[cfg(test)]
+fn resident_mb() -> f64 {
+    std::fs::read_to_string("/proc/self/status")
+        .ok()
+        .and_then(|s| {
+            let line = s.lines().find_map(|l| l.strip_prefix("VmRSS:"))?;
+            line.trim().trim_end_matches(" kB").parse::<f64>().ok()
+        })
+        .map_or(f64::NAN, |kb| kb / 1024.)
 }
 #[cfg(test)]
 mod example_tests;

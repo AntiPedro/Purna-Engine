@@ -92,6 +92,8 @@ jobs:
           cargo test --release -p purna_core terrain_cost -- --ignored --nocapture
           cargo test --release -p purna_script tick_cost -- --ignored --nocapture
           cargo test --release -p purna_runtime play_cost -- --ignored --nocapture
-          cargo test --release -p purna_renderer frame_cost -- --ignored --nocapture --test-threads=1
+          cargo test --release -p purna_script interpreter_speed -- --ignored --nocapture
+          cargo test --release -p purna_physics nav_cost -- --ignored --nocapture
+          cargo test --release -p purna_renderer _cost -- --ignored --nocapture --test-threads=1
       - name: GPU tests on software Vulkan
         run: PURNA_REQUIRE_GPU=1 cargo test --release -p purna_renderer --no-fail-fast

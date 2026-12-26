@@ -184,3 +184,50 @@ fn frame_cost_of_graphics_options() {
         }
     }
 }
+
+/// A wide world: boxes, spheres and cylinders spread over 1200 x 1200 studs.
+#[test]
+#[ignore = "benchmark"]
+fn big_world_cost() {
+    let Some(g) = gpu() else { return };
+    let (mut m, ids) = scene(10000);
+    for (i, &id) in ids.iter().enumerate() {
+        let p = [
+            (i % 100) as f32 * 12. - 600.,
+            1.,
+            (i / 100) as f32 * 12. - 600.,
+        ];
+        m.set_property(id, "Position", Value::Vector3(p)).unwrap();
+        m.set_property(id, "Size", Value::Vector3([3.; 3])).unwrap();
+    }
+    let mut r = Renderer::new(&g.d);
+    r.resize(&g.d, [1280, 720]);
+    let mut camera = Camera {
+        eye: Vec3::new(0., 40., -600.),
+        fov: 1.05,
+        yaw: 0.,
+        pitch: -0.15,
+        distance: 16.,
+    };
+    let (mut cpu, mut gpu_ms) = (0., 0.);
+    for frame in 0..10 {
+        camera.rotate(0.01, 0., false);
+        let start = Instant::now();
+        r.draw(&g.d, &g.q, &m, camera, false, false).unwrap();
+        let submit = start.elapsed().as_secs_f64() * 1000.;
+        let wait = Instant::now();
+        g.d.poll(purna_gfx::wgpu::Maintain::Wait);
+        if frame >= 2 {
+            cpu += submit;
+            gpu_ms += wait.elapsed().as_secs_f64() * 1000.;
+        }
+    }
+    println!("| big world, 10000 parts | CPU draw ms | GPU ms | triangles | RSS MB |");
+    println!(
+        "| camera moving | {:.2} | {:.1} | {} | {:.0} |",
+        cpu / 8.,
+        gpu_ms / 8.,
+        r.triangles(),
+        rss_mb()
+    );
+}
