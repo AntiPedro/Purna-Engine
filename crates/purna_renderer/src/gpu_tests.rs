@@ -736,3 +736,22 @@ fn water_editor_preview_is_immediate_without_ocean_setup() {
     r.interactive_water(false);
     assert_ne!(render(&g, &mut r, &m, camera, [128, 96]), dry);
 }
+
+#[test]
+fn water_volume_has_a_visible_side_below_the_surface() {
+    let Some(g) = gpu() else { return };
+    let mut m = empty_scene();
+    let mut r = Renderer::new(&g.d);
+    let dry = render(&g, &mut r, &m, test_camera(), [96, 64]);
+    let water = m.create(C::Water, m.service(C::Workspace)).unwrap();
+    m.set_property(water, "Position", Value::Vector3([0., 0., 12.]))
+        .unwrap();
+    for detailed in [false, true] {
+        r.interactive_water(false);
+        if detailed {
+            r = Renderer::new(&g.d);
+        }
+        let wet = render(&g, &mut r, &m, test_camera(), [96, 64]);
+        assert_ne!(wet[32 * 96 + 48], dry[32 * 96 + 48]);
+    }
+}

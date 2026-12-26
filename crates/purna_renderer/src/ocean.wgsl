@@ -57,7 +57,8 @@ fn vs(@builtin(vertex_index) index: u32, @builtin(instance_index) volume: u32) -
   d.x=clamp(d.x,-rim*size.x*0.9,rim*size.x*0.9);
   d.z=clamp(d.z,-rim*size.z*0.9,rim*size.z*0.9);
   w += d;
-  return V(G.vp * vec4f(w, 1.0), w, p, d.y * METRES, config,wake);
+  let local_settings=vec4f(config.x*sqrt(gain),config.y*sqrt(gain),config.zw);
+  return V(G.vp * vec4f(w, 1.0), w, p, d.y * METRES, local_settings,wake);
 }
 
 fn sky(d: vec3f) -> vec3f {
@@ -147,7 +148,7 @@ fn fs(input:V,@builtin(front_facing) front:bool)->@location(0) vec4f{
   }
 
   // capillary micro-detail
-  let micro = 1.0 - ss(4.0, 30.0, dist);
+  let micro = min(1.0,i.config.x) * (1.0 - ss(4.0, 30.0, dist));
   if (micro > 0.0) {
     let mp = i.world.xz * 5.0 + vec2f(time * 0.9, time * 0.6);
     let n0 = vnoise(mp);

@@ -87,6 +87,7 @@ pub fn tr(key: &str) -> &str {
         "Anchor" => "Sabitle",
         "Copy" => "Kopyala",
         "Paste" => "Yapıştır",
+        "Place on ground away from spawn" => "Doğma noktasından uzağa, zemine yerleştir",
         "Detailed water in Edit" => "Editörde ayrıntılı su",
         "Water preview · FFT unavailable" => "Su önizlemesi · FFT yüklenemedi",
         "Preparing water detail…" => "Su ayrıntıları hazırlanıyor…",

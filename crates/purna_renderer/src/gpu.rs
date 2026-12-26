@@ -1353,6 +1353,7 @@ impl Renderer {
         if let Some(p) = &mut self.particles {
             p.prepare(q, &self.sprites, vp, camera.eye);
         }
+        let water = self.prepare_water(d, q);
         let prepared = self.prepared.as_ref().ok_or("Missing scene buffers")?;
         let (buffer, batches, transparent) =
             (&prepared.vertices, &prepared.batches, prepared.transparent);
@@ -1419,7 +1420,6 @@ impl Renderer {
                 self.submitted[1] += (v.len() / 3) as u64 * i.len() as u64;
             }
         }
-        let water = self.prepare_water(d, q);
         if !self.volumes.is_empty() {
             let phase = if water {
                 -1.0

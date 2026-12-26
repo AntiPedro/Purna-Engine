@@ -811,7 +811,16 @@ impl Editor {
                 {
                     self.media_controls(ui, id, class, multiple);
                 }
-                if tools && class == C::Water && !multiple && !self.model.locked(id) {
+                if tools
+                    && class == C::Water
+                    && !multiple
+                    && !self.model.locked(id)
+                    && self.play.is_none()
+                {
+                    if ui.button(tr("Place on ground away from spawn")).clicked() {
+                        let result = self.viewport.camera.place(&mut self.model, id, None);
+                        self.changed(result);
+                    }
                     ui.horizontal_wrapped(|ui| {
                         for (label, height, foam, speed, drag) in [
                             ("Pool", 0.08, 0.4, 7., 2.),

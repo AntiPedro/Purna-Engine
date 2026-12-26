@@ -671,3 +671,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Water sınıfı C++ oluşturma için native listesine eklendi. Vulkan kontrolleri seri ve ayrıntılı, tüm çalışma alanı testleri korunuyor.
 
 - Windows olay kaydında Studio AppHang 1002 görüldü. Water eklerken normal sahne shader’ıyla önizleme, Play ve isteğe bağlı ayrıntılı görünüm için arka planda FFT. Vulkan geçiş testi eklendi. Kullanıcının GPU’sunda süre ölçülmedi.
+
+- Ekran görüntüsündeki yüzen ince su yüzeyi için yan/alt yüzeyler, küçük su hacminde sakin dalga ve SpawnLocation dışına yerleştirme. Eski sahneler Properties içinden taşınabilir. Su hazırlığı timer ödüncünden önce yapılır.

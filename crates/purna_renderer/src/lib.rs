@@ -856,6 +856,50 @@ impl Camera {
                 pos.y = center.y + h.y;
             }
         }
+        if m.class(id) == Some(C::Water) && source.is_none() {
+            // A volume should surround small props, never balance on them.
+            let mut stack = vec![m.service(C::Workspace)];
+            let mut floors = vec![];
+            let mut spawns = vec![];
+            while let Some(part) = stack.pop() {
+                stack.extend_from_slice(m.children(part));
+                if part == id || matches!(m.property(part, "Visible"), Some(Bool(false))) {
+                    continue;
+                }
+                let Some((center, h)) = bounds(m, part) else {
+                    continue;
+                };
+                if m.class(part) == Some(C::SpawnLocation) {
+                    spawns.push((center, h));
+                } else if m.class(part) != Some(C::Water)
+                    && m.property(part, "Anchored") == Some(&Bool(true))
+                    && m.property(part, "CanCollide") != Some(&Bool(false))
+                {
+                    floors.push((center, h));
+                }
+            }
+            let axis = if dir.x.abs() > dir.z.abs() { 0 } else { 2 };
+            for (center, h) in spawns {
+                let delta = (pos - center).abs();
+                if delta.x < h.x + half.x + 2.
+                    && delta.z < h.z + half.z + 2.
+                    && delta.y < half.y * 2. + h.y + 2.
+                {
+                    pos[axis] = center[axis] + dir[axis].signum() * (h[axis] + half[axis] + 2.);
+                }
+            }
+            let floor = floors
+                .into_iter()
+                .filter_map(|(center, h)| {
+                    let delta = (pos - center).abs();
+                    let y = center.y + h.y;
+                    (delta.x <= h.x && delta.z <= h.z && y <= pos.y + 0.01).then_some(y)
+                })
+                .max_by(f32::total_cmp)
+                .unwrap_or(0.);
+            pos.y = floor + half.y;
+            return m.set_property(id, "Position", Vector3(pos.to_array()));
+        }
         let mut stack = vec![m.service(C::Workspace)];
         let mut spans = vec![];
         while let Some(k) = stack.pop() {
@@ -1050,4 +1094,17 @@ fn water_shaders_are_valid_wgsl() {
         let module = purna_gfx::wgpu::naga::front::wgsl::parse_str(source);
         assert!(module.is_ok(), "{module:?}");
     }
+}
+
+#[test]
+fn water_placement_avoids_spawn_and_rests_on_baseplate() {
+    let mut m = DataModel::new();
+    let ws = m.service(C::Workspace);
+    let spawn = m.child(ws, "SpawnLocation").unwrap();
+    let id = m.create(C::Water, ws).unwrap();
+    Camera::default().place(&mut m, id, None).unwrap();
+    let (p, h) = bounds(&m, id).unwrap();
+    let (s, r) = bounds(&m, spawn).unwrap();
+    assert!((p.y - h.y).abs() < 0.001);
+    assert!((s.x - p.x).abs() >= h.x + r.x || (s.z - p.z).abs() >= h.z + r.z);
 }

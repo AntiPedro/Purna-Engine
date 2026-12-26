@@ -18,7 +18,7 @@ struct Out { @builtin(position) pos:vec4f, @location(0) world:vec3f, @location(1
 @vertex fn vertex(i:Input)->Out {
  let obj=objects[i.slot];let p=obj.model*vec4f(i.p,1.);
  if obj.tint.a<0. {return Out(p,(s.inv*p).xyz,i.n,obj.tint,obj.material.x,i.uv,i.color,i.extra,vec2f(0.));}
- return Out(s.vp*p,p.xyz,normalize((obj.normal*vec4f(i.n,0.)).xyz),obj.tint,obj.material.x,i.uv,i.color,i.extra,obj.normal[3].xy);
+ return Out(s.vp*p,p.xyz,normalize((obj.normal*vec4f(i.n,0.)).xyz),obj.tint,obj.material.x,select(i.uv,vec2f(i.p.y+0.5,i.n.y),obj.material.x>99.),i.color,i.extra,obj.normal[3].xy);
 }
 fn occlusion(world:vec3f,n:vec3f,level:i32)->f32 {
  let light_pos=(s.light_vp[level]*vec4f(world+n*(0.018*exp2(f32(level))),1.)).xyz;
@@ -166,11 +166,23 @@ fn reflected_light(pos:vec3f,dir:vec3f,blur:f32)->vec3f {
     // Instant edit preview, without FFT pipelines, depth copies or a generated foam map.
     if v.material>99. {
         let t=s.cloud_color.w;
+        // FFT replaces only the lid. Keep the sides and bed at the same depth as the physics volume.
+        let view=normalize(s.eye.xyz-v.world);
+        if v.uv.y<0.9 {
+            if dot(view,v.normal)<0. {discard;}
+            let depth=clamp(1.-v.uv.x,0.,1.);
+            let time=abs(t);
+            let band=sin(dot(v.world.xz,vec2f(1.8,1.2))+0.8*time)*0.012;
+            let deep=linear(v.tint.rgb)*vec3f(0.24,0.44,0.64);
+            let shallow=mix(linear(v.tint.rgb),vec3f(0.05,0.55,0.60),0.45);
+            let edge=1.-smoothstep(0.,max(0.008,footprint*0.18),depth);
+            let color=mix(shallow,deep,smoothstep(0.,1.,depth))+vec3f(band+0.12*edge);
+            return vec4f(max(color,vec3f(0.)),saturate(v.tint.a*(0.65+0.55*depth)+0.15*edge));
+        }
         if t<0. { discard; }
         let wave=vec2f(sin(dot(v.world.xz,vec2f(0.9,0.43))+t*1.6),
                        cos(dot(v.world.xz,vec2f(-0.58,1.28))-t*1.2));
         let normal=normalize(v.normal+vec3f(wave.x,0.,wave.y)*0.065);
-        let view=normalize(s.eye.xyz-v.world);
         let fresnel=pow(1.-saturate(dot(normal,view)),4.);
         let spec=pow(saturate(dot(normal,normalize(view+sun))),96.);
         let tint=mix(linear(v.tint.rgb),vec3f(0.17,0.45,0.6),0.16+0.7*fresnel);
