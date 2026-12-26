@@ -45,6 +45,12 @@ impl Editor {
                 if self.compile_first(label)? {
                     return Ok(());
                 }
+                for id in std::mem::take(&mut self.panes.previews) {
+                    for key in ["AnimationLayers", "AnimationIK"] {
+                        // The part may have been deleted since it was previewed.
+                        let _ = self.model.set_property(id, key, Value::Text(String::new()));
+                    }
+                }
                 self.checkpoint();
                 self.backup(true);
                 let camera = self.viewport.camera;

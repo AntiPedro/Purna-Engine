@@ -9,6 +9,8 @@ use purna_script::Message;
 use std::collections::HashSet;
 #[derive(Default)]
 pub(super) struct Panes {
+    /// MeshParts whose blend or IK preview must be cleared before Play.
+    pub previews: Vec<InstanceId>,
     open: HashSet<InstanceId>,
     rows: Vec<(InstanceId, usize)>,
     /// Cache key of `rows`; `None` forces the first build (a fresh scene has

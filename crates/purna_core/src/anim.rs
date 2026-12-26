@@ -41,6 +41,33 @@ pub struct IkGoal {
     pub target: [f32; 3],
     pub weight: f32,
 }
+/// The inverse of [`parse_ik`].
+pub fn format_ik(goals: &[IkGoal]) -> String {
+    goals
+        .iter()
+        .map(|g| {
+            let [x, y, z] = g.target;
+            format!("{}\t{x}\t{y}\t{z}\t{}\n", g.bone, g.weight)
+        })
+        .collect()
+}
+/// Layers for previewing `mix` of `other` over `base` at the same time. Empty when there is
+/// nothing to blend, so the single-clip path stays in charge.
+pub fn preview_blend(base: &str, other: &str, mix: f32, time: f32) -> Vec<Layer> {
+    let mix = mix.clamp(0., 1.);
+    if other.is_empty() || base.is_empty() || mix == 0. {
+        return vec![];
+    }
+    [(base, 1. - mix), (other, mix)]
+        .into_iter()
+        .map(|(clip, weight)| Layer {
+            priority: 0.,
+            weight,
+            time,
+            clip: clip.to_string(),
+        })
+        .collect()
+}
 /// One `bone<TAB>x<TAB>y<TAB>z<TAB>weight` line per goal.
 pub fn parse_ik(text: &str) -> Vec<IkGoal> {
     text.lines()
@@ -112,4 +139,20 @@ fn curves_interpolate_and_clamp() {
     );
     assert_eq!(sample_curve::<1>("", 0.5), None);
     assert_eq!(sample_curve::<1>("nonsense", 0.5), None);
+}
+
+#[test]
+fn editor_preview_writes_blend_and_goal_text() {
+    assert!(preview_blend("Walk", "", 0.5, 0.).is_empty());
+    assert!(preview_blend("Walk", "Run", 0., 0.).is_empty());
+    let layers = preview_blend("Walk", "Run", 0.25, 0.5);
+    assert_eq!(parse_layers(&format_layers(&layers)), layers);
+    assert_eq!((layers[0].weight, layers[1].weight), (0.75, 0.25));
+    let text = format_ik(&[IkGoal {
+        bone: "Foot".into(),
+        target: [1., 2., 3.],
+        weight: 0.5,
+    }]);
+    let goals = parse_ik(&text);
+    assert_eq!((goals[0].target, goals[0].weight), ([1., 2., 3.], 0.5));
 }
