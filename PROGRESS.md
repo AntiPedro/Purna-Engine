@@ -552,3 +552,22 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
   kılavuz çizgileri, hizalama, anchor, Scale/Offset dönüşümü, çözünürlük önizlemesi, undo/redo.
 - Kalan: UIPadding içindeki Scale dönüşümü dolguyu hesaba katmaz; döndürme ve çoklu boyutlandırma yok.
 - Doğrulanmadı: fareyle sürükleme/panel elle denenmedi (yalnız matematik ve model testleri).
+
+## feat/eksikler-2 — CI onarımı
+
+- main (8345778) kırmızıydı: 2 clippy hatası ve 4 test. Nedenler: eğri özellikleri `ParticleEmitter`
+  yerine `Fire` listesindeydi; `ragdoll.cpp` Attachment'ı metinle veriyordu; testte `purna::Vector3`
+  yoktu; yeni `Animate`, düzenlenmiş 3 parametreli `Avatar.Pose`'u derlenemez yapıyordu (gerçek uyumluluk
+  hatası, artık iki imza da çalışır).
+
+## feat/eksikler-2 — Aşama 1: kalanlar
+
+- `Attachment.Rotation` menteşe, küre, kayar, silindir ve düzlem eklemlerinin eksenini döndürür.
+- `Vehicle.ShowWheels`: Play'de Workspace'e lastik + jant çubuğu parçaları eklenir; döner ve kıvrılır.
+- Editörde animasyon karışımı ve IK önizlemesi (CPU poz yolu); Play başlarken temizlenir.
+  GPU `Renderer::animate` yolunu yalnız testler kullanır, değiştirilmedi.
+- Parçacıklar renderer'da derinlik testiyle çizilir (opak ve gökyüzünden sonra, camdan önce); sis
+  uygulanmaz, 16 doku katmanı (128x128) sınırı vardır.
+- `Humanoid:MoveTo` (`purna::MoveTo`), `AutoJump`, `FindJumpPath`; boşluk atlama yok.
+- UI editöründe Shift+sürükle kutu seçimi ve seçimin birlikte boyutlandırılması.
+- Doğrulama yalnız CI; hiçbiri ekranda elle denenmedi.
