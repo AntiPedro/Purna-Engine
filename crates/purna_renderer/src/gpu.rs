@@ -23,6 +23,8 @@ const LAYOUT: [VertexAttribute; 5] = vertex_attr_array![
     3=>Unorm8x4,
     4=>Uint8x4
 ];
+type PackedKey = (usize, u64, u8);
+type PackedEntry = (Option<purna_core::Geometry>, std::sync::Arc<Packed>);
 struct Packed {
     vertices: Vec<Vertex>,
     indices: Vec<u32>,
@@ -296,10 +298,7 @@ pub struct Renderer {
     /// Model revision, cascades and shadow toggle that the shadow maps currently hold.
     shadow_key: Option<(u64, [Mat4; 4], bool, bool)>,
     /// Packed imported meshes, keyed by geometry pointer. Packing hashes every vertex.
-    packed: std::collections::HashMap<
-        (usize, u64, u8),
-        (Option<purna_core::Geometry>, std::sync::Arc<Packed>),
-    >,
+    packed: std::collections::HashMap<PackedKey, PackedEntry>,
     textures: textures::Textures,
     prepared: Option<Prepared>,
 }
