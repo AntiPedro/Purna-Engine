@@ -633,3 +633,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - FPS/GPU panelinde fizik ve kalan simülasyon süreleri ayrı gösteriliyor. Duraklatma testi eklendi.
 
 - Camera altında KeyframeSequence ile bakış ve konum kaydı, FieldOfView için NumberPose ve ScriptControlled eklendi. Editör ve Play testleri CI üzerinde.
+
+- File → Export folder ayrı klasör ve proje kökünden açık adla başvurulan ses ve görüntüleri paketler. Dinamik adlar ve alt klasörler kapsam dışı. Türkçe kullanım notları docs/Studio.tr.md içinde.

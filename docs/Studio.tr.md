@@ -94,3 +94,14 @@ File → New → Motion Run ile projeyi oluştur. Play sırasında altı basamak
 - ParticleEmitter seçip Properties içinde boyut, renk veya saydamlık eğrisini aç. İlk ekleme başlangıç ve bitişi oluşturur. Bir daha tıklayınca en geniş aralığa nokta eklenir. t değeri 0 ile 1 arasında ömrün hangi anını düzenlediğini gösterir. Son noktayı silince sabit özelliğe dönersin.
 - Motion Run içinde Step1 altındaki KeyframeSequence öğesini seç. Kaynak kareye tıkla, sürgüyle boş bir zamana gel, taşı veya kopyala. Kayıtlı bir karenin üzerine yazılmaz.
 - Kısa boşluklarda C++ FindJumpPath ara yükseklik noktası üretir. Humanoid üzerinde AutoJump açıkken MoveTo ileride zemin kesilirse iniş noktasını kontrol eder. Havada direksiyon, uzun atlayış veya aynı anda birden fazla engeli aşma garantisi yoktur.
+
+## Özellikler ve proje araçları
+
+- Properties içinde Tümü, Değişenler ve Sabitlenenler arasında geçiş yap. Bir özellik adına sağ tıklayarak o oturumda sabitle, varsayılan değere dön veya C++ adını kopyala. Birden çok nesne seçiliyken ≠ işareti farklı değerleri gösterir. Arama tüm ortak özellikleri tarar. Türkçe görünümde hem Türkçe adı hem C++ adını yazabilirsin.
+- Nitelikler içinde Sayı seçip Speed=12 yaz. Değerin türü projede korunur. C++ erişimi için `part.Call("GetAttribute", {"Speed"})` kullan. Vektör ve renk eklerken yalnız ad gir ve değeri oluşan satırda ayarla.
+- Lighting seçip Hızlı, Dengeli veya Yüksek ile başlayabilirsin. Bunlar gölge kalitesini, yansımaları, dolaylı aydınlatmayı, çevresel gölgelemeyi ve LOD ayarını birlikte değiştirir.
+- Assets içinde proje klasörünün ilk düzeyindeki ses, resim ve model dosyaları görünür. Yeni dosya ekleyince Yenile düğmesine bas. Projede ara bölümünde C++ metni ara, sonuç satırından ilgili betiğe geç.
+- Part veya Model seç ve Assets altında Şablon olarak sakla düğmesine bas. ServerStorage → StudioTemplates altında duran şablon kaydedilir. Kopya ekle ile bağımsız nesne üret. Model kopyası kaydedilen konumda oluşur. Kopyaların özellikleri şablona bağlı kalmaz.
+- Workspace → Camera altına KeyframeSequence ekle. Görünümde istediğin açıya gel, süreyi seç ve Görünüm kamerasını kaydet düğmesine bas. Kamera FieldOfView değeri de kaydedilir. Başka bir zamanda tekrarla ve Play ile izle. Oyuncuya geri dönmek için sekansın Playing ve kameranın ScriptControlled değerlerini kapat.
+- Part veya Attachment altındaki Sound için RollOffMinDistance ve RollOffMaxDistance arasında ses şiddeti kameraya olan mesafeye göre değişir. SoundService altındaki sesler genel ses olarak kalır.
+- File → Export folder, kayıtlı projenin yanında yeni bir klasör oluşturur. Proje kökünde duran ve adı açıkça kullanılan PNG, JPEG, WAV ve OGG dosyalarını kopyalar. Alt klasörleri ve C++ kodunun çalışma anında birleştirdiği dosya adlarını ayrıca kontrol et.

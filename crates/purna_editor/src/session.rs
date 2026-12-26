@@ -539,6 +539,44 @@ impl Editor {
             });
     }
 }
+fn bundle_folder(source: &Path) -> Result<tempfile::TempDir> {
+    let prefix = format!(
+        "{}-build-",
+        source.file_stem().unwrap_or_default().to_string_lossy()
+    );
+    Ok(tempfile::Builder::new()
+        .prefix(&prefix)
+        .tempdir_in(source.parent().ok_or("Missing project folder")?)?)
+}
+fn stage_media(source: &Path, out: &Path) -> Result<()> {
+    let text = fs::read_to_string(source)?;
+    let root = source.parent().ok_or("Missing project folder")?;
+    let dest = out.parent().ok_or("Missing destination folder")?;
+    for entry in fs::read_dir(root)? {
+        let entry = entry?;
+        if !entry.file_type()?.is_file() {
+            continue;
+        }
+        let path = entry.path();
+        let media = path.extension().and_then(|s| s.to_str()).is_some_and(|e| {
+            matches!(
+                e.to_ascii_lowercase().as_str(),
+                "png" | "jpg" | "jpeg" | "wav" | "ogg"
+            )
+        });
+        let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        if !media {
+            continue;
+        }
+        // Only complete file names in project values and escaped C++ string literals.
+        if text.contains(&format!("\"{name}\"")) || text.contains(&format!(r#"\"{name}\""#)) {
+            fs::copy(&path, dest.join(name))?;
+        }
+    }
+    Ok(())
+}
 fn export_path(source: &Path) -> PathBuf {
     let stem = source.file_stem().unwrap_or_default().to_string_lossy();
     for n in 1u64.. {
@@ -556,6 +594,9 @@ fn export_path(source: &Path) -> PathBuf {
 }
 impl Editor {
     pub(super) fn export_game(&mut self) -> Result<()> {
+        self.build_game(false)
+    }
+    pub(super) fn build_game(&mut self, bundle: bool) -> Result<()> {
         if self.play.is_some() || self.compiling.is_some() {
             return Err("Stop Play before exporting".into());
         }
@@ -574,9 +615,24 @@ impl Editor {
             );
         }
         let source = Path::new(self.filename()).canonicalize()?;
-        let out = export_path(&source);
+        let folder = if bundle {
+            Some(bundle_folder(&source)?)
+        } else {
+            None
+        };
+        let out = if let Some(f) = &folder {
+            export_path(
+                &f.path()
+                    .join(source.file_name().ok_or("Missing file name")?),
+            )
+        } else {
+            export_path(&source)
+        };
         self.panes.info(&format!("Exporting {}…", out.display()));
         self.exporting = Some(std::thread::spawn(move || {
+            if folder.is_some() {
+                stage_media(&source, &out).map_err(|e| e.to_string())?;
+            }
             let mut command = std::process::Command::new(cli);
             #[cfg(windows)]
             {
@@ -595,6 +651,10 @@ impl Editor {
                     result.status,
                     String::from_utf8_lossy(&result.stderr)
                 ));
+            }
+            if let Some(dir) = folder {
+                let path = dir.keep();
+                return Ok(format!("Exported game folder {}", path.display()));
             }
             Ok(format!(
                 "Exported {}. Keep images and sounds beside the game.",
@@ -745,5 +805,22 @@ fn save_as_warns_before_replacing_and_brings_assets_along() -> Result<()> {
     assert!(!second.path().join("unrelated.png").exists());
     let reopened = DataModel::from_purna(&fs::read_to_string(&taken)?)?;
     assert_eq!(reopened.to_purna()?, editor.model.to_purna()?);
+    Ok(())
+}
+
+#[test]
+fn bundle_includes_only_referenced_local_media() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let source = dir.path().join("Game.purna");
+    fs::write(&source, r#""coin.wav" "texture.PNG" "not-private.wav""#)?;
+    fs::write(dir.path().join("coin.wav"), [1, 2, 3])?;
+    fs::write(dir.path().join("texture.PNG"), [2])?;
+    fs::write(dir.path().join("private.wav"), [3])?;
+    let folder = bundle_folder(&source)?;
+    let out = export_path(&folder.path().join("Game.purna"));
+    stage_media(&source, &out)?;
+    assert_eq!(fs::read(folder.path().join("coin.wav"))?, [1, 2, 3]);
+    assert!(folder.path().join("texture.PNG").exists());
+    assert!(!folder.path().join("private.wav").exists());
     Ok(())
 }

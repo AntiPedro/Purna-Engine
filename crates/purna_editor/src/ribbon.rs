@@ -549,6 +549,9 @@ impl Editor {
                         save = true;
                         ui.close_menu();
                     }
+                    if ui.add_enabled(self.exporting.is_none(),egui::Button::new(tr("Export folder"))).on_hover_text("Create a separate build with referenced media from the project folder").clicked(){
+                        let r=self.build_game(true);self.result(r);ui.close_menu();
+                    }
                     if ui.add_enabled(self.exporting.is_none(),egui::Button::new("Export Game")).on_hover_text("Build a standalone game next to the saved project").clicked(){
                         let r=self.export_game();self.result(r);ui.close_menu();
                     }
