@@ -993,3 +993,27 @@ fn anchored_parts_beyond_the_body_limit_still_collide() {
     w.refresh_queries(&d);
     assert!(w.raycast([6099. * 3., 10., 0.], [0., -20., 0.]).is_some());
 }
+
+#[test]
+fn distant_goals_behind_staggered_walls_are_still_reached() {
+    let mut d = DataModel::new();
+    let mut add = |pos: [f32; 3], size: [f32; 3]| {
+        let id = block(&mut d, pos);
+        d.set_property(id, "Size", Value::Vector3(size)).unwrap();
+        d.set_property(id, "Anchored", Value::Bool(true)).unwrap();
+    };
+    add([0., -1., 0.], [600., 2., 600.]);
+    for i in 0..16 {
+        let z = if i % 2 == 0 { -12. } else { 12. };
+        add([-120. + i as f32 * 16., 4., z], [2., 8., 60.]);
+    }
+    let mut w = World::default();
+    w.refresh_queries(&d);
+    let path = w.find_path(
+        [-128., 3., 0.],
+        [112., 3., 0.],
+        &nav::Agent::default(),
+        &Default::default(),
+    );
+    assert!(path.len() > 2, "{path:?}");
+}

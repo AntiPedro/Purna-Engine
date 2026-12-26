@@ -31,8 +31,9 @@ impl Default for Agent {
         }
     }
 }
-/// Most cells one search may expand.
+/// Cells a search may expand: at least `BUDGET`, more for distant goals up to `MAX_BUDGET`.
 const BUDGET: usize = 20_000;
+const MAX_BUDGET: usize = 100_000;
 /// Grid x, grid z and height in half studs.
 type Node = (i32, i32, i32);
 
@@ -121,6 +122,9 @@ impl World {
         let mut floors: HashMap<Node, Option<f32>> = HashMap::new();
         seen.insert(first, (0., first, start_y));
         open.push(Reverse((0u64, first)));
+        // A long route around obstacles covers far more ground than a short one.
+        let distance = estimate(first.0, first.1) / cell;
+        let budget = ((distance * 400.) as usize).clamp(BUDGET, MAX_BUDGET);
         let mut expanded = 0;
         while let Some(Reverse((_, node))) = open.pop() {
             let (cost, _, y) = seen[&node];
@@ -138,7 +142,7 @@ impl World {
                 return straighten(path);
             }
             expanded += 1;
-            if expanded > BUDGET {
+            if expanded > budget {
                 break;
             }
             let mut step_to = |dx: i32, dz: i32| -> Option<(Node, f32)> {
