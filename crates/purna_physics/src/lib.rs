@@ -222,6 +222,7 @@ pub struct World {
     respawn: [f32; 3],
     player: Option<InstanceId>,
     humanoids: Vec<InstanceId>,
+    swimming: bool,
     ragdolls: BTreeMap<InstanceId, ragdoll::Ragdoll>,
     limb_owner: HashMap<ColliderHandle, InstanceId>,
     /// Player velocity of the last substep, handed to the limbs when a ragdoll starts.
@@ -263,6 +264,7 @@ impl Default for World {
             respawn: [0.; 3],
             player: None,
             humanoids: vec![],
+            swimming: false,
             ragdolls: BTreeMap::new(),
             limb_owner: HashMap::new(),
             velocity: Vector::ZERO,
@@ -931,11 +933,25 @@ impl World {
                 }
             }
         }
-        if self.jump && self.ground {
+        let swimming = self
+            .sim
+            .query_pipeline_with_filter(QueryFilter::default().exclude_rigid_body(body))
+            .intersect_point(pose.translation)
+            .any(|(h, _)| d.class(self.ids[&h]) == Some(C::Water));
+        self.swimming = swimming;
+        if self.jump && self.ground && !swimming {
             self.vertical = motion.jump_power;
             self.platform = None;
         }
-        self.vertical = (self.vertical - 90. * STEP).max(-125.);
+        self.vertical = if !swimming {
+            (self.vertical - 90. * STEP).max(-125.)
+        } else if self.jump {
+            // Strong enough to hop out over an edge at the surface.
+            24.
+        } else {
+            // Water drag eases into a slow sink.
+            self.vertical + (-4. - self.vertical) * 0.1
+        };
         let climbing = self.climb_axis != 0.
             && self
                 .region(
@@ -953,6 +969,7 @@ impl World {
             } else {
                 motion.walk_speed
             };
+            let speed = if swimming { speed * 0.65 } else { speed };
             Vector::new(motion.dir[0], 0., motion.dir[1]).clamp_length_max(1.) * speed
                 + Vector::Y * self.vertical
         };
@@ -967,7 +984,7 @@ impl World {
             // Walkable slopes never slide; steeper ones cannot be climbed and slide off.
             max_slope_climb_angle: motion.slope,
             min_slope_slide_angle: motion.slope + 0.02,
-            snap_to_ground: Some(CharacterLength::Absolute(0.3)),
+            snap_to_ground: (!swimming).then_some(CharacterLength::Absolute(0.3)),
             ..Default::default()
         };
         let filter = QueryFilter::default()
@@ -1059,6 +1076,10 @@ impl World {
                 rot.slerp(*rb.rotation(), t).to_array(),
             ))
         })
+    }
+    /// Whether the player's root was inside a Water volume on the last substep.
+    pub fn swimming(&self) -> bool {
+        self.swimming
     }
     pub fn advance(
         &mut self,

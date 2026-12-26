@@ -1019,14 +1019,42 @@ impl Editor {
                                             || changed
                                             || reset
                                         {
-                                            let r = if reset {
-                                                self.reset_selection(id, p.name)
-                                            } else if changed {
-                                                self.edit_selection(id, p.name, v)
-                                            } else {
-                                                self.edit_components(id, p.name, &original, v)
+                                            // A typed image path must load the file, not only its name.
+                                            let image = match &v {
+                                                Value::Text(t)
+                                                    if !reset
+                                                        && matches!(
+                                                            p.name,
+                                                            "TextureId" | "Texture" | "ColorMap"
+                                                        ) =>
+                                                {
+                                                    let path = std::path::PathBuf::from(
+                                                        t.trim().trim_matches('"'),
+                                                    );
+                                                    let ext = path
+                                                        .extension()
+                                                        .and_then(|e| e.to_str())
+                                                        .unwrap_or("")
+                                                        .to_ascii_lowercase();
+                                                    (matches!(ext.as_str(), "png" | "jpg" | "jpeg")
+                                                        && path.is_file())
+                                                    .then_some(path)
+                                                }
+                                                _ => None,
                                             };
-                                            self.changed(r)
+                                            if let Some(path) = image {
+                                                let r = self.assign_image(&path, id);
+                                                self.result(r)
+                                            } else {
+                                                let r = if reset {
+                                                    self.reset_selection(id, p.name)
+                                                } else if changed {
+                                                    self.edit_selection(id, p.name, v)
+                                                } else {
+                                                    self.edit_components(id, p.name, &original, v)
+                                                };
+                                                self.changed(r)
+                                            }
                                         }
                                         ui.end_row();
                                     }

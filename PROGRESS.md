@@ -655,3 +655,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - 1–5 seçim ve dönüşüm araçları. Grup boyutlandırma, tam tur ve dar Properties iyileştirildi. CI doğrulaması bekleniyor.
 
 - Insert Object yüksekliği her karede sabitlenir. 24 karelik arama testi ve docs/Studio.tr.md eklendi.
+
+- Water class, basic swimming and typed texture paths (branch feat/water-class). Physics and core tests passed; renderer has one test failing that also fails without this change. Editor, runtime and script tests and clippy not run; not seen on screen.

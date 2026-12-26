@@ -249,6 +249,10 @@ impl Editor {
             kit::vline(ui, 42.);
         }
         if matches!(tab, "Home" | "Model") {
+            if ribbon_button(ui, "Water", false) {
+                let r = self.insert(C::Water);
+                self.result(r)
+            }
             if ribbon_button(ui, "Part", false) {
                 let r = self.insert(C::Part);
                 self.result(r)

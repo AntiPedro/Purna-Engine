@@ -203,7 +203,12 @@ impl Api {
         };
         let speed = dir.length() * walk;
         let space = self.keys.contains("Space");
-        let jump = alive && space && !p.jump && self.num(h, "JumpPower") > 0.;
+        // Holding Space keeps swimming up; on land one press is one jump.
+        let swimming = self
+            .d
+            .attributes(h)
+            .is_ok_and(|a| a.get("Swimming") == Some(&Value::Bool(true)));
+        let jump = alive && space && (!p.jump || swimming) && self.num(h, "JumpPower") > 0.;
         p.jump = space;
         if (speed - p.speed).abs() > 0.001 {
             self.fire(Key::Obj(h), "Running", &[ScriptValue::Number(speed.into())]);

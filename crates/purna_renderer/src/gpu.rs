@@ -795,6 +795,10 @@ impl Renderer {
             params.extend(world.fog);
             // The last two cloud lanes carry the scene tone curve and exposure multiplier.
             let mut sky = world.sky;
+            // The unused cloud colour alpha carries the water clock, wrapped to keep precision.
+            static CLOCK: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+            let clock = CLOCK.get_or_init(std::time::Instant::now).elapsed();
+            sky[11] = (clock.as_secs_f64() % 3600.) as f32;
             sky[14] = 0.;
             sky[15] = 1.;
             if let Some(&effect) = model.children(lighting).iter().find(|&&id| {
