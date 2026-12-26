@@ -17,6 +17,57 @@ impl Editor {
         self.model = next;
         Ok(())
     }
+    fn apply_finish(
+        &mut self,
+        id: InstanceId,
+        strength: f64,
+        roughness: f64,
+    ) -> std::result::Result<(), purna_core::CoreError> {
+        let mut next = self.model.clone();
+        for &target in self.history.extra.iter().chain(std::iter::once(&id)) {
+            next.set_property(target, "Reflectance", Value::Number(strength))?;
+            next.set_property(target, "ReflectionRoughness", Value::Number(roughness))?;
+        }
+        self.model = next;
+        Ok(())
+    }
+    fn finish_controls(&mut self, ui: &mut Ui, id: InstanceId) {
+        kit::caption(ui, tr("Surface finish"));
+        ui.horizontal_wrapped(|ui| {
+            for (label, strength, roughness) in [
+                ("Matte", 0., 1.),
+                ("Satin", 0.25, 0.65),
+                ("Polished", 0.8, 0.15),
+                ("Mirror", 0.96, 0.04),
+            ] {
+                let active = self
+                    .history
+                    .extra
+                    .iter()
+                    .chain(std::iter::once(&id))
+                    .all(|&target| {
+                        self.model.property(target, "Reflectance") == Some(&Value::Number(strength))
+                            && self.model.property(target, "ReflectionRoughness")
+                                == Some(&Value::Number(roughness))
+                    });
+                if ui
+                    .selectable_label(active, tr(label))
+                    .on_hover_text(format!(
+                        "{} {:.0}%  /  {} {:.0}%",
+                        tr("Reflectance"),
+                        strength * 100.,
+                        tr("ReflectionRoughness"),
+                        roughness * 100.
+                    ))
+                    .clicked()
+                {
+                    let r = self.apply_finish(id, strength, roughness);
+                    self.changed(r);
+                }
+            }
+        });
+        ui.separator();
+    }
     fn clip_controls(&mut self, ui: &mut Ui, id: InstanceId) {
         let Some(asset) = self.model.asset(id).cloned() else {
             return;
@@ -98,17 +149,32 @@ impl Editor {
         if std::mem::take(&mut self.bar.focus) {
             filter.request_focus()
         }
-        let Some(id) = self.selection else { return };
+        let Some(id) = self.selection else {
+            ui.add_space(18.);
+            ui.vertical_centered(|ui| {
+                ui.weak(tr("Select an object in Explorer or the viewport."));
+            });
+            return;
+        };
         let Some(class) = self.model.class(id) else {
             return;
         };
         let multiple = !self.history.extra.is_empty();
-        if multiple {
-            ui.weak(format!(
-                "{} selected · shared properties",
-                self.history.extra.len() + 1
-            ));
-        }
+        ui.horizontal(|ui| {
+            ui.add(icon(ui, class.name(), 18.));
+            if multiple {
+                ui.label(format!(
+                    "{} · {}",
+                    self.history.extra.len() + 1,
+                    tr("Shared properties")
+                ));
+            } else {
+                let name = self.model.name(id).unwrap_or_default();
+                ui.add(egui::Label::new(RichText::new(name).font(theme::font_sb(13.))).truncate())
+                    .on_hover_text(name);
+            }
+        });
+        ui.separator();
         if !multiple
             && self.play.is_none()
             && matches!(class, C::ParticleEmitter | C::Fire | C::Smoke | C::Sparkles)
@@ -149,6 +215,16 @@ impl Editor {
         });
         groups.dedup();
         ScrollArea::vertical().id_salt(id).show(ui, |ui| {
+            if q.is_empty()
+                && class.is_base_part()
+                && self
+                    .history
+                    .extra
+                    .iter()
+                    .all(|&other| self.model.class(other).is_some_and(C::is_base_part))
+            {
+                self.finish_controls(ui, id);
+            }
             if class == C::MeshPart && !multiple && q.is_empty() {
                 self.clip_controls(ui, id);
             }
@@ -182,9 +258,9 @@ impl Editor {
                         .position(|k| k == p.name)
                         .unwrap_or(usize::MAX)
                 });
-                if !q.is_empty()
-                    && props.is_empty()
-                    && !(group == "Data" && (matches("Name") || matches("ClassName")))
+                if props.is_empty()
+                    && !(group == "Permissions" && q.is_empty())
+                    && !(group == "Data" && !multiple && (matches("Name") || matches("ClassName")))
                 {
                     continue;
                 }
@@ -194,7 +270,8 @@ impl Editor {
                         .color(theme::pal().fg),
                 )
                 .default_open(
-                    group != "Permissions" && !layout.collapsed.iter().any(|k| k == group),
+                    !q.is_empty()
+                        || (group != "Permissions" && !layout.collapsed.iter().any(|k| k == group)),
                 )
                 .id_salt((id, group, q.is_empty()))
                 .show(ui, |ui| {
@@ -205,10 +282,13 @@ impl Editor {
                             "Unlocked"
                         });
                     }
-                    ui.spacing_mut().text_edit_width = 105.;
+                    let width = ui.available_width();
+                    ui.spacing_mut().text_edit_width = (width * 0.5).clamp(54., 160.);
+                    ui.spacing_mut().slider_width = (width * 0.5 - 46.).clamp(38., 112.);
                     ui.spacing_mut().interact_size.x = 32.;
                     egui::Grid::new((id, group))
-                        .min_col_width(84.)
+                        .min_col_width((width * 0.33).clamp(44., 84.))
+                        .max_col_width((width * 0.55).max(74.))
                         .spacing([10., 6.])
                         .striped(true)
                         .show(ui, |ui| {
@@ -277,7 +357,9 @@ impl Editor {
                                         }
                                     });
                                     if ui
-                                        .horizontal(|ui| edit_value(ui, p.name, &p.kind, &mut v))
+                                        .horizontal_wrapped(|ui| {
+                                            edit_value(ui, p.name, &p.kind, &mut v)
+                                        })
                                         .inner
                                         || changed
                                     {
@@ -366,4 +448,37 @@ fn bulk_changes_are_reversible_and_atomic() {
     e.model.end_edit().apply(&mut e.model);
     assert_eq!(e.model.property(a, "Anchored"), Some(&before));
     assert_eq!(e.model.property(b, "Anchored"), Some(&before));
+}
+
+#[test]
+fn finish_presets_undo_together() -> Result<()> {
+    let mut e = Editor::default();
+    let w = e.model.service(C::Workspace);
+    let a = e.model.create(C::Part, w)?;
+    let b = e.model.create(C::Part, w)?;
+    e.history.extra.push(b);
+    e.model.begin_edit();
+    e.apply_finish(a, 0.8, 0.15)?;
+    for id in [a, b] {
+        assert_eq!(
+            e.model.property(id, "Reflectance"),
+            Some(&Value::Number(0.8))
+        );
+        assert_eq!(
+            e.model.property(id, "ReflectionRoughness"),
+            Some(&Value::Number(0.15))
+        );
+    }
+    e.model.end_edit().apply(&mut e.model);
+    for id in [a, b] {
+        assert_eq!(
+            e.model.property(id, "Reflectance"),
+            Some(&Value::Number(0.))
+        );
+        assert_eq!(
+            e.model.property(id, "ReflectionRoughness"),
+            Some(&Value::Number(0.))
+        );
+    }
+    Ok(())
 }

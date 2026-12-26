@@ -198,6 +198,7 @@ struct World {
     colors: Vec<[f32; 4]>,
     shapes: Vec<usize>,
     materials: Vec<f32>,
+    reflection: Vec<[f32; 2]>,
     geometry: Vec<Option<Geometry>>,
     /// Local half extents of each slot's mesh.
     half: Vec<Vec3>,
@@ -328,6 +329,7 @@ impl World {
             self.transforms.push(Mat4::IDENTITY);
             self.colors.push([r, g, b, 1.]);
             self.materials.push(f32::from(*material));
+            self.reflection.push([0.; 2]);
             self.shapes.push(0);
             self.half.push(half_extent(geometry));
             self.geometry.push(Some(geometry.clone()));
@@ -378,6 +380,7 @@ impl World {
         self.transforms.push(Mat4::IDENTITY);
         self.colors.push([0.; 4]);
         self.materials.push(0.);
+        self.reflection.push([0.; 2]);
         self.shapes.push(0);
         self.geometry.push(None);
         self.half.push(UNIT);
@@ -544,6 +547,11 @@ impl World {
         }
         self.transforms[slot] = m;
         self.colors[slot] = [r, g, b, alpha];
+        self.reflection[slot] =
+            ["Reflectance", "ReflectionRoughness"].map(|key| match model.property(id, key) {
+                Some(Number(v)) => v.clamp(0., 1.) as f32,
+                _ => 0.,
+            });
         self.materials[slot] = match model.property(id, "Material") {
             Some(Enum(n)) => *n as f32,
             _ => 0.,

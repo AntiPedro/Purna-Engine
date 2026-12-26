@@ -367,7 +367,7 @@ impl Renderer {
             min_filter: FilterMode::Linear,
             ..Default::default()
         });
-        let uniform = cache.buffer(d, "camera", 912, BufferUsages::UNIFORM);
+        let uniform = cache.buffer(d, "camera", 912 + 16 + 32 * 80, BufferUsages::UNIFORM);
         let light_matrix = ["near", "mid", "far", "horizon"]
             .map(|key| cache.buffer(d, key, 64, BufferUsages::UNIFORM));
         let light_group = std::array::from_fn(|i| {
@@ -681,6 +681,43 @@ impl Renderer {
             });
             params.extend(world.fog);
             params.extend(world.sky);
+            // The reflection set includes geometry outside the camera frustum.
+            let specular = match model.property(lighting, "EnvironmentSpecularScale") {
+                Some(Number(v)) => v.clamp(0., 1.) as f32,
+                _ => 1.,
+            };
+            let mut candidates = Vec::new();
+            if specular > 0. && world.reflection.iter().any(|r| r[0] > 0.) {
+                for (i, &id) in world.ids.iter().enumerate() {
+                    if !world.enabled[i]
+                        || world.colors[i][3] < 0.99
+                        || model.class(id) == Some(C::Terrain)
+                    {
+                        continue;
+                    }
+                    let transform = self
+                        .display
+                        .get(i)
+                        .copied()
+                        .flatten()
+                        .map_or(world.transforms[i], |pose| pose.0);
+                    let dist = transform.w_axis.truncate().distance_squared(camera.eye);
+                    candidates.push((dist, i, transform));
+                }
+                if candidates.len() > 32 {
+                    candidates
+                        .select_nth_unstable_by(32, |a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+                    candidates.truncate(32);
+                }
+            }
+            params.extend([candidates.len() as f32, specular, 0., 0.]);
+            for (_, i, m) in candidates {
+                let bounds =
+                    m * Mat4::from_scale((world.local_half(i) * 2.).max(Vec3::splat(0.001)));
+                params.extend(bounds.inverse().to_cols_array());
+                let [r, g, b, _] = world.colors[i];
+                params.extend([r, g, b, if world.shapes[i] == 1 { 1. } else { 0. }]);
+            }
             q.write_buffer(&self.uniform, 0, bytemuck::cast_slice(&params));
             self.vertices.clear();
             for p in [[-1., -1., 1.], [3., -1., 1.], [-1., 3., 1.]] {
@@ -842,7 +879,12 @@ impl Renderer {
                     }
                     instances.push(Instance {
                         model: m.to_cols_array(),
-                        normal: normal.to_cols_array(),
+                        // Normals use w=0, leaving the fourth column for surface settings.
+                        normal: {
+                            let mut cols = normal.to_cols_array();
+                            cols[12..14].copy_from_slice(&world.reflection[i]);
+                            cols
+                        },
                         color: world.colors[i],
                         material: {
                             let h = world.local_half(i);

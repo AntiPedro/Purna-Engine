@@ -450,3 +450,10 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Ubuntu CI sürüş, parçacık önizlemesi ve animasyon kontrollerini geçti. 11. grup 10 kısmi sınıfa çıktı. Yeni altı sınıfın CI doğrulaması bekleniyor. Highlight sınır kutusu çizer. Explosion eklem kırmaz.
 
 - PR #20 Windows editör testi STATUS_ACCESS_VIOLATION ile sonlandı. Ses aygıtı sessiz projelerde artık açılmıyor. Kök neden doğrulanmadı. CI loguna önceki testler eklendi.
+
+- Home → Part açılır menüsünden Mirror ekleyin. Reflectance, ReflectionRoughness ve Lighting.EnvironmentSpecularScale kaydolur. En yakın 32 opak nesne kutu veya küreyle temsil edilir. Dar panel düzeni ve C++/GPU testleri eklendi. Yerel derleme yapılmadı.
+ - Studio: Mat, Saten, Parlak ve Ayna yüzey ayarları çoklu seçim ve tek geri alma desteğiyle eklendi. Yerel test çalıştırılmadı.
+
+- 11 işaret sınıfı parçaya bağlı olarak kısmi destek aldı. Geometri ve C++ kayıt testleri, Studio.tr.md örneği eklendi. Önceki ayna revizyonu Ubuntu CI geçti. Son revizyon CI bekliyor.
+
+- Yansıma ayarları Türkçeleştirildi. Son revizyonda yerel derleme veya test yok. CI için PR #22.

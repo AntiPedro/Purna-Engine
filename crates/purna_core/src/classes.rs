@@ -124,6 +124,17 @@ pub enum ClassName {
     ForceField,
     Explosion,
     Highlight,
+    SelectionBox,
+    SelectionSphere,
+    SurfaceSelection,
+    BoxHandleAdornment,
+    SphereHandleAdornment,
+    CylinderHandleAdornment,
+    ConeHandleAdornment,
+    LineHandleAdornment,
+    PyramidHandleAdornment,
+    ParabolaAdornment,
+    ImageHandleAdornment,
 }
 
 impl ClassName {
@@ -252,6 +263,17 @@ impl ClassName {
         ClassName::ForceField,
         ClassName::Explosion,
         ClassName::Highlight,
+        ClassName::SelectionBox,
+        ClassName::SelectionSphere,
+        ClassName::SurfaceSelection,
+        ClassName::BoxHandleAdornment,
+        ClassName::SphereHandleAdornment,
+        ClassName::CylinderHandleAdornment,
+        ClassName::ConeHandleAdornment,
+        ClassName::LineHandleAdornment,
+        ClassName::PyramidHandleAdornment,
+        ClassName::ParabolaAdornment,
+        ClassName::ImageHandleAdornment,
     ];
 
     /// The class name as shown to users.
@@ -338,6 +360,17 @@ impl ClassName {
             ClassName::ForceField => "ForceField",
             ClassName::Explosion => "Explosion",
             ClassName::Highlight => "Highlight",
+            ClassName::SelectionBox => "SelectionBox",
+            ClassName::SelectionSphere => "SelectionSphere",
+            ClassName::SurfaceSelection => "SurfaceSelection",
+            ClassName::BoxHandleAdornment => "BoxHandleAdornment",
+            ClassName::SphereHandleAdornment => "SphereHandleAdornment",
+            ClassName::CylinderHandleAdornment => "CylinderHandleAdornment",
+            ClassName::ConeHandleAdornment => "ConeHandleAdornment",
+            ClassName::LineHandleAdornment => "LineHandleAdornment",
+            ClassName::PyramidHandleAdornment => "PyramidHandleAdornment",
+            ClassName::ParabolaAdornment => "ParabolaAdornment",
+            ClassName::ImageHandleAdornment => "ImageHandleAdornment",
 
             ClassName::BodyForce => "BodyForce",
             ClassName::BodyVelocity => "BodyVelocity",
@@ -466,6 +499,7 @@ impl ClassName {
             Sound | SoundGroup => Some("Sound"),
             BodyThrust | BodyGyro => Some("Physics"),
             BodyColors | ForceField => Some("Character"),
+            c if c.is_part_marker() => Some("Effects"),
             Explosion | Highlight => Some("Effects"),
             Team => Some("Teams"),
             _ => None,
@@ -477,6 +511,22 @@ impl ClassName {
         matches!(
             self,
             Frame | TextLabel | TextButton | ImageLabel | ImageButton | TextBox | ScrollingFrame
+        )
+    }
+    pub fn is_part_marker(self) -> bool {
+        matches!(
+            self,
+            Self::SelectionBox
+                | Self::SelectionSphere
+                | Self::SurfaceSelection
+                | Self::BoxHandleAdornment
+                | Self::SphereHandleAdornment
+                | Self::CylinderHandleAdornment
+                | Self::ConeHandleAdornment
+                | Self::LineHandleAdornment
+                | Self::PyramidHandleAdornment
+                | Self::ParabolaAdornment
+                | Self::ImageHandleAdornment
         )
     }
     /// Classes with a physical body (position, size, collision): rendered, simulated and weldable.
@@ -496,6 +546,7 @@ impl ClassName {
     /// Properties a class adds on top of the schema it shares with a base class.
     pub fn extra(self) -> &'static [PropDef] {
         match self {
+            c if c.is_part_marker() => MARKER_PROPS,
             ClassName::Seat => SEAT_PROPS,
             ClassName::VehicleSeat => VEHICLE_SEAT_PROPS,
             ClassName::ScreenGui => SCREEN_PROPS,
@@ -545,6 +596,7 @@ impl ClassName {
             BodyThrust | BodyGyro => return self.is_base_part(),
             BodyColors | ForceField => return self == Model,
             Explosion => return self == Workspace,
+            c if c.is_part_marker() => return self.is_base_part(),
             Highlight => return self == Model || self.is_base_part(),
             Team => return self == Teams,
             Terrain => return self == Workspace,
@@ -826,6 +878,15 @@ impl ClassName {
             ClassName::ForceField => SHIELD,
             ClassName::Explosion => BLAST,
             ClassName::Highlight => HIGHLIGHT,
+            Self::SurfaceSelection => SURFACE_SELECTION_PROPS,
+            Self::BoxHandleAdornment => BOX_HANDLE_ADORNMENT_PROPS,
+            Self::SphereHandleAdornment => SPHERE_HANDLE_ADORNMENT_PROPS,
+            Self::CylinderHandleAdornment => CYLINDER_HANDLE_ADORNMENT_PROPS,
+            Self::ConeHandleAdornment => CONE_HANDLE_ADORNMENT_PROPS,
+            Self::LineHandleAdornment => LINE_HANDLE_ADORNMENT_PROPS,
+            Self::PyramidHandleAdornment => PYRAMID_HANDLE_ADORNMENT_PROPS,
+            Self::ParabolaAdornment => PARABOLA_ADORNMENT_PROPS,
+            Self::ImageHandleAdornment => IMAGE_HANDLE_ADORNMENT_PROPS,
             ClassName::BodyColors => BODY_COLORS,
             ClassName::BodyVelocity => BODY_VELOCITY,
             ClassName::BodyAngularVelocity => BODY_SPIN,
@@ -1055,6 +1116,8 @@ const fn p(name: &'static str, category: &'static str, kind: PropKind) -> PropDe
 }
 
 const PART_PROPS: &[PropDef] = &[
+    num("Reflectance", "Appearance", 0.),
+    num("ReflectionRoughness", "Appearance", 0.),
     p("CastShadow", "Appearance", PropKind::Bool(true)),
     p("Color", "Appearance", PropKind::Color3([0.63, 0.65, 0.68])),
     p("Material", "Appearance", PropKind::Enum(MATERIALS, 0)),
@@ -1338,6 +1401,43 @@ const BLAST: &[PropDef] = &[
     num("BlastPressure", "Behavior", 500000.),
     num("BlastRadius", "Behavior", 10.),
 ];
+const SURFACE_SELECTION_PROPS: &[PropDef] = &[choice(
+    "TargetSurface",
+    "Data",
+    &["Right", "Top", "Back", "Left", "Bottom", "Front"],
+    1,
+)];
+const BOX_HANDLE_ADORNMENT_PROPS: &[PropDef] = &[vec3("Size", "Data", [3.; 3])];
+const SPHERE_HANDLE_ADORNMENT_PROPS: &[PropDef] = &[num("Radius", "Data", 1.)];
+const CYLINDER_HANDLE_ADORNMENT_PROPS: &[PropDef] =
+    &[num("Radius", "Data", 1.), num("Height", "Data", 2.)];
+const CONE_HANDLE_ADORNMENT_PROPS: &[PropDef] =
+    &[num("Radius", "Data", 1.), num("Height", "Data", 2.)];
+const LINE_HANDLE_ADORNMENT_PROPS: &[PropDef] = &[num("Length", "Data", 4.)];
+const PYRAMID_HANDLE_ADORNMENT_PROPS: &[PropDef] = &[
+    num("Radius", "Data", 1.),
+    num("Height", "Data", 2.),
+    num("Sides", "Data", 4.),
+];
+const PARABOLA_ADORNMENT_PROPS: &[PropDef] = &[
+    num("A", "Data", -0.3),
+    num("B", "Data", 1.),
+    num("C", "Data", 0.),
+    num("Range", "Data", 6.),
+];
+const IMAGE_HANDLE_ADORNMENT_PROPS: &[PropDef] = &[
+    text("Image", "Data", ""),
+    num("Width", "Data", 2.),
+    num("Height", "Data", 2.),
+];
+const MARKER_PROPS: &[PropDef] = &[
+    flag("Visible", "Appearance", true),
+    flag("AlwaysOnTop", "Appearance", true),
+    rgb("Color3", "Appearance", [0.16, 0.75, 1.]),
+    num("Transparency", "Appearance", 0.),
+    num("Thickness", "Appearance", 2.),
+    vec3("Offset", "Data", [0.; 3]),
+];
 const HIGHLIGHT: &[PropDef] = &[
     flag("Enabled", "Behavior", true),
     rgb("FillColor", "Appearance", [1., 0.35, 0.1]),
@@ -1463,6 +1563,7 @@ const SUN_RAYS_PROPS: &[PropDef] = &[
     p("Spread", "Appearance", PropKind::Number(1.)),
 ];
 const LIGHTING_PROPS: &[PropDef] = &[
+    num("EnvironmentSpecularScale", "Appearance", 1.),
     p("ShadowSoftness", "Appearance", PropKind::Number(0.6)),
     p("Brightness", "Appearance", PropKind::Number(2.0)),
     p("ClockTime", "Appearance", PropKind::Number(14.0)),

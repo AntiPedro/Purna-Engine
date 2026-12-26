@@ -387,6 +387,15 @@ impl Editor {
 fn edit_value(ui: &mut Ui, name: &str, kind: &PropKind, value: &mut Value) -> bool {
     match (kind, value) {
         (PropKind::Bool(_), Value::Bool(b)) => kit::switch(ui, b).changed(),
+        (PropKind::Number(_), Value::Number(n))
+            if matches!(
+                name,
+                "Reflectance" | "ReflectionRoughness" | "EnvironmentSpecularScale" | "Transparency"
+            ) =>
+        {
+            ui.add(egui::Slider::new(n, 0.0..=1.0).fixed_decimals(2))
+                .changed()
+        }
         (PropKind::Number(_), Value::Number(n)) => {
             if let Some(spec) = purna_core::schema::LAYOUT
                 .slider
@@ -422,8 +431,10 @@ fn edit_value(ui: &mut Ui, name: &str, kind: &PropKind, value: &mut Value) -> bo
         }
         (PropKind::Vector3(_), Value::Vector3(v)) => {
             let mut changed = false;
-            for axis in v.iter_mut() {
-                changed |= ui.add(egui::DragValue::new(axis).speed(0.1)).changed();
+            for (axis, label) in v.iter_mut().zip(["X ", "Y ", "Z "]) {
+                changed |= ui
+                    .add(egui::DragValue::new(axis).prefix(label).speed(0.1))
+                    .changed();
             }
             changed
         }

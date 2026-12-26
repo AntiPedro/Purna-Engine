@@ -900,3 +900,64 @@ fn blast_hits_once_and_thrusters_persist() {
     );
     assert_eq!(play(src, 0.4), ["2 400", "1"]);
 }
+
+#[test]
+fn mirror_properties_are_saved_from_cpp() {
+    let mut d = DataModel::new();
+    let mut vm = Runtime::new().unwrap();
+    let src = cpp!(
+        r#"
+ auto p=make("Part");
+ p["Name"]="Mirror";
+ p["Reflectance"]=0.75;
+ p["ReflectionRoughness"]=0.25;
+ service("Lighting")["EnvironmentSpecularScale"]=0.5;
+ P(num(p,"Reflectance"),num(p,"ReflectionRoughness"));
+ "#
+    );
+    assert_eq!(
+        vm.run(&mut d, None, src),
+        [Message::Print("0.75 0.25".into())]
+    );
+    let saved = DataModel::from_purna(&d.to_purna().unwrap()).unwrap();
+    let id = saved.child(saved.service(C::Workspace), "Mirror").unwrap();
+    assert_eq!(
+        saved.property(id, "Reflectance"),
+        Some(&Value::Number(0.75))
+    );
+    assert_eq!(
+        saved.property(id, "ReflectionRoughness"),
+        Some(&Value::Number(0.25))
+    );
+    assert_eq!(
+        saved.property(saved.service(C::Lighting), "EnvironmentSpecularScale"),
+        Some(&Value::Number(0.5))
+    );
+}
+
+#[test]
+fn part_markers_persist_from_cpp() {
+    let mut d = DataModel::new();
+    let mut vm = Runtime::new().unwrap();
+    let src = cpp!(
+        r#"
+ auto p=make("Part");
+ p["Name"]="Targets";
+ int count=0;
+ const char* names[]={"SelectionBox","SelectionSphere","SurfaceSelection","BoxHandleAdornment","SphereHandleAdornment","CylinderHandleAdornment","ConeHandleAdornment","LineHandleAdornment","PyramidHandleAdornment","ParabolaAdornment","ImageHandleAdornment"};
+ for(auto name:names){
+ auto marker=make(name,p);
+ marker["Thickness"]=4;
+ if(flag(marker,"Visible") && num(marker,"Thickness")==4)++count;
+ }
+ P(count);
+ "#
+    );
+    assert_eq!(vm.run(&mut d, None, src), [Message::Print("11".into())]);
+    let saved = DataModel::from_purna(&d.to_purna().unwrap()).unwrap();
+    let part = saved.child(saved.service(C::Workspace), "Targets").unwrap();
+    assert_eq!(saved.children(part).len(), 11);
+    for &child in saved.children(part) {
+        assert_eq!(saved.property(child, "Thickness"), Some(&Value::Number(4.)));
+    }
+}
