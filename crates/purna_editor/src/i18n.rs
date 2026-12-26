@@ -67,6 +67,9 @@ pub fn tr(key: &str) -> &str {
         "Discard" => "Kaydetme",
         "Cancel" => "İptal",
         "Unsaved changes will be lost." => "Kaydedilmeyen değişiklikler kaybolacak.",
+        "That project already exists. Press Save again to replace it." => {
+            "Bu proje zaten var. Üzerine yazmak için Kaydet'e yeniden basın."
+        }
         "Play" => "Oynat",
         "Run" => "Çalıştır",
         "Stop" => "Durdur",
