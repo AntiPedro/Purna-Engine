@@ -777,6 +777,61 @@ pub fn demo_scene() -> Result<DataModel, Error> {
 /// The client half of the example.
 pub const DEMO_CLIENT: &str = include_str!("../../../examples/cpp/multiplayer_client.cpp");
 
+/// `purna serve`: run the demo (or a project) and tick in real time for `seconds`.
+pub fn serve(addr: &str, model: DataModel, seconds: f32) -> Result<(), Error> {
+    let mut server = Server::start(addr, model)?;
+    println!("listening {}", server.address()?);
+    std::io::stdout().flush()?;
+    let step = std::time::Duration::from_secs_f32(TICK);
+    let mut next = std::time::Instant::now();
+    let end = next + std::time::Duration::from_secs_f32(seconds.clamp(0., 1e7));
+    while std::time::Instant::now() < end {
+        server.tick()?;
+        for (context, message) in server.play.output.drain(..) {
+            eprintln!("{context}: {message:?}");
+        }
+        next += step;
+        std::thread::sleep(next.saturating_duration_since(std::time::Instant::now()));
+    }
+    Ok(())
+}
+
+/// `purna join`: a headless client that runs the example script, walks for a second and
+/// reports what happened.
+pub fn join(addr: &str) -> Result<(), Error> {
+    let mut client = Client::connect(addr)?;
+    let frame = std::time::Duration::from_secs_f32(TICK);
+    let wait = |client: &mut Client, ticks| {
+        for _ in 0..ticks {
+            std::thread::sleep(frame);
+            client.poll();
+        }
+    };
+    for _ in 0..600 {
+        wait(&mut client, 1);
+        if client.root().is_some() {
+            break;
+        }
+    }
+    wait(&mut client, 10);
+    let start = client.position().ok_or("no character from the server")?;
+    client.run_script(DEMO_CLIENT)?;
+    for _ in 0..60 {
+        client.input([1., 0.], false);
+        wait(&mut client, 1);
+    }
+    wait(&mut client, 30);
+    let end = client.position().ok_or("character removed")?;
+    println!("moved {:.1}", end[0] - start[0]);
+    for message in &client.output {
+        match message {
+            Message::Print(text) => println!("{text}"),
+            other => eprintln!("{other:?}"),
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -873,59 +928,4 @@ mod tests {
         run(&mut server, &mut [], 20);
         assert!(server.players().is_empty());
     }
-}
-
-/// `purna serve`: run the demo (or a project) and tick in real time for `seconds`.
-pub fn serve(addr: &str, model: DataModel, seconds: f32) -> Result<(), Error> {
-    let mut server = Server::start(addr, model)?;
-    println!("listening {}", server.address()?);
-    std::io::stdout().flush()?;
-    let step = std::time::Duration::from_secs_f32(TICK);
-    let mut next = std::time::Instant::now();
-    let end = next + std::time::Duration::from_secs_f32(seconds.clamp(0., 1e7));
-    while std::time::Instant::now() < end {
-        server.tick()?;
-        for (context, message) in server.play.output.drain(..) {
-            eprintln!("{context}: {message:?}");
-        }
-        next += step;
-        std::thread::sleep(next.saturating_duration_since(std::time::Instant::now()));
-    }
-    Ok(())
-}
-
-/// `purna join`: a headless client that runs the example script, walks for a second and
-/// reports what happened.
-pub fn join(addr: &str) -> Result<(), Error> {
-    let mut client = Client::connect(addr)?;
-    let frame = std::time::Duration::from_secs_f32(TICK);
-    let wait = |client: &mut Client, ticks| {
-        for _ in 0..ticks {
-            std::thread::sleep(frame);
-            client.poll();
-        }
-    };
-    for _ in 0..600 {
-        wait(&mut client, 1);
-        if client.root().is_some() {
-            break;
-        }
-    }
-    wait(&mut client, 10);
-    let start = client.position().ok_or("no character from the server")?;
-    client.run_script(DEMO_CLIENT)?;
-    for _ in 0..60 {
-        client.input([1., 0.], false);
-        wait(&mut client, 1);
-    }
-    wait(&mut client, 30);
-    let end = client.position().ok_or("character removed")?;
-    println!("moved {:.1}", end[0] - start[0]);
-    for message in &client.output {
-        match message {
-            Message::Print(text) => println!("{text}"),
-            other => eprintln!("{other:?}"),
-        }
-    }
-    Ok(())
 }

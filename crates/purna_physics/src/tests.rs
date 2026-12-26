@@ -900,5 +900,6 @@ fn jump_paths_cross_a_ledge_that_walking_paths_cannot() {
         w.find_path([0., 1., 0.], [0., 1., -20.], &agent, &Default::default())
     };
     assert!(find(0.).is_empty());
-    assert!(find(5.).iter().any(|p| (p[1] - 3.).abs() < 0.1));
+    let path = find(5.);
+    assert!(path.iter().any(|p| (p[1] - 3.).abs() < 0.1), "{path:?}");
 }

@@ -119,7 +119,7 @@ fn main() -> Result<()> {
             .and_then(|a| a.to_str())
             .unwrap_or("127.0.0.1:7777");
         if command == "join" {
-            return Ok(purna_runtime::net::join(addr)?);
+            return purna_runtime::net::join(addr);
         }
         let model = match args
             .get(2)
@@ -130,11 +130,7 @@ fn main() -> Result<()> {
             None => purna_runtime::net::demo_scene()?,
         };
         let seconds = args.get(3).and_then(|a| a.to_str()?.parse().ok());
-        return Ok(purna_runtime::net::serve(
-            addr,
-            model,
-            seconds.unwrap_or(f32::MAX),
-        )?);
+        return purna_runtime::net::serve(addr, model, seconds.unwrap_or(f32::MAX));
     }
     let scene = if let Some(text) = project(&data)? {
         load_modules(&data)?;
