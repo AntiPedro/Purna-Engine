@@ -186,7 +186,10 @@ impl Editor {
             if self.designer_panel(ui, view, &layers) {
                 return true;
             }
-            if self.resize_gui(&layers, response, ui) || self.drag_gui(&layers, response, ui) {
+            if self.resize_gui(&layers, response, ui)
+                || self.marquee_gui(&layers, response, ui)
+                || self.drag_gui(&layers, response, ui)
+            {
                 return true;
             }
             if response.clicked() {

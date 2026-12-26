@@ -25,20 +25,29 @@ const HANDLES: [[i8; 2]; 8] = [
     [1, 1],
 ];
 
-/// A handle drag: the object and its values when the drag began.
+/// One object of a handle drag, with its values when the drag began.
 #[derive(Clone, Copy)]
-struct Resize {
+struct Item {
     id: InstanceId,
-    handle: [i8; 2],
     position: [f32; 4],
     size: [f32; 4],
     /// Canvas rectangle.
     start: [f32; 4],
 }
+/// A handle drag over one object or a whole selection.
+#[derive(Clone)]
+struct Resize {
+    handle: [i8; 2],
+    items: Vec<Item>,
+    /// Canvas bounds of all items.
+    bounds: [f32; 4],
+}
 pub(super) struct Designer {
     pub screen: usize,
     pub snap: bool,
     resize: Option<Resize>,
+    /// Screen position where a box selection started.
+    marquee: Option<egui::Pos2>,
     /// Guide lines of the last snap: (vertical, canvas coordinate).
     pub guides: Vec<(bool, f32)>,
 }
@@ -48,6 +57,7 @@ impl Default for Designer {
             screen: 0,
             snap: true,
             resize: None,
+            marquee: None,
             guides: vec![],
         }
     }
@@ -150,82 +160,14 @@ impl Editor {
             )
         });
         if response.drag_started_by(egui::PointerButton::Primary) {
-            self.designer.resize = None;
-            if let ([id], Some(at)) = (self.gui_selection().as_slice(), origin) {
-                let id = *id;
-                if let (Some(screen), Some(canvas), Some(p), Some(s)) = (
-                    purna_hud::screen_rect(layers, id),
-                    purna_hud::canvas_rect(layers, id),
-                    udim2(&self.model, id, "Position"),
-                    udim2(&self.model, id, "Size"),
-                ) {
-                    self.designer.resize = HANDLES
-                        .into_iter()
-                        .find(|&h| handle_point(screen, h).distance(at) <= 8.)
-                        .map(|handle| Resize {
-                            id,
-                            handle,
-                            position: p,
-                            size: s,
-                            start: canvas,
-                        });
-                }
-            }
+            self.designer.resize = origin.and_then(|at| self.grab_handle(layers, at));
         }
-        let Some(Resize {
-            id,
-            handle,
-            position,
-            size,
-            start,
-        }) = self.designer.resize
-        else {
+        let Some(drag) = self.designer.resize.clone() else {
             return false;
         };
         if let (Some(a), Some(b)) = (origin, pointer) {
-            if let Some(mut delta) = purna_hud::canvas_delta(layers, id, a, b) {
-                self.designer.guides.clear();
-                let mut moved = start;
-                for axis in 0..2 {
-                    let d = delta[axis];
-                    match handle[axis] {
-                        1 => moved[axis + 2] += d,
-                        -1 => {
-                            moved[axis] += d;
-                            moved[axis + 2] -= d;
-                        }
-                        _ => {}
-                    }
-                }
-                // Snap only the edge being dragged.
-                let mut edge = moved;
-                for axis in 0..2 {
-                    if handle[axis] != 0 {
-                        edge[axis] += if handle[axis] > 0 {
-                            moved[axis + 2]
-                        } else {
-                            0.
-                        };
-                        edge[axis + 2] = 0.;
-                    }
-                }
-                let shift = self.gui_snap(layers, id, edge);
-                for axis in 0..2 {
-                    if handle[axis] != 0 {
-                        delta[axis] += shift[axis];
-                    }
-                }
-                let scale = self.gui_scale(id);
-                let (p, s) = gui_edit::resize(
-                    position,
-                    size,
-                    anchor(&self.model, id),
-                    handle,
-                    delta.map(|d| d / scale),
-                    [start[2] / scale, start[3] / scale],
-                );
-                self.set_udim2(id, "Position", p);
-                self.set_udim2(id, "Size", s);
+            if let Some(delta) = purna_hud::canvas_delta(layers, drag.items[0].id, a, b) {
+                self.drag_handle(layers, &drag, delta);
             }
         }
         if !down {
@@ -233,6 +175,159 @@ impl Editor {
             self.designer.guides.clear();
         }
         true
+    }
+    /// The screen rectangle that carries the handles: the whole GUI selection.
+    fn handle_frame(&self, layers: &[purna_hud::Layer]) -> Option<Rect> {
+        self.gui_selection()
+            .into_iter()
+            .filter_map(|id| purna_hud::screen_rect(layers, id))
+            .reduce(Rect::union)
+    }
+    fn grab_handle(&self, layers: &[purna_hud::Layer], at: egui::Pos2) -> Option<Resize> {
+        let frame = self.handle_frame(layers)?;
+        let handle = HANDLES
+            .into_iter()
+            .find(|&h| handle_point(frame, h).distance(at) <= 8.)?;
+        let items: Vec<Item> = self
+            .gui_selection()
+            .into_iter()
+            .filter_map(|id| {
+                Some(Item {
+                    id,
+                    position: udim2(&self.model, id, "Position")?,
+                    size: udim2(&self.model, id, "Size")?,
+                    start: purna_hud::canvas_rect(layers, id)?,
+                })
+            })
+            .collect();
+        let bounds = gui_edit::bounds(items.iter().map(|i| i.start))?;
+        Some(Resize {
+            handle,
+            items,
+            bounds,
+        })
+    }
+    /// Applies a canvas-space drag of `delta` to the grabbed handle.
+    fn drag_handle(&mut self, layers: &[purna_hud::Layer], drag: &Resize, mut delta: [f32; 2]) {
+        let Resize {
+            handle,
+            ref items,
+            bounds,
+        } = *drag;
+        let stretched = |delta: [f32; 2]| {
+            let mut moved = bounds;
+            for axis in 0..2 {
+                let d = delta[axis];
+                match handle[axis] {
+                    1 => moved[axis + 2] += d,
+                    -1 => {
+                        moved[axis] += d;
+                        moved[axis + 2] -= d;
+                    }
+                    _ => {}
+                }
+                moved[axis + 2] = moved[axis + 2].max(1.);
+            }
+            moved
+        };
+        self.designer.guides.clear();
+        // Snap only the edge being dragged.
+        let moved = stretched(delta);
+        let mut edge = moved;
+        for axis in 0..2 {
+            if handle[axis] != 0 {
+                edge[axis] += if handle[axis] > 0 {
+                    moved[axis + 2]
+                } else {
+                    0.
+                };
+                edge[axis + 2] = 0.;
+            }
+        }
+        let shift = self.gui_snap(layers, items[0].id, edge);
+        for axis in 0..2 {
+            if handle[axis] != 0 {
+                delta[axis] += shift[axis];
+            }
+        }
+        for item in items {
+            let scale = self.gui_scale(item.id);
+            let anchor = anchor(&self.model, item.id);
+            let (p, s) = if items.len() == 1 {
+                gui_edit::resize(
+                    item.position,
+                    item.size,
+                    anchor,
+                    handle,
+                    delta.map(|d| d / scale),
+                    [item.start[2] / scale, item.start[3] / scale],
+                )
+            } else {
+                let next = gui_edit::scale_in(item.start, bounds, stretched(delta));
+                gui_edit::refit(item.position, item.size, anchor, item.start, next, scale)
+            };
+            self.set_udim2(item.id, "Position", p);
+            self.set_udim2(item.id, "Size", s);
+        }
+    }
+    /// Shift-drag on empty canvas selects every GUI object inside the box.
+    pub(super) fn marquee_gui(
+        &mut self,
+        layers: &[purna_hud::Layer],
+        response: &egui::Response,
+        ui: &Ui,
+    ) -> bool {
+        let (origin, pointer, down, shift) = ui.input(|i| {
+            (
+                i.pointer.press_origin(),
+                i.pointer.interact_pos(),
+                i.pointer.primary_down(),
+                i.modifiers.shift,
+            )
+        });
+        if response.drag_started_by(egui::PointerButton::Primary) && shift {
+            self.designer.marquee = origin.filter(|&at| {
+                !self.gui_selection().is_empty()
+                    && purna_hud::picks(&self.model, layers, Some(at))
+                        .top
+                        .is_none()
+            });
+        }
+        let Some(from) = self.designer.marquee else {
+            return false;
+        };
+        if let Some(to) = pointer {
+            let area = Rect::from_two_pos(from, to);
+            ui.painter().rect_stroke(
+                area,
+                0.,
+                (1., Color32::LIGHT_BLUE),
+                egui::StrokeKind::Inside,
+            );
+            if !down {
+                self.select_within(layers, area);
+            }
+        }
+        if !down {
+            self.designer.marquee = None;
+        }
+        true
+    }
+    pub(super) fn select_within(&mut self, layers: &[purna_hud::Layer], area: Rect) {
+        let mut stack = vec![self.model.service(C::StarterGui)];
+        let mut found = vec![];
+        while let Some(id) = stack.pop() {
+            stack.extend(self.model.children(id));
+            let gui = self.model.class(id).is_some_and(|c| c.is_gui_object());
+            if gui && purna_hud::screen_rect(layers, id).is_some_and(|r| area.contains_rect(r)) {
+                found.push(id);
+            }
+        }
+        found.sort();
+        self.select(None, false);
+        for id in found {
+            self.select(Some(id), self.selection.is_some());
+        }
     }
     pub(super) fn set_udim2(&mut self, id: InstanceId, key: &str, value: [f32; 4]) {
         if udim2(&self.model, id, key) == Some(value) {
@@ -370,13 +465,14 @@ impl Editor {
             );
             painter.rect_stroke(frame, 0., (1.5, Color32::YELLOW), egui::StrokeKind::Outside);
         }
-        if let [id] = selection.as_slice() {
-            if let Some(r) = purna_hud::screen_rect(layers, *id) {
-                for handle in HANDLES {
-                    let at = Rect::from_center_size(handle_point(r, handle), vec2(8., 8.));
-                    painter.rect_filled(at, 1., Color32::WHITE);
-                    painter.rect_stroke(at, 1., (1., Color32::BLUE), egui::StrokeKind::Inside);
-                }
+        if let Some(r) = self.handle_frame(layers) {
+            if selection.len() > 1 {
+                painter.rect_stroke(r, 0., (1., Color32::BLUE), egui::StrokeKind::Outside);
+            }
+            for handle in HANDLES {
+                let at = Rect::from_center_size(handle_point(r, handle), vec2(8., 8.));
+                painter.rect_filled(at, 1., Color32::WHITE);
+                painter.rect_stroke(at, 1., (1., Color32::BLUE), egui::StrokeKind::Inside);
             }
         }
         for &(vertical, line) in &self.designer.guides {
@@ -501,4 +597,45 @@ fn designer_builds_a_menu_with_undo_and_redo() {
     assert_ne!(udim2(&e.model, button, "Position"), moved);
     e.undo(true);
     assert_eq!(udim2(&e.model, button, "Position"), moved);
+}
+
+#[test]
+fn designer_box_selects_and_resizes_several_objects_together() {
+    let mut e = Editor {
+        model: DataModel::new(),
+        ..Default::default()
+    };
+    e.model.begin_edit();
+    e.insert_gui(C::Frame);
+    let first = e.selection.expect("first");
+    e.select(e.model.parent(first), false);
+    e.insert_gui(C::Frame);
+    let second = e.selection.expect("second");
+    e.set_udim2(second, "Position", [0., 400., 0., 200.]);
+    let view = Rect::from_min_size(pos2(0., 0.), vec2(800., 600.));
+    let layers = purna_hud::preview_layers(
+        &e.model,
+        purna_renderer::Camera::default(),
+        view,
+        None,
+        |_, _, _| None,
+    );
+    e.select_within(&layers, view);
+    assert_eq!(e.gui_selection().len(), 2);
+    let frame = e.handle_frame(&layers).expect("bounds");
+    let drag = e
+        .grab_handle(&layers, frame.right_bottom())
+        .expect("corner handle");
+    let before = drag.bounds;
+    e.designer.snap = false;
+    // Double the group: both sizes and the gap between them double.
+    e.drag_handle(&layers, &drag, [before[2], before[3]]);
+    assert_eq!(udim2(&e.model, first, "Size"), Some([0., 400., 0., 120.]));
+    assert_eq!(udim2(&e.model, second, "Size"), Some([0., 400., 0., 120.]));
+    assert_eq!(
+        udim2(&e.model, second, "Position"),
+        Some([0., 760., 0., 360.])
+    );
+    e.select_within(&layers, Rect::from_min_size(pos2(0., 0.), vec2(1., 1.)));
+    assert!(e.gui_selection().is_empty());
 }
