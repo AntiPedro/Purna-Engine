@@ -562,6 +562,12 @@ pub fn canvas_delta(layers: &[Layer], id: InstanceId, start: Pos2, end: Pos2) ->
     let b = layer.map.canvas_point(end)?;
     Some([b[0] - a[0], b[1] - a[1]])
 }
+/// Content rectangle used to resolve the object's position and size.
+pub fn parent_area(layers: &[Layer], id: InstanceId) -> Option<[f32; 4]> {
+    layers
+        .iter()
+        .find_map(|l| l.items.iter().find(|i| i.id == id).map(|i| i.parent_area))
+}
 /// Layout rectangle of an object in its canvas.
 pub fn canvas_rect(layers: &[Layer], id: InstanceId) -> Option<[f32; 4]> {
     layers

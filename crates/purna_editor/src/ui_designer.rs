@@ -106,8 +106,11 @@ impl Editor {
         }
         scale.max(0.0001)
     }
-    /// Canvas rectangle of the parent object, or the whole screen under a ScreenGui.
+    /// Use the same padded, scrolled coordinate space as the layout engine.
     fn parent_rect(&self, layers: &[purna_hud::Layer], id: InstanceId) -> [f32; 4] {
+        if let Some(area) = purna_hud::parent_area(layers, id) {
+            return area;
+        }
         self.model
             .parent(id)
             .and_then(|p| purna_hud::canvas_rect(layers, p))
@@ -391,9 +394,14 @@ impl Editor {
     }
     pub(super) fn convert_gui(&mut self, layers: &[purna_hud::Layer], scale: bool) {
         for id in self.gui_selection() {
-            let parent = self.parent_rect(layers, id);
+            let Some(parent) = purna_hud::parent_area(layers, id) else {
+                continue;
+            };
             let factor = self.gui_scale(id);
             let size = [parent[2] / factor, parent[3] / factor];
+            if size.iter().any(|&n| n < 1.) {
+                continue;
+            }
             for key in ["Position", "Size"] {
                 if let Some(u) = udim2(&self.model, id, key) {
                     let next = if scale {
@@ -559,6 +567,46 @@ impl Editor {
             });
         ui.input(|i| i.pointer.interact_pos())
             .is_some_and(|p| area.response.rect.contains(p))
+    }
+}
+
+#[test]
+fn conversion_preserves_geometry_in_a_padded_scrolling_canvas() {
+    let mut e = Editor {
+        model: DataModel::new(),
+        ..Default::default()
+    };
+    e.insert_gui(C::ScrollingFrame);
+    let panel = e.selection.unwrap();
+    e.set_udim2(panel, "Size", [0., 400., 0., 300.]);
+    e.set_udim2(panel, "CanvasSize", [0., 600., 0., 800.]);
+    let pad = e.model.create(C::UIPadding, panel).unwrap();
+    e.set_udim2(pad, "PaddingLeft", [0.1, 20., 0., 0.]);
+    e.set_udim2(pad, "PaddingTop", [0., 40., 0., 0.]);
+    e.model
+        .set_property(panel, "CanvasPosition", Value::Vector3([10., 20., 0.]))
+        .unwrap();
+    e.insert_gui(C::TextButton);
+    let button = e.selection.unwrap();
+    assert_eq!(e.model.parent(button), Some(panel));
+    let layers = |m: &DataModel| {
+        purna_hud::preview_layers(
+            m,
+            purna_renderer::Camera::default(),
+            Rect::from_min_size(pos2(0., 0.), vec2(800., 600.)),
+            Some([800., 600.]),
+            |_, _, _| None,
+        )
+    };
+    let before = purna_hud::canvas_rect(&layers(&e.model), button).unwrap();
+    for scale in [true, false] {
+        e.convert_gui(&layers(&e.model), scale);
+        let rect = purna_hud::canvas_rect(&layers(&e.model), button).unwrap();
+        for (a, b) in rect.into_iter().zip(before) {
+            assert!((a - b).abs() < 0.01, "{rect:?} vs {before:?}");
+        }
+        let size = udim2(&e.model, button, "Size").unwrap();
+        assert_eq!(size[1] == 0., scale);
     }
 }
 

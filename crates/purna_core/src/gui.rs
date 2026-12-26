@@ -28,6 +28,8 @@ pub struct Item {
     pub id: InstanceId,
     pub class: C,
     pub rect: Rect,
+    /// Reference for UDim2, including canvas scrolling and the parent's padding.
+    pub parent_area: Rect,
     /// Visible region after every clipping ancestor.
     pub clip: Rect,
     /// Product of all `UIScale` factors; offsets and text sizes are multiplied by it.
@@ -176,8 +178,7 @@ fn sort_for_layout(m: &DataModel, layout: InstanceId, ids: &mut [InstanceId]) {
     }
 }
 
-/// Rectangles of the direct GUI children of `parent`, before recursion.
-fn arrange(m: &DataModel, parent: InstanceId, outer: Rect, scale: f32) -> Vec<Placed> {
+fn content_area(m: &DataModel, parent: InstanceId, outer: Rect, scale: f32) -> Rect {
     let mut area = outer;
     if let Some(p) = modifier(m, parent, C::UIPadding) {
         let pad = |key: &str, full: f32| {
@@ -193,6 +194,11 @@ fn arrange(m: &DataModel, parent: InstanceId, outer: Rect, scale: f32) -> Vec<Pl
             (outer[3] - t - b).max(0.),
         ];
     }
+    area
+}
+
+/// Rectangles of the direct GUI children inside the padded content area.
+fn arrange(m: &DataModel, parent: InstanceId, area: Rect, scale: f32) -> Vec<Placed> {
     let mut ids = Vec::new();
     gui_children(m, parent, &mut ids, 0);
     if let Some(list) = modifier(m, parent, C::UIListLayout) {
@@ -317,6 +323,7 @@ fn walk(
     if depth > 64 {
         return;
     }
+    let area = content_area(m, parent, area, scale);
     let mut kids = arrange(m, parent, area, scale);
     // Sibling ZIndex behaviour: a stable sort, then depth first.
     kids.sort_by(|a, b| number(m, a.id, "ZIndex", 1.).total_cmp(&number(m, b.id, "ZIndex", 1.)));
@@ -347,6 +354,7 @@ fn walk(
             id,
             class,
             rect,
+            parent_area: area,
             clip,
             scale,
             corner,
@@ -364,7 +372,7 @@ fn walk(
             let auto = choice(m, id, "AutomaticCanvasSize", 0);
             if auto != 0 {
                 let probe = [rect[0], rect[1], canvas[0], canvas[1]];
-                for k in arrange(m, id, probe, scale) {
+                for k in arrange(m, id, content_area(m, id, probe, scale), scale) {
                     if auto == 1 || auto == 3 {
                         canvas[0] = canvas[0].max(k.rect[0] + k.rect[2] - rect[0]);
                     }

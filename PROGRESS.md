@@ -609,3 +609,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
   Workspace'i tarar.
 - Doğrulanmadı: hiçbiri ekranda elle denenmedi; LOD geçişi ve streaming sınırı gözle bakılmadı;
   donanım GPU'da ölçüm yok.
+
+- UI düzenleyici Scale/Offset, hizalama ve snap için Play ile aynı iç alanı kullanır. UIPadding ve kaydırılmış ScrollingFrame için dönüşüm testi eklendi. Yerelde test yapılmadı. Elle kontrol için kaydırılmış panelde düğmeyi Scale ve Offset arasında dönüştür.
