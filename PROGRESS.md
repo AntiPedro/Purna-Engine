@@ -639,3 +639,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Patrol Lab yeni proje şablonu. C++ FindPath ve MoveTo ile hareket, kaydet/aç ve gidiş-dönüş Play testleri. Derleme yalnız CI'da.
 
 - Vektör ve renk başlangıç değerleri virgülle girilebilir. C++ arama sonucu sorgu veya model değişince yenileniyor.
+
+- Eski Camera ekleme menüsü testi korundu. Properties → Kamera animasyonu mevcut sekansı açar, yoksa oluşturur.

@@ -117,6 +117,10 @@ fn groups(choices: &[C]) -> Vec<&'static str> {
     groups
 }
 fn options(c: C, q: &str) -> Vec<C> {
+    // Camera tracks are managed through their dedicated inspector action.
+    if c == C::Camera {
+        return Vec::new();
+    }
     let query = q.trim().to_lowercase();
     let mut list: Vec<_> = C::INSERTABLE
         .iter()

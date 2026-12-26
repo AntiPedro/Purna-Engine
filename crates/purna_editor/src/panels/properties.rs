@@ -163,6 +163,21 @@ impl Editor {
         self.model = next;
         Ok(())
     }
+    fn camera_track(&mut self, cam: InstanceId) -> Result<()> {
+        if let Some(track) = self
+            .model
+            .children(cam)
+            .iter()
+            .copied()
+            .find(|&k| self.model.class(k) == Some(C::KeyframeSequence))
+        {
+            self.select(Some(track), false);
+            self.panes.reveal = Some(track);
+            Ok(())
+        } else {
+            self.add(cam, C::KeyframeSequence)
+        }
+    }
     fn quality(
         &mut self,
         id: InstanceId,
@@ -768,6 +783,16 @@ impl Editor {
         ScrollArea::vertical()
             .id_salt((id, self.panes.prop_mode, q.is_empty()))
             .show(ui, |ui| {
+                if tools
+                    && class == C::Camera
+                    && !multiple
+                    && self.play.is_none()
+                    && ui.button(tr("Camera animation")).clicked()
+                {
+                    let r = self.camera_track(id);
+                    self.result(r);
+                    return;
+                }
                 if tools && class == C::Lighting && !multiple {
                     kit::caption(ui, tr("Graphics quality"));
                     ui.horizontal_wrapped(|ui| {
@@ -1190,5 +1215,21 @@ fn recorded_view_restores_fly_camera() -> Result<()> {
     e.viewport.camera.rotate(0.5, 0.1, false);
     e.apply_pose(seq, cam, 0.)?;
     assert!(start.distance(e.viewport.camera.forward()) < 0.001);
+    Ok(())
+}
+
+#[test]
+fn camera_action_reopens_the_same_timeline() -> Result<()> {
+    let mut e = Editor::default();
+    let cam = e
+        .model
+        .child(e.model.service(C::Workspace), "Camera")
+        .unwrap();
+    e.camera_track(cam)?;
+    let track = e.selection.unwrap();
+    assert_eq!(e.model.class(track), Some(C::KeyframeSequence));
+    e.camera_track(cam)?;
+    assert_eq!(e.selection, Some(track));
+    assert_eq!(e.model.children(cam).len(), 1);
     Ok(())
 }
