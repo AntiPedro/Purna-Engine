@@ -1,8 +1,26 @@
+test audio::silent_scene_never_opens_native_audio ... ok
+test audio::effects::every_insert_changes_a_signal_and_can_be_bypassed ... ok
+test camera_sequence_controls_position_and_lens_in_play ... ok
+test example_tests::coin_rush_collects_every_coin ... ok
+test example_tests::color_code_accepts_the_sequence ... ok
+test example_tests::obby_finishes ... ok
+test example_tests::gate_puzzle_opens_and_solves ... ok
+test example_tests::laser_dash_resets_on_hit_and_wins ... ok
+test native_controls_motion_camera_and_jump ... ok
+test net::tests::join_replicate_predict_and_leave ... ok
+test example_tests::relay_run_visits_beacons_in_order ... ok
+test net::tests::track_interpolates_and_holds_still_objects ... ok
+test net::tests::server_ignores_cheating_input ... ok
+test paused_play_clears_frame_timings ... ok
+test play_cost ... ignored, benchmark
+test example_tests::patrol_lab_walks_around_the_barrier_and_returns ... ok
+test simulation_pause_and_restore ... ok
+test six_templates_boot_with_real_character ... ok
 test example_tests::editor_starters_play_without_errors ... ok
 test network::emulation_delays_reliable_and_drops_only_unreliable ... ok
 test remote_events_and_prompts_cross_the_server_client_boundary ... ok
 
-test result: ok. 23 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 11.55s
+test result: ok. 23 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 15.08s
 
      Running unittests src/lib.rs (target/debug/build/purna_script/621416566723f691/out/purna_script-621416566723f691)
 
@@ -10,9 +28,9 @@ running 115 tests
 test class_tests::body_controls_survive_cpp_round_trip ... ok
 test class_tests::blast_hits_once_and_thrusters_persist ... ok
 test class_tests::animator_loads_tracks_that_play_loop_and_end ... ok
-test class_tests::bounded_numbers_round_clamp_and_reload ... ok
-test class_tests::class_rules_and_persistence ... ok
 test class_tests::animation_tracks_pose_an_imported_rig ... ok
+test class_tests::class_rules_and_persistence ... ok
+test class_tests::bounded_numbers_round_clamp_and_reload ... ok
 test class_tests::brush_only_recolors_existing_voxels_from_cpp ... ok
 test class_tests::bursts_keep_their_origin_until_their_lifetime_expires ... ok
 test class_tests::cpp_body_movers_roundtrip ... ok
@@ -24,8 +42,8 @@ test class_tests::cpp_vehicle_tuning_survives_reload ... ok
 test class_tests::effect_and_decal_classes_hold_roblox_properties_and_references ... ok
 test class_tests::effects_surface_light_and_animation_controller_are_scriptable ... ok
 test class_tests::gradient_and_world_guis_are_scriptable ... ok
-test class_tests::host_gui_signals_reach_cpp_listeners ... ok
 test class_tests::gui_classes_are_scriptable_and_report_absolute_geometry ... ok
+test class_tests::host_gui_signals_reach_cpp_listeners ... ok
 test class_tests::http_service_json_guid_and_url_encoding ... ok
 test class_tests::mirror_properties_are_saved_from_cpp ... ok
 test class_tests::new_classes_work_from_cpp_scripts ... ok
@@ -37,16 +55,16 @@ test class_tests::play_restarts_a_playing_sound ... ok
 test class_tests::playing_property_and_sound_service_drive_a_sound ... ok
 test class_tests::reverse_animation_starts_at_end_and_stops_at_zero ... ok
 test class_tests::shields_damage_body_colors_and_highlights_are_scriptable ... ok
-test class_tests::sound_insert_chain_round_trip ... ok
 test class_tests::sky_appearance_team_and_sound_service_are_scriptable ... ok
+test class_tests::sound_insert_chain_round_trip ... ok
 test class_tests::sound_plays_pauses_resumes_loops_and_ends ... ok
-test class_tests::texture_fields_from_cpp ... ok
 test class_tests::terrain_is_filled_and_read_from_cpp ... ok
+test class_tests::texture_fields_from_cpp ... ok
 test cpp_tests::bad_wasm_is_an_error_not_a_panic ... ok
-test class_tests::tune_water_from_cpp ... FAILED
+test class_tests::tune_water_from_cpp ... ok
 test class_tests::visual_mesh_switches_from_cpp ... ok
-test cpp_tests::car_example_builds_a_drivable_vehicle ... ok
 test cpp_tests::big_world_example_builds_the_field_and_toggles_streaming ... ok
+test cpp_tests::car_example_builds_a_drivable_vehicle ... ok
 test cpp_tests::animator_step_and_fade_are_owned_by_the_animator ... ok
 test cpp_tests::chaser_example_walks_around_the_wall_to_the_player ... ok
 test cpp_tests::cpp_script_drives_the_scene ... ok
@@ -123,23 +141,8 @@ test tests::vehicle_seats_report_throttle_and_steer ... ok
 test tests::weld_parts_read_back_as_instances_and_survive_renames ... ok
 test tests::workspace_queries_observe_script_writes ... ok
 
-failures:
+test result: ok. 113 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 127.15s
 
----- class_tests::tune_water_from_cpp stdout ----
-
-thread 'class_tests::tune_water_from_cpp' (4950) panicked at crates/purna_script/src/class_tests.rs:1257:5:
-assertion `left == right` failed
-  left: ["error:CommandBar: Unable to create an Instance of type \"Water\""]
- right: ["2 3 15"]
-note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
-
-
-failures:
-    class_tests::tune_water_from_cpp
-
-test result: FAILED. 112 passed; 1 failed; 2 ignored; 0 measured; 0 filtered out; finished in 98.03s
-
-error: test failed, to rerun pass `-p purna_script --lib`
    Doc-tests purna_ai
 
 running 0 tests
@@ -194,7 +197,4 @@ running 0 tests
 
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-error: 2 targets failed:
-    `-p purna_renderer --lib`
-    `-p purna_script --lib`
-test exit=101
+test exit=0
