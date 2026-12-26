@@ -28,7 +28,9 @@ fn action(last: Option<f32>, playing: bool, position: f32) -> Action {
     }
 }
 
+mod effects;
 struct Voice {
+    controls: effects::Controls,
     /// `None` when the file cannot be played; kept so it is reported once.
     sink: Option<Sink>,
     position: f32,
@@ -47,6 +49,7 @@ fn open(
     looped: bool,
     root: &Path,
     assets: Assets,
+    controls: effects::Controls,
 ) -> Result<Sink, String> {
     let file = Path::new(path);
     // Only files inside the game folder.
@@ -72,10 +75,11 @@ fn open(
     };
     let source = Decoder::new(std::io::Cursor::new(data)).map_err(|e| e.to_string())?;
     let sink = Sink::try_new(handle).map_err(|e| e.to_string())?;
+    let source = source.convert_samples::<f32>();
     if looped {
-        sink.append(source.repeat_infinite());
+        sink.append(effects::Rack::new(source.repeat_infinite(), controls));
     } else {
-        sink.append(source);
+        sink.append(effects::Rack::new(source, controls));
     }
     Ok(sink)
 }
@@ -119,10 +123,19 @@ impl Audio {
                     }) else {
                         return;
                     };
-                    let sink = open(handle, path, looped, root, assets)
+                    let controls = effects::Controls::default();
+                    controls.sync(m, id);
+                    let sink = open(handle, path, looped, root, assets, controls.clone())
                         .map_err(|e| eprintln!("Sound '{path}': {e}"))
                         .ok();
-                    self.voices.insert(id, Voice { sink, position });
+                    self.voices.insert(
+                        id,
+                        Voice {
+                            sink,
+                            position,
+                            controls,
+                        },
+                    );
                 }
                 Action::Stop => {
                     self.voices.remove(&id);
@@ -136,8 +149,9 @@ impl Audio {
             }
             if let Some(voice) = self.voices.get_mut(&id) {
                 voice.position = position;
+                let gain = voice.controls.sync(m, id);
                 if let Some(sink) = &voice.sink {
-                    sink.set_volume(gui::number(m, id, "Volume", 0.5).clamp(0., 10.));
+                    sink.set_volume((gain * gui::number(m, id, "Volume", 0.5)).clamp(0., 10.));
                     sink.set_speed(gui::number(m, id, "PlaybackSpeed", 1.).clamp(0.01, 20.));
                     if playing {
                         sink.play();

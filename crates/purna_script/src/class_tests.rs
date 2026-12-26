@@ -984,3 +984,30 @@ fn body_controls_survive_cpp_round_trip() {
         Some(&Value::Number(0.))
     );
 }
+
+#[test]
+fn sound_insert_chain_round_trip() {
+    let mut d = DataModel::new();
+    let mut vm = Runtime::new().unwrap();
+    let src = cpp!(
+        r#"
+ auto s=make("Sound");
+ s["Name"]="FX";
+ const char* names[]={"ChorusSoundEffect","AudioChorus","CompressorSoundEffect","AudioCompressor","DistortionSoundEffect","AudioDistortion","EchoSoundEffect","AudioEcho","EqualizerSoundEffect","AudioEqualizer","FlangeSoundEffect","AudioFlanger","ReverbSoundEffect","AudioReverb","TremoloSoundEffect","AudioTremolo","AudioFader","AudioLimiter","AudioFilter"};
+ int count=0;
+ for(auto name:names){
+ auto fx=make(name,s);
+ fx["Priority"]=7;
+ if(num(fx,"Priority")==7)++count;
+ }
+ P(count);
+ "#
+    );
+    assert_eq!(vm.run(&mut d, None, src), [Message::Print("19".into())]);
+    let saved = DataModel::from_purna(&d.to_purna().unwrap()).unwrap();
+    let sound = saved.child(saved.service(C::Workspace), "FX").unwrap();
+    assert_eq!(saved.children(sound).len(), 19);
+    for &effect in saved.children(sound) {
+        assert_eq!(saved.property(effect, "Priority"), Some(&Value::Number(7.)));
+    }
+}

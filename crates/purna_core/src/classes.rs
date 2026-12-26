@@ -135,6 +135,25 @@ pub enum ClassName {
     PyramidHandleAdornment,
     ParabolaAdornment,
     ImageHandleAdornment,
+    ChorusSoundEffect,
+    AudioChorus,
+    CompressorSoundEffect,
+    AudioCompressor,
+    DistortionSoundEffect,
+    AudioDistortion,
+    EchoSoundEffect,
+    AudioEcho,
+    EqualizerSoundEffect,
+    AudioEqualizer,
+    FlangeSoundEffect,
+    AudioFlanger,
+    ReverbSoundEffect,
+    AudioReverb,
+    TremoloSoundEffect,
+    AudioTremolo,
+    AudioFader,
+    AudioLimiter,
+    AudioFilter,
 }
 
 impl ClassName {
@@ -274,6 +293,25 @@ impl ClassName {
         ClassName::PyramidHandleAdornment,
         ClassName::ParabolaAdornment,
         ClassName::ImageHandleAdornment,
+        ClassName::ChorusSoundEffect,
+        ClassName::AudioChorus,
+        ClassName::CompressorSoundEffect,
+        ClassName::AudioCompressor,
+        ClassName::DistortionSoundEffect,
+        ClassName::AudioDistortion,
+        ClassName::EchoSoundEffect,
+        ClassName::AudioEcho,
+        ClassName::EqualizerSoundEffect,
+        ClassName::AudioEqualizer,
+        ClassName::FlangeSoundEffect,
+        ClassName::AudioFlanger,
+        ClassName::ReverbSoundEffect,
+        ClassName::AudioReverb,
+        ClassName::TremoloSoundEffect,
+        ClassName::AudioTremolo,
+        ClassName::AudioFader,
+        ClassName::AudioLimiter,
+        ClassName::AudioFilter,
     ];
 
     /// The class name as shown to users.
@@ -371,6 +409,25 @@ impl ClassName {
             ClassName::PyramidHandleAdornment => "PyramidHandleAdornment",
             ClassName::ParabolaAdornment => "ParabolaAdornment",
             ClassName::ImageHandleAdornment => "ImageHandleAdornment",
+            ClassName::ChorusSoundEffect => "ChorusSoundEffect",
+            ClassName::AudioChorus => "AudioChorus",
+            ClassName::CompressorSoundEffect => "CompressorSoundEffect",
+            ClassName::AudioCompressor => "AudioCompressor",
+            ClassName::DistortionSoundEffect => "DistortionSoundEffect",
+            ClassName::AudioDistortion => "AudioDistortion",
+            ClassName::EchoSoundEffect => "EchoSoundEffect",
+            ClassName::AudioEcho => "AudioEcho",
+            ClassName::EqualizerSoundEffect => "EqualizerSoundEffect",
+            ClassName::AudioEqualizer => "AudioEqualizer",
+            ClassName::FlangeSoundEffect => "FlangeSoundEffect",
+            ClassName::AudioFlanger => "AudioFlanger",
+            ClassName::ReverbSoundEffect => "ReverbSoundEffect",
+            ClassName::AudioReverb => "AudioReverb",
+            ClassName::TremoloSoundEffect => "TremoloSoundEffect",
+            ClassName::AudioTremolo => "AudioTremolo",
+            ClassName::AudioFader => "AudioFader",
+            ClassName::AudioLimiter => "AudioLimiter",
+            ClassName::AudioFilter => "AudioFilter",
 
             ClassName::BodyForce => "BodyForce",
             ClassName::BodyVelocity => "BodyVelocity",
@@ -497,6 +554,7 @@ impl ClassName {
                 Some("Effects")
             }
             Sound | SoundGroup => Some("Sound"),
+            c if c.is_sound_effect() => Some("Sound"),
             BodyThrust | BodyGyro => Some("Physics"),
             BodyColors | ForceField => Some("Character"),
             c if c.is_part_marker() => Some("Effects"),
@@ -511,6 +569,30 @@ impl ClassName {
         matches!(
             self,
             Frame | TextLabel | TextButton | ImageLabel | ImageButton | TextBox | ScrollingFrame
+        )
+    }
+    pub fn is_sound_effect(self) -> bool {
+        matches!(
+            self,
+            Self::ChorusSoundEffect
+                | Self::AudioChorus
+                | Self::CompressorSoundEffect
+                | Self::AudioCompressor
+                | Self::DistortionSoundEffect
+                | Self::AudioDistortion
+                | Self::EchoSoundEffect
+                | Self::AudioEcho
+                | Self::EqualizerSoundEffect
+                | Self::AudioEqualizer
+                | Self::FlangeSoundEffect
+                | Self::AudioFlanger
+                | Self::ReverbSoundEffect
+                | Self::AudioReverb
+                | Self::TremoloSoundEffect
+                | Self::AudioTremolo
+                | Self::AudioFader
+                | Self::AudioLimiter
+                | Self::AudioFilter
         )
     }
     pub fn is_part_marker(self) -> bool {
@@ -546,6 +628,13 @@ impl ClassName {
     /// Properties a class adds on top of the schema it shares with a base class.
     pub fn extra(self) -> &'static [PropDef] {
         match self {
+            c if c.is_sound_effect() => {
+                if c.name().starts_with("Audio") {
+                    AUDIO_SWITCH
+                } else {
+                    SOUND_SWITCH
+                }
+            }
             c if c.is_part_marker() => MARKER_PROPS,
             ClassName::Seat => SEAT_PROPS,
             ClassName::VehicleSeat => VEHICLE_SEAT_PROPS,
@@ -596,6 +685,7 @@ impl ClassName {
             BodyThrust | BodyGyro => return self.is_base_part(),
             BodyColors | ForceField => return self == Model,
             Explosion => return self == Workspace,
+            c if c.is_sound_effect() => return matches!(self, Sound | SoundGroup),
             c if c.is_part_marker() => return self.is_base_part(),
             Highlight => return self == Model || self.is_base_part(),
             Team => return self == Teams,
@@ -959,6 +1049,19 @@ impl ClassName {
             ],
             ClassName::WeldConstraint | ClassName::Weld => WELD_PROPS,
             ClassName::Sound => SOUND_PROPS,
+            Self::ChorusSoundEffect | Self::AudioChorus => CHORUS_SOUND_EFFECT_PROPS,
+            Self::CompressorSoundEffect => COMPRESSOR_SOUND_EFFECT_PROPS,
+            Self::AudioCompressor => AUDIO_COMPRESSOR_PROPS,
+            Self::DistortionSoundEffect | Self::AudioDistortion => DISTORTION_SOUND_EFFECT_PROPS,
+            Self::EchoSoundEffect => ECHO_SOUND_EFFECT_PROPS,
+            Self::AudioEcho => AUDIO_ECHO_PROPS,
+            Self::EqualizerSoundEffect | Self::AudioEqualizer => EQUALIZER_SOUND_EFFECT_PROPS,
+            Self::FlangeSoundEffect | Self::AudioFlanger => FLANGE_SOUND_EFFECT_PROPS,
+            Self::ReverbSoundEffect | Self::AudioReverb => REVERB_SOUND_EFFECT_PROPS,
+            Self::TremoloSoundEffect | Self::AudioTremolo => TREMOLO_SOUND_EFFECT_PROPS,
+            Self::AudioFader => AUDIO_FADER_PROPS,
+            Self::AudioLimiter => AUDIO_LIMITER_PROPS,
+            Self::AudioFilter => AUDIO_FILTER_PROPS,
             ClassName::SoundGroup => SOUND_GROUP_PROPS,
             ClassName::Animation => ANIMATION_PROPS,
             ClassName::Decal => DECAL_PROPS,
@@ -1252,6 +1355,75 @@ const PROMPT_PROPS: &[PropDef] = &[
 
 const ROLL_OFF: &[&str] = &["Inverse", "Linear", "LinearSquare", "InverseTapered"];
 /// `TimeLength` is writable because Purna has no audio decoder to read it from the asset.
+const CHORUS_SOUND_EFFECT_PROPS: &[PropDef] = &[
+    num("Depth", "Sound", 0.5),
+    num("Mix", "Sound", 0.5),
+    num("Rate", "Sound", 1.5),
+];
+const COMPRESSOR_SOUND_EFFECT_PROPS: &[PropDef] = &[
+    num("Attack", "Sound", 0.01),
+    num("Release", "Sound", 0.1),
+    num("Ratio", "Sound", 4.0),
+    num("Threshold", "Sound", -18.0),
+    num("GainMakeup", "Sound", 0.0),
+];
+const AUDIO_COMPRESSOR_PROPS: &[PropDef] = &[
+    num("Attack", "Sound", 0.01),
+    num("Release", "Sound", 0.1),
+    num("Ratio", "Sound", 4.0),
+    num("Threshold", "Sound", -18.0),
+    num("MakeupGain", "Sound", 0.0),
+];
+const DISTORTION_SOUND_EFFECT_PROPS: &[PropDef] = &[num("Level", "Sound", 0.5)];
+const ECHO_SOUND_EFFECT_PROPS: &[PropDef] = &[
+    num("Delay", "Sound", 0.35),
+    num("Feedback", "Sound", 0.4),
+    num("DryLevel", "Sound", 0.0),
+    num("WetLevel", "Sound", -6.0),
+];
+const AUDIO_ECHO_PROPS: &[PropDef] = &[
+    num("DelayTime", "Sound", 0.35),
+    num("Feedback", "Sound", 0.4),
+    num("DryLevel", "Sound", 0.0),
+    num("WetLevel", "Sound", -6.0),
+];
+const EQUALIZER_SOUND_EFFECT_PROPS: &[PropDef] = &[
+    num("LowGain", "Sound", 0.0),
+    num("MidGain", "Sound", 0.0),
+    num("HighGain", "Sound", 0.0),
+];
+const FLANGE_SOUND_EFFECT_PROPS: &[PropDef] = &[
+    num("Depth", "Sound", 0.5),
+    num("Mix", "Sound", 0.5),
+    num("Rate", "Sound", 0.5),
+];
+const REVERB_SOUND_EFFECT_PROPS: &[PropDef] = &[
+    num("DecayTime", "Sound", 1.5),
+    num("DryLevel", "Sound", 0.0),
+    num("WetLevel", "Sound", -10.0),
+];
+const TREMOLO_SOUND_EFFECT_PROPS: &[PropDef] = &[
+    num("Depth", "Sound", 0.6),
+    num("Frequency", "Sound", 5.0),
+    num("Duty", "Sound", 0.5),
+];
+const AUDIO_FADER_PROPS: &[PropDef] = &[num("Volume", "Sound", 1.0)];
+const AUDIO_LIMITER_PROPS: &[PropDef] = &[
+    num("MaxLevel", "Sound", -1.0),
+    num("Release", "Sound", 0.05),
+];
+const AUDIO_FILTER_PROPS: &[PropDef] = &[
+    num("Frequency", "Sound", 2000.0),
+    choice("FilterType", "Sound", &["Lowpass", "Highpass"], 0),
+];
+const SOUND_SWITCH: &[PropDef] = &[
+    flag("Enabled", "Behavior", true),
+    num("Priority", "Behavior", 0.),
+];
+const AUDIO_SWITCH: &[PropDef] = &[
+    flag("Bypass", "Behavior", false),
+    num("Priority", "Behavior", 0.),
+];
 const SOUND_PROPS: &[PropDef] = &[
     p("SoundId", "Data", PropKind::Text("")),
     p("Volume", "Data", PropKind::Number(0.5)),

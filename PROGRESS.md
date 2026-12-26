@@ -466,3 +466,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Yerelde derlenmedi; doğrulama CI'da. Ekranda gözle kontrol edilmedi.
 
 - Parça bazında GravityScale ve doğrusal/açısal sönümleme, fizik ve C++ kayıt testleri eklendi. Doğrulama CI üzerinde.
+
+- 19 ses efekti sınıfı kısmi destek aldı. Sound ve SoundGroup altında çalışır. 32 efekt sınırı, Wire ve ses sonu kuyruğu eksikleri Studio.tr.md içinde. C++ ve sinyal testleri CI için eklendi.

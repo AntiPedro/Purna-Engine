@@ -49,3 +49,9 @@ panel["ReflectionRoughness"] = 0.15;
 auto border = Instance::New("SelectionBox", panel);
 border["Thickness"] = 3;
 ```
+
+## Ses zincirleri ve fizik
+
+Explorer’da Sound veya SoundGroup altına efekt ekle. AudioEcho → DelayTime değerini 0.25 yap, ardından AudioFilter → Frequency değerini 900 yap. Play sırasında Bypass açıp farkı dinle. Eski SoundEffect türleri için Enabled kullan. Priority küçükten büyüğe uygulanır. Sesin kendi efektlerini grup efektleri izler. En çok 32 etkin efekt işlenir. Grup efektleri her ses için ayrı hesaplanır. Wire bağlantısı ve ses bittikten sonra yankı kuyruğu desteklenmez.
+
+Sabitlenmemiş bir Part için GravityScale 0 yerçekimini kapatır, 1 dünya değerini izler. LinearDamping hızı, AngularDamping dönüşü azaltır. Örneğin havada süzülen bir top için GravityScale 0.15, LinearDamping 1 ve AngularDamping 2 dene.
