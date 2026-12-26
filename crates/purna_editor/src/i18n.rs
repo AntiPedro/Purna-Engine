@@ -187,6 +187,8 @@ pub fn tr(key: &str) -> &str {
         "Project search" => "Projede ara",
         "Show in Explorer" => "Gezginde göster",
         "Export folder" => "Dışa aktarma klasörü",
+        "Record viewport camera" => "Görünüm kamerasını kaydet",
+        "ScriptControlled" => "Kamera takibini kapat",
         "Pose editor" => "Poz düzenleyici",
         "Record transform" => "Dönüşümü kaydet",
         "Apply pose" => "Pozu uygula",

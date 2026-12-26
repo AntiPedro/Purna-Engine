@@ -817,7 +817,7 @@ impl ClassName {
             c if c.is_sound_effect() => return matches!(self, Sound | SoundGroup),
             NetworkSettings => return self == Workspace,
             ColorGradingEffect => return self == Lighting,
-            KeyframeSequence | CurveAnimation => return self.is_base_part(),
+            KeyframeSequence | CurveAnimation => return self.is_base_part() || self == Camera,
             Keyframe => return self == KeyframeSequence,
             KeyframeMarker => return matches!(self, Keyframe | MarkerCurve),
             NumberPose => return matches!(self, Keyframe | FloatCurve),
@@ -1491,6 +1491,7 @@ const SPAWN_PROPS: &[PropDef] = &[
     p("Enabled", "Behavior", PropKind::Bool(true)),
 ];
 const CAMERA_PROPS: &[PropDef] = &[
+    flag("ScriptControlled", "Camera", false),
     p("Position", "Transform", PropKind::Vector3([0.; 3])),
     p("Rotation", "Transform", PropKind::Vector3([0.; 3])),
     p("FieldOfView", "Camera", PropKind::Number(70.0)),
@@ -1919,7 +1920,12 @@ const NUMBER_KEY: &[PropDef] = &[
     choice(
         "Channel",
         "Animation",
-        &["Transparency", "Reflectance", "ReflectionRoughness"],
+        &[
+            "Transparency",
+            "Reflectance",
+            "ReflectionRoughness",
+            "FieldOfView",
+        ],
         0,
     ),
     num("Value", "Animation", 0.),

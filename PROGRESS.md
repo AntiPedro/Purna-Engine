@@ -631,3 +631,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Sound için Part ve Attachment konumuna göre dört uzaklık eğrisi. Depodaki şablon sesleri çalmaz. Donanım hoparlöründe dinlenmedi.
 
 - FPS/GPU panelinde fizik ve kalan simülasyon süreleri ayrı gösteriliyor. Duraklatma testi eklendi.
+
+- Camera altında KeyframeSequence ile bakış ve konum kaydı, FieldOfView için NumberPose ve ScriptControlled eklendi. Editör ve Play testleri CI üzerinde.

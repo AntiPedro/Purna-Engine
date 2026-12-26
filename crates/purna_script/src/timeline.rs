@@ -97,7 +97,12 @@ fn evaluate(
             let channel = gui::choice(m, point, "Channel", 0);
             let (key, vector) = if class == C::NumberPose {
                 (
-                    ["Transparency", "Reflectance", "ReflectionRoughness"][channel],
+                    [
+                        "Transparency",
+                        "Reflectance",
+                        "ReflectionRoughness",
+                        "FieldOfView",
+                    ][channel],
                     Vec3::splat(number(point, "Value") as f32),
                 )
             } else {
@@ -120,6 +125,7 @@ fn evaluate(
         let v = match key {
             "Color" => Value::Color3(value.clamp(Vec3::ZERO, Vec3::ONE).to_array()),
             "Position" | "Rotation" | "Size" => Value::Vector3(value.to_array()),
+            "FieldOfView" => Value::Number(value.x.clamp(10., 150.) as f64),
             _ => Value::Number(value.x.clamp(0., 1.) as f64),
         };
         out.push((key, v));

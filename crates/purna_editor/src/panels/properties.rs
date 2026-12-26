@@ -249,6 +249,39 @@ impl Editor {
             m.set_name(k, &format!("Key {time:.3}"))?;
             k
         };
+        let camera = m.class(part) == Some(C::Camera);
+        if camera {
+            use purna_renderer::glam::{EulerRot, Quat};
+            let view = self.viewport.camera;
+            let dir = view.forward();
+            let rot = Quat::from_rotation_y(dir.x.atan2(dir.z) - std::f32::consts::PI)
+                * Quat::from_rotation_x(dir.y.clamp(-1., 1.).asin());
+            let (x, y, z) = rot.to_euler(EulerRot::XYZ);
+            m.set_property(part, "ScriptControlled", Value::Bool(true))?;
+            m.set_property(part, "Position", Value::Vector3(view.eye.to_array()))?;
+            m.set_property(
+                part,
+                "Rotation",
+                Value::Vector3([x, y, z].map(f32::to_degrees)),
+            )?;
+            let lens = if let Some(id) = m.children(key).iter().copied().find(|&k| {
+                m.class(k) == Some(C::NumberPose)
+                    && m.property(k, "Channel") == Some(&Value::Enum(3))
+                    && m.property(k, "Time") == Some(&Value::Number(0.))
+            }) {
+                id
+            } else {
+                let id = m.create(C::NumberPose, key)?;
+                m.set_property(id, "Channel", Value::Enum(3))?;
+                m.set_name(id, "FieldOfView")?;
+                id
+            };
+            let fov = m
+                .property(part, "FieldOfView")
+                .cloned()
+                .unwrap_or(Value::Number(70.));
+            m.set_property(lens, "Value", fov)?;
+        }
         for (index, property) in ["Position", "Rotation", "Size"].into_iter().enumerate() {
             let Some(value) = m.property(part, property).cloned() else {
                 continue;
@@ -279,7 +312,12 @@ impl Editor {
     ) -> std::result::Result<(), purna_core::CoreError> {
         let mut m = self.model.clone();
         for (key, value) in purna_script::sample_timeline(&m, seq, time) {
-            m.set_property(part, key, value)?;
+            if m.property(part, key).is_some() {
+                m.set_property(part, key, value)?;
+            }
+        }
+        if m.class(part) == Some(C::Camera) {
+            self.viewport.camera.follow(&m);
         }
         self.model = m;
         Ok(())
@@ -382,7 +420,15 @@ impl Editor {
             }
             ui.data_mut(|d| d.insert_temp(cursor, time));
             ui.horizontal_wrapped(|ui| {
-                if sequence && ui.button(tr("Record transform")).clicked() {
+                if sequence
+                    && ui
+                        .button(tr(if self.model.class(part) == Some(C::Camera) {
+                            "Record viewport camera"
+                        } else {
+                            "Record transform"
+                        }))
+                        .clicked()
+                {
                     let result = self.capture_pose(seq, part, time);
                     self.changed(result);
                 }
@@ -1125,5 +1171,21 @@ fn lighting_presets_round_trip_and_undo() -> Result<()> {
         e.model.property(lighting, "ShadowQuality"),
         Some(&Value::Enum(0))
     );
+    Ok(())
+}
+
+#[test]
+fn recorded_view_restores_fly_camera() -> Result<()> {
+    let mut e = Editor::default();
+    let cam = e
+        .model
+        .child(e.model.service(C::Workspace), "Camera")
+        .unwrap();
+    let seq = e.model.create(C::KeyframeSequence, cam)?;
+    let start = e.viewport.camera.forward();
+    e.capture_pose(seq, cam, 0.)?;
+    e.viewport.camera.rotate(0.5, 0.1, false);
+    e.apply_pose(seq, cam, 0.)?;
+    assert!(start.distance(e.viewport.camera.forward()) < 0.001);
     Ok(())
 }

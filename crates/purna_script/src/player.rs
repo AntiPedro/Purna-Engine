@@ -180,7 +180,11 @@ impl Api {
         p.pitch = (p.pitch - self.delta[1] * 0.004).clamp(-1.3, 1.1);
         let yaw = Quat::from_rotation_y(p.yaw);
         let rot = yaw * Quat::from_rotation_x(p.pitch);
-        if let Some(cam) = self.d.child(self.d.service(C::Workspace), "Camera") {
+        if let Some(cam) = self
+            .d
+            .child(self.d.service(C::Workspace), "Camera")
+            .filter(|&cam| !self.flag(cam, "ScriptControlled"))
+        {
             let pos = self.vector(p.root, "Position") + Vec3::Y + rot * Vec3::Z * 15.;
             Frame(pos, rot).write(&mut self.d, cam)?;
             self.held.insert(cam, ScriptValue::obj(p.root));

@@ -525,3 +525,32 @@ fn paused_play_clears_frame_timings() -> Result<(), Box<dyn std::error::Error>> 
     assert_eq!(sim.frame_ms, [0.; 2]);
     Ok(())
 }
+
+#[test]
+fn camera_sequence_controls_position_and_lens_in_play() -> Result<(), Box<dyn std::error::Error>> {
+    use purna_core::ClassName as C;
+    let mut d = DataModel::new();
+    clear_starter_script(&mut d);
+    let cam = d.child(d.service(C::Workspace), "Camera").unwrap();
+    d.set_property(cam, "ScriptControlled", Value::Bool(true))?;
+    let seq = d.create(C::KeyframeSequence, cam)?;
+    d.set_property(seq, "Looped", Value::Bool(false))?;
+    for t in [0., 1.] {
+        let key = d.create(C::Keyframe, seq)?;
+        d.set_property(key, "Time", Value::Number(t))?;
+        let pose = d.create(C::Pose, key)?;
+        d.set_property(pose, "Vector", Value::Vector3([10. * t as f32, 5., 1.]))?;
+        let lens = d.create(C::NumberPose, key)?;
+        d.set_property(lens, "Channel", Value::Enum(3))?;
+        d.set_property(lens, "Value", Value::Number(50. + 40. * t))?;
+    }
+    let mut d = DataModel::from_purna(&d.to_purna()?)?;
+    let cam = d.child(d.service(C::Workspace), "Camera").unwrap();
+    let mut sim = Play::start(&mut d, Mode::Test)?;
+    for _ in 0..30 {
+        sim.advance(&mut d, 1. / 60., &Input::default());
+    }
+    assert!(matches!(d.property(cam,"Position"),Some(Value::Vector3(v)) if (v[0]-5.).abs()<0.15));
+    assert!(matches!(d.property(cam,"FieldOfView"),Some(Value::Number(v)) if (v-70.).abs()<0.6));
+    Ok(())
+}
