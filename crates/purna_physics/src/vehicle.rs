@@ -80,4 +80,96 @@ impl World {
             }
         }
     }
+
+    /// Draws each wheel as two anchored, non-colliding parts: a tyre and a spoke that shows
+    /// the spin. They live in `Workspace` only while the simulation owns the vehicle.
+    pub(super) fn show_wheels(&mut self, d: &mut DataModel) {
+        let (bindings, vehicles) = (&self.bindings, &self.vehicles);
+        self.wheel_parts.retain(|part, wheels| {
+            let keep = bindings.wheeled.contains(part) && vehicles.contains_key(part);
+            if !keep {
+                for (tyre, spoke) in wheels {
+                    let _ = d.destroy(*tyre);
+                    let _ = d.destroy(*spoke);
+                }
+            }
+            keep
+        });
+        for &part in &self.bindings.wheeled {
+            let (Some(car), Some(link)) = (self.vehicles.get(&part), self.links.get(&part)) else {
+                continue;
+            };
+            if !self.wheel_parts.contains_key(&part) {
+                let Some(wheels) = new_wheels(d, car) else {
+                    continue;
+                };
+                self.wheel_parts.insert(part, wheels);
+            }
+            let body = &self.sim.bodies[link.body];
+            let turn = *body.rotation();
+            for (wheel, &(tyre, spoke)) in car.wheels().iter().zip(&self.wheel_parts[&part]) {
+                // Suspension length comes from the last ray; the pose is the current one.
+                let drop = wheel.raycast_info().suspension_length;
+                let local = wheel.chassis_connection_point_cs + Vector::NEG_Y * drop;
+                let at = body.translation() + turn * local;
+                let spin = turn
+                    * Rotation::from_rotation_y(wheel.steering)
+                    * Rotation::from_rotation_x(wheel.rotation);
+                for (id, rotation) in [
+                    (
+                        tyre,
+                        spin * Rotation::from_rotation_z(std::f32::consts::FRAC_PI_2),
+                    ),
+                    (spoke, spin),
+                ] {
+                    let (x, y, z) = rotation.to_euler(EulerRot::XYZ);
+                    let angles = [x, y, z].map(f32::to_degrees);
+                    let _ = d.set_property(id, "Position", Value::Vector3(at.to_array()));
+                    let _ = d.set_property(id, "Rotation", Value::Vector3(angles));
+                }
+            }
+        }
+    }
+}
+
+fn new_wheels(
+    d: &mut DataModel,
+    car: &DynamicRayCastVehicleController,
+) -> Option<[(InstanceId, InstanceId); 4]> {
+    let ws = d.service(C::Workspace);
+    let mut out = vec![];
+    for (i, wheel) in car.wheels().iter().enumerate() {
+        let r = wheel.radius;
+        let mut make = |name: String, size: [f32; 3], shape: u32, color: [f32; 3]| {
+            let id = d.create(C::Part, ws).ok()?;
+            d.set_name(id, &name).ok()?;
+            for (key, value) in [
+                ("Anchored", Value::Bool(true)),
+                ("CanCollide", Value::Bool(false)),
+                ("CanTouch", Value::Bool(false)),
+                ("CanQuery", Value::Bool(false)),
+                ("Shape", Value::Enum(shape)),
+                ("Size", Value::Vector3(size)),
+                ("Color", Value::Color3(color)),
+            ] {
+                d.set_property(id, key, value).ok()?;
+            }
+            Some(id)
+        };
+        let side = ["FrontLeft", "FrontRight", "RearLeft", "RearRight"][i % 4];
+        let tyre = make(
+            format!("{side}Wheel"),
+            [r * 2., r * 0.6, r * 2.],
+            2,
+            [0.08, 0.08, 0.09],
+        )?;
+        let spoke = make(
+            format!("{side}Spoke"),
+            [r * 0.66, r * 1.6, r * 0.25],
+            0,
+            [0.75, 0.76, 0.8],
+        )?;
+        out.push((tyre, spoke));
+    }
+    out.try_into().ok()
 }

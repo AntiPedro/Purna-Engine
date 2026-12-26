@@ -1475,7 +1475,10 @@ const HUMANOID_PROPS: &[PropDef] = &[
     p("Ragdoll", "Character", PropKind::Bool(false)),
     p("RagdollOnDeath", "Character", PropKind::Bool(true)),
 ];
-const ATTACHMENT_PROPS: &[PropDef] = &[p("Position", "Transform", PropKind::Vector3([0.; 3]))];
+const ATTACHMENT_PROPS: &[PropDef] = &[
+    p("Position", "Transform", PropKind::Vector3([0.; 3])),
+    p("Rotation", "Transform", PropKind::Vector3([0.; 3])),
+];
 const SPAWN_PROPS: &[PropDef] = &[
     p("Visible", "Appearance", PropKind::Bool(true)),
     p("Locked", "Behavior", PropKind::Bool(false)),
@@ -1990,6 +1993,7 @@ const ACCESSORY_PROPS: &[PropDef] = &[
     p("AttachmentPos", "Grip", PropKind::Vector3([0.; 3])),
 ];
 const VEHICLE_PROPS: &[PropDef] = &[
+    p("ShowWheels", "Appearance", PropKind::Bool(true)),
     num("SuspensionStiffness", "Suspension", 220.),
     num("Compression", "Suspension", 0.83),
     num("Rebound", "Suspension", 0.88),

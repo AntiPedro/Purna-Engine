@@ -76,10 +76,12 @@ fn weld_and_release() {
             Attachment {
                 part: a,
                 offset: [0., -4., 0.],
+                rotation: [0.; 3],
             },
             Attachment {
                 part: b,
                 offset: [0.; 3],
+                rotation: [0.; 3],
             },
             Joint::Weld,
         )
@@ -284,10 +286,12 @@ fn added_joint_axes() {
     let a = Attachment {
         part: block(&mut d, [0., 10., 0.]),
         offset: [0.; 3],
+        rotation: [0.; 3],
     };
     let b = Attachment {
         part: block(&mut d, [3., 10., 0.]),
         offset: [0.; 3],
+        rotation: [0.; 3],
     };
     let mut w = World::default();
     run(&mut w, &mut d, 1);
@@ -603,10 +607,12 @@ fn hinge_limits_and_connected_collision() {
     let a = Attachment {
         part: base,
         offset: [0.; 3],
+        rotation: [0.; 3],
     };
     let b = Attachment {
         part: arm,
         offset: [0., 0., -3.],
+        rotation: [0.; 3],
     };
     let options = JointOptions {
         limits: Some([-0.5, 0.5]),
@@ -717,4 +723,93 @@ fn path_goes_around_a_wall_and_follows_obstacle_changes() {
         (50., 1.),
         &ignore
     ));
+}
+
+#[test]
+fn hinge_angles_are_measured_between_attachment_frames() {
+    // Limits of zero force the two attachment frames to line up, so turning one of them
+    // by a quarter turn about the hinge axis must turn the free part by the same amount.
+    for (first, second, expected) in [(0., 90., -90.), (90., 0., 90.), (30., 30., 0.)] {
+        let mut d = DataModel::new();
+        let ws = d.service(C::Workspace);
+        let post = block(&mut d, [0., 10., 0.]);
+        d.set_property(post, "Anchored", Value::Bool(true)).unwrap();
+        let door = block(&mut d, [6., 10., 0.]);
+        let mut pins = vec![];
+        for (part, name, yaw) in [(post, "A", first), (door, "B", second)] {
+            let pin = d.create(C::Attachment, part).unwrap();
+            d.set_name(pin, name).unwrap();
+            d.set_property(pin, "Rotation", Value::Vector3([0., yaw, 0.]))
+                .unwrap();
+            pins.push(d.path_of(pin).unwrap());
+        }
+        let hinge = d.create(C::HingeConstraint, ws).unwrap();
+        for (key, value) in [
+            ("Attachment0", Value::Text(pins[0].clone())),
+            ("Attachment1", Value::Text(pins[1].clone())),
+            ("Axis", Value::Vector3([0., 1., 0.])),
+            ("LimitsEnabled", Value::Bool(true)),
+            ("LowerAngle", Value::Number(0.)),
+            ("UpperAngle", Value::Number(0.)),
+            ("CollideConnected", Value::Bool(false)),
+        ] {
+            d.set_property(hinge, key, value).unwrap();
+        }
+        let mut w = World::default();
+        run(&mut w, &mut d, 180);
+        let turn = w.sim.bodies[w.links[&door].body].rotation();
+        let (yaw, _, _) = turn.to_euler(EulerRot::YXZ);
+        assert!(
+            (yaw.to_degrees() - expected).abs() < 3.,
+            "{first}/{second}: {}",
+            yaw.to_degrees()
+        );
+    }
+}
+
+#[test]
+fn vehicle_wheels_are_visible_spin_and_steer() {
+    let mut d = DataModel::new();
+    let ws = d.service(C::Workspace);
+    let ground = block(&mut d, [0., -1., 0.]);
+    d.set_property(ground, "Size", Value::Vector3([400., 2., 400.]))
+        .unwrap();
+    d.set_property(ground, "Anchored", Value::Bool(true))
+        .unwrap();
+    let body = block(&mut d, [0., 4., 0.]);
+    d.set_property(body, "Size", Value::Vector3([6., 2., 10.]))
+        .unwrap();
+    let car = d.create(C::Vehicle, body).unwrap();
+    d.set_property(car, "MotorPower", Value::Number(2000.))
+        .unwrap();
+    d.set_property(car, "Travel", Value::Number(2.)).unwrap();
+    let mut w = World::default();
+    run(&mut w, &mut d, 90);
+    let part = |d: &DataModel, name: &str| d.child(ws, name).expect("wheel part");
+    let turn = |d: &DataModel, name: &str| {
+        let [x, y, z] = vector(d, part(d, name), "Rotation").map(f32::to_radians);
+        Rotation::from_euler(EulerRot::XYZ, x, y, z)
+    };
+    let names = ["FrontLeft", "FrontRight", "RearLeft", "RearRight"];
+    for side in names {
+        part(&d, &format!("{side}Wheel"));
+    }
+    let start = vector(&d, part(&d, "RearLeftWheel"), "Position");
+    let before = turn(&d, "RearLeftSpoke");
+    d.set_property(car, "Throttle", Value::Number(1.)).unwrap();
+    run(&mut w, &mut d, 20);
+    assert!(turn(&d, "RearLeftSpoke").angle_between(before) > 0.2);
+    run(&mut w, &mut d, 40);
+    let moved = vector(&d, part(&d, "RearLeftWheel"), "Position");
+    assert!(moved[2] < start[2] - 0.5, "{start:?} {moved:?}");
+    d.set_property(car, "Throttle", Value::Number(0.)).unwrap();
+    d.set_property(car, "Steering", Value::Number(1.)).unwrap();
+    run(&mut w, &mut d, 90);
+    // Axles are the tyre's local Y; only the front pair leaves the rear axle's direction.
+    let axle = |name: &str| turn(&d, name) * Vector::Y;
+    assert!(axle("FrontLeftWheel").angle_between(axle("RearLeftWheel")) > 0.2);
+    assert!(axle("RearRightWheel").angle_between(axle("RearLeftWheel")) < 0.05);
+    d.destroy(car).unwrap();
+    run(&mut w, &mut d, 2);
+    assert!(d.child(ws, "FrontLeftWheel").is_none());
 }
