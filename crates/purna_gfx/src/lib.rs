@@ -127,9 +127,16 @@ impl<C: Client> Host<C> {
         );
         let g = pollster::block_on(async {
             if cfg!(windows) {
-                if let Ok(g) = Graphics::open(win.clone(), wgpu::Backends::DX12, C::srgb()).await {
-                    return Ok(g);
+                // Prefer SPIR-V to avoid legacy FXC compilation stalls on complex compute shaders.
+                let mut backends = [wgpu::Backends::VULKAN, wgpu::Backends::DX12];
+                if std::env::var("PURNA_BACKEND").is_ok_and(|v| v.eq_ignore_ascii_case("dx12")) {
+                    backends.reverse();
                 }
+                match Graphics::open(win.clone(), backends[0], C::srgb()).await {
+                    Ok(g) => return Ok(g),
+                    Err(e) => eprintln!("Graphics {:?} unavailable: {e}", backends[0]),
+                }
+                return Graphics::open(win, backends[1], C::srgb()).await;
             }
             Graphics::open(win, wgpu::Backends::VULKAN, C::srgb()).await
         })?;

@@ -738,12 +738,19 @@ fn water_editor_preview_is_immediate_without_ocean_setup() {
     let preview = render(&g, &mut r, &m, camera, [128, 96]);
     assert_ne!(preview, dry);
     assert!(r.water_loading());
+    // Stopping Play with the edit preview disabled must not leave a loading banner.
+    r.interactive_water(false);
+    assert!(!r.water_loading());
+    r.interactive_water(true);
+    assert!(r.water_loading());
+    let started = std::time::Instant::now();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(90);
     while r.water_loading() && std::time::Instant::now() < deadline {
         std::thread::sleep(std::time::Duration::from_millis(50));
         render(&g, &mut r, &m, camera, [128, 96]);
     }
     assert!(r.ocean_ready() && !r.water_failed());
+    eprintln!("water ready after {:?}", started.elapsed());
     r.interactive_water(false);
     assert_ne!(render(&g, &mut r, &m, camera, [128, 96]), dry);
 }

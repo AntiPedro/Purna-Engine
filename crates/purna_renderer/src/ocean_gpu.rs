@@ -102,7 +102,12 @@ pub fn compute(d: &Device, l: &PipelineLayout, m: &ShaderModule, entry: &str) ->
         layout: Some(l),
         module: m,
         entry_point: Some(entry),
-        compilation_options: Default::default(),
+        // rows and cols initialize every input before the first barrier;
+        // each stage then fills the entire alternate bank before it is read.
+        compilation_options: PipelineCompilationOptions {
+            zero_initialize_workgroup_memory: !matches!(entry, "rows" | "cols"),
+            ..Default::default()
+        },
         cache: None,
     })
 }

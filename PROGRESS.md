@@ -677,3 +677,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Water: ana dalga katsayıları renderer ve Rapier için ortak. Düz sabit zeminde sınırlı dikdörtgen yayılım, duvar sınırı ve hacim testi. Eğime akış yok. FFT ince detayı görsel.
 
 - Tekil Vulkan ve fizik kontrolleri geçti. Paralel renderer testlerindeki SIGSEGV için GPU test cihazı ömürleri seri hale getirildi. Testler ve doğrulamalar korunuyor.
+
+- Windows su beklemesi: Vulkan önceliği (PURNA_BACKEND=dx12 ile DX12 önceliği), sadeleştirilmiş FFT ve işlem içi spektrum/köpük önbelleği. Editörde ayrıntı açık, kapalıysa Play sonrası eski uyarı görünmez. Windows CI su geçişini de denetliyor.

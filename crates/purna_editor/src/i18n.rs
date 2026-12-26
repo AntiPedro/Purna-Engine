@@ -90,6 +90,7 @@ pub fn tr(key: &str) -> &str {
         "Place on ground away from spawn" => "Doğma noktasından uzağa, zemine yerleştir",
         "Detailed water in Edit" => "Editörde ayrıntılı su",
         "Water preview · FFT unavailable" => "Su önizlemesi · FFT yüklenemedi",
+        "Animated water active · detail delayed" => "Hareketli su etkin · ayrıntılar gecikti",
         "Preparing water detail…" => "Su ayrıntıları hazırlanıyor…",
         "Platforms" => "Platformlar",
         "Game export" => "Oyunu dışa aktar",

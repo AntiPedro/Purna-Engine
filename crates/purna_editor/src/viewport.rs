@@ -32,6 +32,7 @@ impl Viewport {
         Self {
             scene: Some((scene, id)),
             stats: true,
+            ocean_preview: true,
             ..Default::default()
         }
     }
@@ -175,6 +176,8 @@ impl Editor {
                     egui::Align2::LEFT_BOTTOM,
                     tr(if scene.water_failed() {
                         "Water preview · FFT unavailable"
+                    } else if scene.water_slow() {
+                        "Animated water active · detail delayed"
                     } else {
                         "Preparing water detail…"
                     }),

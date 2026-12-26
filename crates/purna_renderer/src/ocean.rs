@@ -216,13 +216,17 @@ impl Ocean {
         }
     }
 
-    pub fn set_spectrum(&self, q: &Queue, wind: f32, amplitude: f32) {
-        let n = (N * N) as usize;
-        let mut data = vec![[0f32; 4]; n * 3];
-        for (c, chunk) in data.chunks_mut(n).enumerate() {
-            build_h0(c, wind as f64, amplitude as f64, chunk);
-        }
-        q.write_buffer(&self.h0, 0, bytemuck::cast_slice(&data));
+    fn upload_spectrum(&self, q: &Queue) {
+        static SPECTRUM: std::sync::LazyLock<Vec<[f32; 4]>> = std::sync::LazyLock::new(|| {
+            let (wind, amplitude) = (8., 1.);
+            let n = (N * N) as usize;
+            let mut data = vec![[0f32; 4]; n * 3];
+            for (c, chunk) in data.chunks_mut(n).enumerate() {
+                build_h0(c, wind, amplitude, chunk);
+            }
+            data
+        });
+        q.write_buffer(&self.h0, 0, bytemuck::cast_slice(SPECTRUM.as_slice()));
     }
 
     pub fn update(
@@ -323,7 +327,7 @@ impl Sea {
         samples: u32,
     ) -> Self {
         let ocean = Ocean::new(d);
-        ocean.set_spectrum(q, 8.0, 1.0);
+        ocean.upload_spectrum(q);
         let uniform = gpu::buffer(
             d,
             std::mem::size_of::<Surface>() as u64,

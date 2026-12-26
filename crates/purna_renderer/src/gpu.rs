@@ -334,6 +334,7 @@ pub struct Renderer {
     interactive: Option<bool>,
     ocean_task: Option<std::thread::JoinHandle<crate::ocean::Sea>>,
     ocean_failed: bool,
+    ocean_started: Option<std::time::Instant>,
     volumes: Vec<(purna_core::InstanceId, Mat4)>,
     preview_time: std::time::Instant,
     preview_offset: u64,
@@ -358,7 +359,7 @@ impl Renderer {
         self.interactive = Some(detail);
     }
     pub fn water_loading(&self) -> bool {
-        self.ocean_task.is_some()
+        self.interactive != Some(false) && self.water_visible() && self.ocean_task.is_some()
     }
     pub fn ocean_ready(&self) -> bool {
         self.sea.is_some()
@@ -367,7 +368,13 @@ impl Renderer {
         !self.volumes.is_empty()
     }
     pub fn water_failed(&self) -> bool {
-        self.ocean_failed
+        self.interactive != Some(false) && self.ocean_failed
+    }
+    pub fn water_slow(&self) -> bool {
+        self.water_loading()
+            && self
+                .ocean_started
+                .is_some_and(|t| t.elapsed().as_secs() >= 8)
     }
     fn prepare_water(&mut self, d: &Device, q: &Queue) -> bool {
         if self.ocean_task.as_ref().is_some_and(|t| t.is_finished()) {
@@ -384,6 +391,7 @@ impl Renderer {
             if self.interactive.is_none() {
                 self.sea = Some(crate::ocean::Sea::new(d, q, COLOR, DEPTH, samples));
             } else {
+                self.ocean_started = Some(std::time::Instant::now());
                 let (device, queue) = (d.clone(), q.clone());
                 let task = std::thread::Builder::new()
                     .name("purna-ocean".into())
@@ -612,6 +620,7 @@ impl Renderer {
             interactive: None,
             ocean_task: None,
             ocean_failed: false,
+            ocean_started: None,
             volumes: Vec::new(),
             preview_time: std::time::Instant::now(),
             preview_offset: 0,

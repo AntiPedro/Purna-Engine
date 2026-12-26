@@ -142,3 +142,5 @@ Water eklediğinde önce hafif, hareketli bir önizleme görürsün. Düzenlerke
 **Yayılma** için Water tabanını yatay, sabit bir blok üzerine yerleştir. Play sırasında SpreadSpeed her kenarın stud/s hızını, SpreadDistance başlangıca göre en fazla kaç stud ilerleyebileceğini belirler. İkisinden birini sıfırlarsan havuz sabit kalır. Su genişledikçe derinlik azalır. Bu davranış dikdörtgen ve düz zeminlerle sınırlıdır.
 
 **Yüzdürme** için Anchored kapalı, Density değeri WaterDensity değerinden düşük bir Part bırak. WaveHeight ile ana dalga genliğini, WaveSpeed ile hızını ayarla. Ana dalgalar ve temas halkaları fizik ile ortaktır. İnce FFT ayrıntıları yalnızca görüntüyü etkiler.
+
+Windows'ta önce Vulkan denenir. Gerekirse PURNA_BACKEND=dx12 ortam değişkeniyle DirectX 12 öncelikli aç. Ayrıntılı su düzenleme sırasında da varsayılan olarak açık. Önizleme hemen görünür. Ayrıntılar hazırlanırken çalışmaya devam edebilirsin.

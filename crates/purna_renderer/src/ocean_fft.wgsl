@@ -9,13 +9,13 @@ struct Pair { a: vec4f, b: vec4f }
 
 const N: u32 = 256u;
 const TAU: f32 = 6.28318530718;
-var<workgroup> line: array<array<Pair, 256>, 2>;
+var<workgroup> line: array<Pair, 512>;
 
 fn cmul(a: vec2f, b: vec2f) -> vec2f { return vec2f(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x); }
 fn imul_i(a: vec2f) -> vec2f { return vec2f(-a.y, a.x); }
 
 // 256 point inverse FFT of one row/column entirely in workgroup memory.
-// Radix-4 (two radix-2 stages fused): half the barriers, 64 threads per line.
+// Radix-4 (two radix-2 stages fused): half the barriers, one invocation per point; no nested compiler unrolling.
 fn twiddle(p: u32, size: u32) -> vec2f {
   let arg = TAU * f32(p % size) / f32(size);
   return vec2f(cos(arg), sin(arg));
@@ -26,15 +26,12 @@ fn fft(j: u32) {
   for (var stage = 0u; stage < 4u; stage++) {
     workgroupBarrier();
     let R = 4u << (2u * stage);
-    let src = stage & 1u;
-    for (var n = 0u; n < 4u; n++) {
-      let i = j + n * 64u;
-      let k = (i / R) * (R >> 2u) + (i % (R >> 2u));
-      let w1 = twiddle(i, R >> 1u);
-      let lo = add(line[src][k], rot(w1, line[src][k + 128u]));
-      let hi = add(line[src][k + 64u], rot(w1, line[src][k + 192u]));
-      line[1u - src][i] = add(lo, rot(twiddle(i, R), hi));
-    }
+    let src = (stage & 1u) * N;
+    let k = src + (j / R) * (R >> 2u) + (j % (R >> 2u));
+    let w1 = twiddle(j, R >> 1u);
+    let lo = add(line[k], rot(w1, line[k + 128u]));
+    let hi = add(line[k + 64u], rot(w1, line[k + 192u]));
+    line[N - src + j] = add(lo, rot(twiddle(j, R), hi));
   }
   workgroupBarrier();
 }
@@ -63,25 +60,22 @@ fn evolve(x: u32, y: u32, c: u32) {
   let dyz = ih * k.y;
   let dxx = -h * (k.x * k.x / len);
   let dzz = -h * (k.y * k.y / len);
-  line[0][x] = Pair(vec4f(dx + imul_i(dz), h + imul_i(dzdx)), vec4f(dyx + imul_i(dyz), dxx + imul_i(dzz)));
+  line[x] = Pair(vec4f(dx + imul_i(dz), h + imul_i(dzdx)), vec4f(dyx + imul_i(dyz), dxx + imul_i(dzz)));
 }
 
-@compute @workgroup_size(64)
+@compute @workgroup_size(256)
 fn rows(@builtin(local_invocation_index) j: u32, @builtin(workgroup_id) wg: vec3u) {
   let y = wg.x;
   let c = wg.y;
-  for (var n = 0u; n < 4u; n++) { evolve(j + n * 64u, y, c); }
+  evolve(j,y,c);
   fft(j);
-  for (var n = 0u; n < 4u; n++) {
-    let x = j + n * 64u;
-    tmp[c * N * N + y * N + x] = line[0][x];
-  }
+  tmp[c*N*N+y*N+j]=line[j];
 }
 
 // vertical FFT + assembly of displacement / derivatives / foam
 fn assemble(x: u32, y: u32, c: u32) {
-  let a = line[0][y].a; // dx, dz, dy, dzdx
-  let b = line[0][y].b; // dyx, dyz, dxx, dzz
+  let a = line[y].a; // dx, dz, dy, dzdx
+  let b = line[y].b; // dyx, dyz, dxx, dzz
   let Jxx = 1.0 + P.lambda * b.z;
   let Jzz = 1.0 + P.lambda * b.w;
   let Jxz = P.lambda * a.w;
@@ -99,14 +93,11 @@ fn assemble(x: u32, y: u32, c: u32) {
   textureStore(o_deriv, px, i32(c), vec4f(b.x, b.y, P.lambda * b.z, P.lambda * b.w));
 }
 
-@compute @workgroup_size(64)
+@compute @workgroup_size(256)
 fn cols(@builtin(local_invocation_index) j: u32, @builtin(workgroup_id) wg: vec3u) {
   let x = wg.x;
   let c = wg.y;
-  for (var n = 0u; n < 4u; n++) {
-    let y = j + n * 64u;
-    line[0][y] = tmp[c * N * N + y * N + x];
-  }
+  line[j]=tmp[c*N*N+j*N+x];
   fft(j);
-  for (var n = 0u; n < 4u; n++) { assemble(x, j + n * 64u, c); }
+  assemble(x,j,c);
 }
