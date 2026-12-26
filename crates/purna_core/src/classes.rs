@@ -1909,6 +1909,11 @@ const ACCESSORY_PROPS: &[PropDef] = &[
     p("AttachmentPos", "Grip", PropKind::Vector3([0.; 3])),
 ];
 const VEHICLE_PROPS: &[PropDef] = &[
+    num("SuspensionStiffness", "Suspension", 220.),
+    num("Compression", "Suspension", 0.83),
+    num("Rebound", "Suspension", 0.88),
+    num("TireGrip", "Drive", 10.5),
+    num("LateralGrip", "Drive", 1.),
     p("Enabled", "Behavior", PropKind::Bool(true)),
     p("WheelRadius", "Suspension", PropKind::Number(0.55)),
     p("Travel", "Suspension", PropKind::Number(0.6)),

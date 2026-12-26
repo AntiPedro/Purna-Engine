@@ -12,6 +12,7 @@ pub(super) struct History {
     clipboard: Vec<(InstanceId, purna_core::Subtree)>,
 
     drag: Option<AxisDrag>,
+    brush_last: Option<Vec3>,
     pub(super) gui_captured: bool,
     pub(super) gui_drag: Vec<(InstanceId, [f32; 4])>,
 }
@@ -362,6 +363,40 @@ impl Editor {
             list.push(old)
         }
     }
+    fn terrain_stamp(&mut self, center: Vec3) -> Result<()> {
+        use purna_core::terrain;
+        let old = terrain::find(&self.model);
+        if old.is_some_and(|id| self.model.locked(id)) {
+            return Err("Terrain is locked".into());
+        }
+        let mut grid = old
+            .map(|id| terrain::read(&self.model, id))
+            .unwrap_or_default();
+        let mat = self.bar.terrain_material as u8;
+        let radius = self.bar.radius;
+        match self.bar.tool {
+            "Sculpt" => grid.fill_ball(center.to_array(), radius, Some(mat))?,
+            "Carve" => grid.fill_ball(center.to_array(), radius, None)?,
+            "Paint terrain" => grid.paint_ball(center.to_array(), radius, mat)?,
+            _ => return Ok(()),
+        }
+        if old.is_none() && grid.is_empty() {
+            return Ok(());
+        }
+        let id = if let Some(id) = old {
+            id
+        } else {
+            self.model
+                .create(C::Terrain, self.model.service(C::Workspace))?
+        };
+        let data = Value::Text(grid.encode());
+        if self.model.property(id, "Voxels") != Some(&data) {
+            self.model.set_property(id, "Voxels", data)?;
+            self.session.dirty = true;
+        }
+        self.select(Some(id), false);
+        Ok(())
+    }
     pub(super) fn interact_scene(&mut self, ui: &Ui, rect: egui::Rect, r: &egui::Response) {
         let cam = self.viewport.camera;
         let vp = cam.matrix(rect.aspect_ratio());
@@ -372,6 +407,51 @@ impl Editor {
         };
         let mods = ui.input(|i| i.modifiers);
         let add = mods.ctrl || mods.shift;
+        if matches!(self.bar.tool, "Sculpt" | "Carve" | "Paint terrain") {
+            if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                self.bar.tool = "Select";
+                self.history.brush_last = None;
+                return;
+            }
+            if !ui.input(|i| i.pointer.primary_down()) {
+                self.history.brush_last = None;
+            }
+            if let Some(pos) = r.hover_pos().filter(|_| !mods.alt) {
+                let xy = (pos - rect.center()) / rect.size() * 2.;
+                let dir = (vp.inverse().project_point3(Vec3::new(xy.x, -xy.y, 0.5)) - cam.eye)
+                    .normalize();
+                let plane = -cam.eye.y / dir.y;
+                let depth = self.viewport.pick(&self.model, cam.eye, dir).map_or_else(
+                    || {
+                        if (0.1..500.).contains(&plane) {
+                            plane
+                        } else {
+                            40.
+                        }
+                    },
+                    |(_, depth)| depth,
+                );
+                let point = cam.eye + dir * depth;
+                let radius =
+                    (project(point + dir.cross(Vec3::Y).normalize_or_zero() * self.bar.radius)
+                        - pos)
+                        .length()
+                        .clamp(5., 600.);
+                paint.circle_stroke(pos, radius, (2., Color32::LIGHT_BLUE));
+                if r.clicked()
+                    || (r.dragged_by(egui::PointerButton::Primary)
+                        && self
+                            .history
+                            .brush_last
+                            .is_none_or(|p| point.distance(p) >= self.bar.radius * 0.35))
+                {
+                    self.history.brush_last = Some(point);
+                    let result = self.terrain_stamp(point);
+                    self.result(result);
+                }
+            }
+            return;
+        }
         let mut marker_hit = None;
         let mut distance = 12.;
         for &id in &self.viewport.markers {
@@ -679,5 +759,22 @@ fn group_rotation_keeps_center_and_distance() -> Result<()> {
     e.update_drag(egui::pos2(90., 0.));
     assert!((bounds(&e.model, a).unwrap().0 + Vec3::Y * 2.).length() < 0.001);
     assert!((bounds(&e.model, b).unwrap().0 - Vec3::Y * 2.).length() < 0.001);
+    Ok(())
+}
+
+#[test]
+fn terrain_brush_paints_and_undo_restores_existing_cells() -> Result<()> {
+    let mut e = Editor::default();
+    e.bar.tool = "Sculpt";
+    e.terrain_stamp(Vec3::splat(2.))?;
+    let id = e.selection.unwrap();
+    let before = e.model.property(id, "Voxels").cloned();
+    e.model.begin_edit();
+    e.bar.tool = "Paint terrain";
+    e.bar.terrain_material = 3;
+    e.terrain_stamp(Vec3::splat(2.))?;
+    assert_ne!(e.model.property(id, "Voxels"), before.as_ref());
+    e.model.end_edit().apply(&mut e.model);
+    assert_eq!(e.model.property(id, "Voxels"), before.as_ref());
     Ok(())
 }

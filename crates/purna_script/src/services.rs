@@ -993,6 +993,13 @@ impl Api {
                 let (center, axes) = frame(arg(a, 0))?;
                 voxels.fill_block(center, axes, arg(a, 1).vec()?, terrain_material(arg(a, 2))?)?
             }
+            "FillBall" if matches!(a.get(3), Some(ScriptValue::Boolean(true))) => {
+                voxels.paint_ball(
+                    arg(a, 0).vec()?,
+                    arg(a, 1).num()? as f32,
+                    terrain_material(arg(a, 2))?.ok_or("paint needs a solid material")?,
+                )?;
+            }
             "FillBall" => voxels.fill_ball(
                 arg(a, 0).vec()?,
                 arg(a, 1).num()? as f32,

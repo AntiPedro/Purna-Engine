@@ -152,6 +152,28 @@ impl Voxels {
         })
     }
 
+    pub fn paint_ball(
+        &mut self,
+        center: [f32; 3],
+        radius: f32,
+        material: u8,
+    ) -> Result<(), &'static str> {
+        if !center.iter().all(|v| v.is_finite())
+            || !radius.is_finite()
+            || radius < 0.
+            || material as usize >= MATERIALS.len()
+        {
+            return Err("invalid terrain brush");
+        }
+        let [cx, cy, cz] = center;
+        for (&[y, z, x], value) in &mut self.0 {
+            let d = |(cell, origin): (i32, f32)| ((cell as f32 + 0.5) * VOXEL - origin).powi(2);
+            if d((x, cx)) + d((y, cy)) + d((z, cz)) <= radius * radius {
+                *value = material;
+            }
+        }
+        Ok(())
+    }
     pub fn fill_ball(
         &mut self,
         center: [f32; 3],

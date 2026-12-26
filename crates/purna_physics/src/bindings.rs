@@ -473,6 +473,15 @@ impl World {
                     continue;
                 }
             }
+            if let Some(car) = self.vehicles.get_mut(&part) {
+                for wheel in car.wheels_mut() {
+                    wheel.suspension_stiffness = n("SuspensionStiffness").clamp(0., 2000.);
+                    wheel.damping_compression = n("Compression").clamp(0., 100.);
+                    wheel.damping_relaxation = n("Rebound").clamp(0., 100.);
+                    wheel.friction_slip = n("TireGrip").clamp(0., 100.);
+                    wheel.side_friction_stiffness = n("LateralGrip").clamp(0., 10.);
+                }
+            }
             self.bindings.cars.insert(part, spec);
             self.drive(part, n("Force"), n("Steer"), n("Brake"));
         }
@@ -774,5 +783,32 @@ fn legacy_welds_and_attachment_constraints_bind_and_release() {
             .unwrap();
         world.sync(&d);
         assert!(!world.bindings.joints.contains_key(&joint));
+    }
+}
+
+#[test]
+fn suspension_updates_live_and_limits_unsafe_inputs() {
+    let mut model = DataModel::new();
+    let body = model.create(C::Part, model.service(C::Workspace)).unwrap();
+    let car = model.create(C::Vehicle, body).unwrap();
+    let mut world = World::default();
+    world.sync(&model);
+    assert_eq!(world.vehicles[&body].wheels()[0].suspension_stiffness, 220.);
+    for (key, n) in [
+        ("SuspensionStiffness", 80.),
+        ("Compression", 1.25),
+        ("Rebound", 1.5),
+        ("TireGrip", 8.),
+        ("LateralGrip", -4.),
+    ] {
+        model.set_property(car, key, Value::Number(n)).unwrap();
+    }
+    world.sync(&model);
+    for wheel in world.vehicles[&body].wheels() {
+        assert_eq!(wheel.suspension_stiffness, 80.);
+        assert_eq!(wheel.damping_compression, 1.25);
+        assert_eq!(wheel.damping_relaxation, 1.5);
+        assert_eq!(wheel.friction_slip, 8.);
+        assert_eq!(wheel.side_friction_stiffness, 0.);
     }
 }

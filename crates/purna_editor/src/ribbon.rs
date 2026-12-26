@@ -1,6 +1,8 @@
 use super::*;
 pub(super) struct Bar {
     tab: &'static str,
+    pub radius: f32,
+    pub terrain_material: usize,
     pub tool: &'static str,
     pub mode: &'static str,
     pub space: &'static str,
@@ -15,6 +17,8 @@ impl Default for Bar {
         Self {
             tab: "Home",
             tool: "Select",
+            radius: 8.,
+            terrain_material: 4,
             mode: "Test",
             space: "Local",
             snap: [false; 2],
@@ -325,6 +329,26 @@ impl Editor {
                             let r = self.add(id, c);
                             self.result(r);
                         }
+                        ui.close_menu();
+                    }
+                }
+            });
+            ui.menu_button(tr("Terrain brush"), |ui| {
+                ui.add(egui::Slider::new(&mut self.bar.radius, 4.0..=48.0).text(tr("Radius")));
+                let names = purna_core::MATERIALS;
+                egui::ComboBox::from_id_salt("terrain_mat")
+                    .selected_text(names[self.bar.terrain_material])
+                    .show_ui(ui, |ui| {
+                        for (i, name) in names.iter().enumerate() {
+                            ui.selectable_value(&mut self.bar.terrain_material, i, *name);
+                        }
+                    });
+                for mode in ["Sculpt", "Carve", "Paint terrain", "Select"] {
+                    if ui
+                        .selectable_label(self.bar.tool == mode, tr(mode))
+                        .clicked()
+                    {
+                        self.bar.tool = mode;
                         ui.close_menu();
                     }
                 }

@@ -498,3 +498,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Düzenlemeler 30 saniyede bir ve Play öncesi ayrı kurtarma dosyasına yazılır. Dosya menüsünden geri alınır. Rust panic için last-panic.txt oluşturulur.
 
 - C++ tamamlama sınıfları ve özellikleri sabit kısa liste yerine etkin şemadan alır. Yeni test CI bekliyor.
+
+- Model menüsünde yükseltme, kazma ve boyama. FillBall için dördüncü parametre true yalnız dolu hücreleri boyar. Vehicle süspansiyon ve tutuş ayarları canlı güncellenir.

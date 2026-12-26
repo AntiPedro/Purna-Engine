@@ -1139,3 +1139,39 @@ fn cpp_curves_animate_after_save_and_emit_markers() {
     assert!(vm.tick(&mut d, 0.5).is_empty());
     assert_eq!(d.property(curves, "MarkerCount"), Some(&Value::Number(2.)));
 }
+
+#[test]
+fn cpp_vehicle_tuning_survives_reload() {
+    let mut vm = Runtime::new().unwrap();
+    let mut m = DataModel::new();
+    let src = cpp!(
+        r#"
+ auto chassis=make("Part"); chassis["Name"]="Chassis";
+ auto car=make("Vehicle",chassis);
+ car["SuspensionStiffness"]=110;
+ car["Rebound"]=2;
+ car["TireGrip"]=7;
+ P(num(car,"SuspensionStiffness"),num(car,"Rebound"),num(car,"TireGrip"));
+ "#
+    );
+    assert_eq!(
+        vm.run(&mut m, None, src),
+        [Message::Print("110 2 7".into())]
+    );
+    let saved = DataModel::from_purna(&m.to_purna().unwrap()).unwrap();
+    let car = saved.resolve_path("Workspace.Chassis.Vehicle").unwrap();
+    assert_eq!(saved.property(car, "TireGrip"), Some(&Value::Number(7.)));
+}
+
+#[test]
+fn brush_only_recolors_existing_voxels_from_cpp() {
+    let src = cpp!(
+        r#"
+ auto t=w("Terrain");
+ t.Call("FillBall",{V(2,2,2),1,"Grass"});
+ t.Call("FillBall",{V(2,2,2),12,"Rock",true});
+ P(t.Call("CountCells").As<int>(),t.Call("ReadVoxel",{V(2,2,2)}).As<S>());
+ "#
+    );
+    assert_eq!(play(src, 0.1), ["1 Rock"]);
+}
