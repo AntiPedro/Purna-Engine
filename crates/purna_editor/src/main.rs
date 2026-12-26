@@ -256,6 +256,7 @@ impl Editor {
         }
         self.popup(ctx);
         self.poll_export(ctx);
+        self.media_dialog(ctx);
         self.picker(ctx);
         self.confirm(ctx);
         if !ctx.input(|i| i.pointer.primary_down()) {

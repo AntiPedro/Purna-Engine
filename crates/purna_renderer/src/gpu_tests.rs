@@ -587,3 +587,27 @@ fn toggling_play_streaming_invalidates_prepared_view() {
     assert_ne!(edit, centre(true));
     assert_eq!(edit, centre(false));
 }
+
+#[test]
+fn project_texture_reaches_the_screen_without_source_file() {
+    let Some(g) = gpu() else { return };
+    let mut m = empty_scene();
+    let part = red_part(&mut m, C::Part, [0., 0., 6.], [6., 6., 1.]);
+    m.set_property(part, "Color", Value::Color3([1.; 3]))
+        .unwrap();
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    image::RgbaImage::from_pixel(2, 2, image::Rgba([0, 255, 0, 255]))
+        .write_to(&mut bytes, image::ImageFormat::Png)
+        .unwrap();
+    m.set_property(part, "TextureId", Value::Text("embedded.png".into()))
+        .unwrap();
+    m.set_texture_image(part, bytes.into_inner().into())
+        .unwrap();
+    let m = DataModel::from_purna(&m.to_purna().unwrap()).unwrap();
+    let mut r = Renderer::new(&g.d);
+    let pixel = render(&g, &mut r, &m, test_camera(), [96, 64])[32 * 96 + 48];
+    assert!(
+        pixel[1] > pixel[0].saturating_add(40) && pixel[1] > pixel[2],
+        "{pixel:?}"
+    );
+}

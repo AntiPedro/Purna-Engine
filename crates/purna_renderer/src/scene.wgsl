@@ -188,13 +188,14 @@ fn reflected_light(pos:vec3f,dir:vec3f,blur:f32)->vec3f {
         if v.extra.x>0u {
             let sampled=textureSampleGrad(user_maps,user_sampler,v.uv,i32(v.extra.x)-1,du,dv);
             if (v.extra.w&2u)!=0u {
-                texel=mix(vec3f(1.),sampled.rgb,sampled.a);
+                let decal=(v.extra.w&4u)!=0u;
+                texel=mix(vec3f(1.),sampled.rgb*select(vec3f(1.),linear(v.color.rgb),decal),sampled.a*select(1.,v.color.a,decal));
             } else {
                 texel=sampled.rgb;
                 alpha*=sampled.a;
             }
         }
-        alpha*=v.color.a;
+        if (v.extra.w&4u)==0u {alpha*=v.color.a;}
         if alpha<0.05 { discard; }
     }
     let bump=surface.xy*2.-1.;
@@ -209,7 +210,7 @@ fn reflected_light(pos:vec3f,dir:vec3f,blur:f32)->vec3f {
     }
     let diffuse=max(dot(n,sun),0.)*s.light.w*visibility;
     var albedo=linear(clamp(v.tint.rgb*base.rgb,vec3f(0.),vec3f(1.)));
-    if own { albedo=linear(clamp(v.tint.rgb*v.color.rgb,vec3f(0.),vec3f(1.)))*texel; }
+    if own { albedo=linear(clamp(v.tint.rgb*select(v.color.rgb,vec3f(1.),(v.extra.w&4u)!=0u),vec3f(0.),vec3f(1.)))*texel; }
     let view_dir=normalize(s.eye.xyz-v.world);
     let gloss=max(dot(n,normalize(view_dir+sun)),0.);
     let metallic=surface.a;

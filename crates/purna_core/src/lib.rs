@@ -79,6 +79,7 @@ struct Node {
     mesh: Option<Geometry>,
     /// UVs, materials and images of an imported MeshPart.
     asset: Option<std::sync::Arc<asset::MeshAsset>>,
+    texture_image: Option<std::sync::Arc<Vec<u8>>>,
     class: ClassName,
     name: String,
     parent: Option<InstanceId>,
@@ -224,6 +225,7 @@ impl DataModel {
         self.nodes.push(Some(Node {
             mesh: None,
             asset: None,
+            texture_image: None,
             class,
             name: name.to_owned(),
             parent,
@@ -572,7 +574,11 @@ impl DataModel {
             }
             other => other,
         };
-        self.node_mut(id)?.props.insert(def.name, value);
+        let node = self.node_mut(id)?;
+        if matches!(name, "TextureId" | "ColorMap" | "Texture") {
+            node.texture_image = None;
+        }
+        node.props.insert(def.name, value);
         Ok(())
     }
 
@@ -831,6 +837,28 @@ fn patch_roundtrip() {
 
 pub type Geometry = std::sync::Arc<Vec<[f32; 3]>>;
 impl DataModel {
+    pub fn texture_image(&self, id: InstanceId) -> Option<&std::sync::Arc<Vec<u8>>> {
+        self.node(id).ok()?.texture_image.as_ref()
+    }
+    pub fn set_texture_image(
+        &mut self,
+        id: InstanceId,
+        bytes: std::sync::Arc<Vec<u8>>,
+    ) -> Result<(), CoreError> {
+        let key = match self.class(id) {
+            Some(ClassName::SurfaceAppearance) => "ColorMap",
+            Some(ClassName::Texture | ClassName::Decal) => "Texture",
+            _ => "TextureId",
+        };
+        if bytes.is_empty()
+            || bytes.len() > 16 << 20
+            || !matches!(self.property(id,key),Some(Value::Text(t)) if !t.is_empty())
+        {
+            return Err(CoreError::TypeMismatch("Texture image".into()));
+        }
+        self.node_mut(id)?.texture_image = Some(bytes);
+        Ok(())
+    }
     pub fn asset(&self, id: InstanceId) -> Option<&std::sync::Arc<asset::MeshAsset>> {
         self.node(id).ok()?.asset.as_ref()
     }
@@ -987,4 +1015,30 @@ fn gameplay_batch_survives_reopen_and_clone() {
     for &mover in loaded.children(part) {
         assert_eq!(loaded.property(mover, "Enabled"), Some(&Value::Bool(false)));
     }
+}
+
+#[test]
+fn part_texture_is_embedded_cloned_and_released_when_reassigned() {
+    let mut m = DataModel::new();
+    let id = m
+        .create(ClassName::Part, m.service(ClassName::Workspace))
+        .unwrap();
+    m.set_name(id, "Mural").unwrap();
+    m.set_property(id, "TextureId", Value::Text("wall.png".into()))
+        .unwrap();
+    m.set_texture_image(id, vec![12, 34, 56].into()).unwrap();
+    let clone = m.clone_tree(id).unwrap();
+    assert_eq!(m.texture_image(clone), m.texture_image(id));
+    let mut loaded = DataModel::from_purna(&m.to_purna().unwrap()).unwrap();
+    let part = loaded
+        .child(loaded.service(ClassName::Workspace), "Mural")
+        .unwrap();
+    assert_eq!(loaded.texture_image(part).unwrap().as_slice(), [12, 34, 56]);
+    loaded.begin_edit();
+    loaded
+        .set_property(part, "TextureId", Value::Text("other.png".into()))
+        .unwrap();
+    assert!(loaded.texture_image(part).is_none());
+    loaded.end_edit().apply(&mut loaded);
+    assert!(loaded.texture_image(part).is_some());
 }

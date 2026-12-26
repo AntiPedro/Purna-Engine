@@ -1426,6 +1426,9 @@ const fn p(name: &'static str, category: &'static str, kind: PropKind) -> PropDe
 }
 
 const PART_PROPS: &[PropDef] = &[
+    text("TextureId", "Appearance", ""),
+    num("TextureRepeatU", "Appearance", 1.),
+    num("TextureRepeatV", "Appearance", 1.),
     num("Reflectance", "Appearance", 0.),
     num("ReflectionRoughness", "Appearance", 0.),
     p("CastShadow", "Appearance", PropKind::Bool(true)),

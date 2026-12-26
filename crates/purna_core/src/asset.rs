@@ -184,13 +184,13 @@ impl MeshAsset {
 }
 
 /// Images are stored as base64 strings in project files.
-mod base64_images {
+pub(crate) mod base64_images {
     use serde::{Deserialize, Deserializer, Serializer};
     use std::sync::Arc;
 
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-    pub(super) fn encode(bytes: &[u8]) -> String {
+    pub(crate) fn encode(bytes: &[u8]) -> String {
         let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
         for chunk in bytes.chunks(3) {
             let n = chunk
@@ -208,7 +208,7 @@ mod base64_images {
         out
     }
 
-    pub(super) fn decode(text: &str) -> Option<Vec<u8>> {
+    pub(crate) fn decode(text: &str) -> Option<Vec<u8>> {
         let mut out = Vec::with_capacity(text.len() / 4 * 3);
         let (mut n, mut bits) = (0u32, 0);
         for c in text.bytes().take_while(|&c| c != b'=') {

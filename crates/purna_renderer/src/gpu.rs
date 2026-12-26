@@ -104,7 +104,7 @@ impl Packed {
         mesh: &purna_render::Mesh,
         asset: Option<&purna_core::asset::MeshAsset>,
         layers: &[u8],
-        appearance: Option<(u8, bool)>,
+        maps: &[(&SurfaceMap, u8)],
     ) -> Self {
         let byte = |v: f32| (v.clamp(0., 1.) * 255.).round() as u8;
         let mut vertices: Vec<Vertex> = mesh
@@ -137,10 +137,37 @@ impl Packed {
                 v.extra = [layer, byte(section.metallic), byte(section.roughness), 1];
             }
         }
-        if let Some((layer, overlay)) = appearance.filter(|a| a.0 > 0) {
-            for v in &mut vertices {
-                v.color = [255; 4];
-                v.extra = [layer, 0, 204, if overlay { 3 } else { 1 }];
+        if maps.is_empty() {
+            return Self::build(vertices.into_iter());
+        }
+        for v in &mut vertices {
+            let axis = Vec3::from(v.n).abs().max_element();
+            let side = v.n.iter().position(|n| n.abs() == axis).unwrap_or(0);
+            let face = side + 3 * usize::from(v.n[side] < 0.);
+            if let Some(&(map, layer)) = maps
+                .iter()
+                .rev()
+                .find(|(map, layer)| *layer > 0 && map.face.is_none_or(|f| f == face))
+            {
+                let uv = if map.face.is_some() {
+                    box_uv(v.p, v.n)
+                } else {
+                    v.uv
+                };
+                v.uv = std::array::from_fn(|i| uv[i] * map.repeat[i] + map.offset[i]);
+                v.color = map.tint.map(byte);
+                v.extra = [
+                    layer,
+                    0,
+                    204,
+                    if map.face.is_some() {
+                        7
+                    } else if map.overlay {
+                        3
+                    } else {
+                        1
+                    },
+                ];
             }
         }
         Self::build(vertices.into_iter())
@@ -680,6 +707,12 @@ impl Renderer {
         Ok(())
     }
     /// Draw the current model. The optional timer never blocks CPU submission.
+    pub fn set_project_dir(&mut self, root: &std::path::Path) {
+        if self.textures.set_root(root) {
+            self.prepared = None;
+            self.packed.clear();
+        }
+    }
     pub fn draw(
         &mut self,
         d: &Device,
@@ -1006,13 +1039,19 @@ impl Renderer {
                                     .flat_map(|a| &a.textures)
                                     .map(|t| self.textures.layer(d, q, t))
                                     .collect();
-                                let appearance = look.map.as_deref().map(|path| {
-                                    let layer = self
-                                        .textures
-                                        .file(path)
-                                        .map_or(0, |bytes| self.textures.layer(d, q, &bytes));
-                                    (layer, look.overlay)
-                                });
+                                let maps: Vec<_> = look
+                                    .maps
+                                    .iter()
+                                    .map(|map| {
+                                        let image = map
+                                            .image
+                                            .clone()
+                                            .or_else(|| self.textures.file(&map.file));
+                                        let layer = image
+                                            .map_or(0, |bytes| self.textures.layer(d, q, &bytes));
+                                        (map, layer)
+                                    })
+                                    .collect();
                                 let flat;
                                 let mesh = match geometry {
                                     Some(g) => {
@@ -1022,13 +1061,8 @@ impl Renderer {
                                     None => &mesh::PRIMITIVES[world.shapes[i]],
                                 };
                                 custom = std::sync::Arc::new(
-                                    Packed::styled(
-                                        mesh,
-                                        look.asset.as_deref(),
-                                        &layers,
-                                        appearance,
-                                    )
-                                    .coarse(current.1),
+                                    Packed::styled(mesh, look.asset.as_deref(), &layers, &maps)
+                                        .coarse(current.1),
                                 );
                                 self.packed.insert(key, (geometry.cloned(), custom.clone()));
                                 &custom

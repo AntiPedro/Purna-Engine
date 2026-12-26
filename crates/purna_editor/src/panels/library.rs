@@ -225,6 +225,18 @@ impl Editor {
                         }
                         let ext = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
                         if matches!(ext.as_str(), "glb" | "gltf" | "obj") {
+                            if let Some(id) = self.selection.filter(|&id| {
+                                editing
+                                    && self.model.class(id) == Some(C::MeshPart)
+                                    && !self.model.locked(id)
+                            }) {
+                                if ui.small_button(tr("Assign model")).clicked() {
+                                    let result = self
+                                        .load_model_into(&root.join(&name), Some(id))
+                                        .map(|_| ());
+                                    self.result(result);
+                                }
+                            }
                             if ui
                                 .add_enabled(editing, egui::Button::new("Import"))
                                 .clicked()
@@ -236,6 +248,15 @@ impl Editor {
                             .selection
                             .filter(|&id| editing && !self.model.locked(id))
                         {
+                            if matches!(ext.as_str(), "png" | "jpg" | "jpeg")
+                                && media::texture_key(&self.model, id).is_some()
+                            {
+                                if ui.small_button(tr("Apply texture")).clicked() {
+                                    let result = self.assign_image(&root.join(&name), id);
+                                    self.result(result);
+                                }
+                                return;
+                            }
                             let keys: &[&str] = if matches!(ext.as_str(), "wav" | "ogg") {
                                 &["SoundId"]
                             } else {

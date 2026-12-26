@@ -793,6 +793,9 @@ impl Editor {
                     self.result(r);
                     return;
                 }
+                if tools && self.play.is_none() && self.compiling.is_none() {
+                    self.media_controls(ui, id, class, multiple);
+                }
                 if tools && class == C::Lighting && !multiple {
                     kit::caption(ui, tr("Graphics quality"));
                     ui.horizontal_wrapped(|ui| {

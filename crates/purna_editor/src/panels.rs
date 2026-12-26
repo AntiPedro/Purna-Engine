@@ -1,6 +1,7 @@
 // Adapted from yuxbie/engine (Sentez Engine), owner's permission
 mod explorer;
 mod library;
+mod media;
 mod output;
 mod properties;
 use super::*;
@@ -29,6 +30,8 @@ pub(super) struct Panes {
     insert: Option<(InstanceId, egui::Pos2, bool)>,
     search: String,
     mesh_path: String,
+    media: Option<media::Browser>,
+    fit_model: bool,
     library: library::Library,
     prop: String,
     prop_mode: usize,
@@ -345,16 +348,44 @@ impl Editor {
     }
     /// Imports a model with its materials, textures and, when present, its rig and clips.
     pub(super) fn import_model(&mut self, path: &std::path::Path) -> Result<InstanceId> {
+        self.load_model_into(path, None)
+    }
+    fn load_model_into(
+        &mut self,
+        path: &std::path::Path,
+        target: Option<InstanceId>,
+    ) -> Result<InstanceId> {
+        if self.play.is_some() || self.compiling.is_some() {
+            return Err("Stop Play before importing".into());
+        }
+        if target
+            .is_some_and(|id| self.model.class(id) != Some(C::MeshPart) || self.model.locked(id))
+        {
+            return Err("Select an unlocked MeshPart".into());
+        }
         let mesh = purna_render::import::load(path)?;
         let mut next = self.model.clone();
-        let id = next.create(C::MeshPart, next.service(C::Workspace))?;
-        next.set_name(
-            id,
-            path.file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or("MeshPart"),
-        )?;
+        let id = if let Some(id) = target {
+            for key in ["AnimationClip", "AnimationLayers", "AnimationIK"] {
+                next.set_property(id, key, Value::Text(String::new()))?;
+            }
+            next.set_property(id, "AnimationPlaying", Value::Bool(false))?;
+            next.set_property(id, "AnimationTime", Value::Number(0.))?;
+            id
+        } else {
+            let id = next.create(C::MeshPart, next.service(C::Workspace))?;
+            next.set_name(
+                id,
+                path.file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("MeshPart"),
+            )?;
+            id
+        };
         next.set_geometry(id, mesh.vertices.into())?;
+        if let Some(name) = path.file_name().and_then(|s| s.to_str()) {
+            next.set_attribute(id, "StudioMeshFile", Some(Value::Text(name.to_owned())))?;
+        }
         let clip = mesh
             .asset
             .rig
@@ -363,7 +394,10 @@ impl Editor {
             .map(|c| c.name.clone());
         if mesh.asset != Default::default() {
             // The model brings its own colours; do not tint it with the default grey.
-            if !mesh.asset.sections.is_empty() {
+            if !mesh.asset.sections.is_empty()
+                && (target.is_none()
+                    || next.property(id, "Color") == Some(&Value::Color3([0.63, 0.65, 0.68])))
+            {
                 next.set_property(id, "Color", Value::Color3([1.; 3]))?;
             }
             next.set_asset(id, mesh.asset)?;
@@ -372,12 +406,15 @@ impl Editor {
             next.set_property(id, "AnimationClip", Value::Text(clip))?;
             next.set_property(id, "AnimationPlaying", Value::Bool(true))?;
         }
-        next.set_property(id, "Size", Value::Vector3(mesh.size))?;
-        self.viewport.camera.place(&mut next, id, None)?;
-        self.checkpoint();
-        self.show_new(id, next.service(C::Workspace));
+        if target.is_none() || self.panes.fit_model {
+            next.set_property(id, "Size", Value::Vector3(mesh.size))?;
+        }
+        if target.is_none() {
+            self.viewport.camera.place(&mut next, id, None)?;
+            self.show_new(id, next.service(C::Workspace));
+        }
         self.model = next;
-        self.selection = Some(id);
+        self.select(Some(id), false);
         self.session.dirty = true;
         Ok(id)
     }

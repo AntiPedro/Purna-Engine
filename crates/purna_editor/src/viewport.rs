@@ -42,6 +42,10 @@ impl Editor {
         q: &wgpu::Queue,
         ui: &mut egui_wgpu::Renderer,
     ) -> Result<()> {
+        let project = std::path::Path::new(self.filename())
+            .parent()
+            .unwrap_or(std::path::Path::new("."))
+            .to_owned();
         let v = &mut self.viewport;
         if let (Some(size), Some((scene, id))) = (v.size, v.scene.as_mut()) {
             let switched = scene.x4() != v.x4;
@@ -56,6 +60,7 @@ impl Editor {
                     *id,
                 );
             }
+            scene.set_project_dir(&project);
             scene.bloom = v.bloom;
             scene.grade = v.grade;
             scene.shadows = !v.no_shadows;

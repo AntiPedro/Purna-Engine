@@ -27,6 +27,8 @@ struct Object {
     /// Compact RON of the MeshPart's imported materials, images and rig.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     asset: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    texture_image: Option<String>,
     parent: usize,
     class: ClassName,
     name: String,
@@ -47,6 +49,10 @@ impl DataModel {
             for &child in self.children(queue[parent]) {
                 let node = self.node(child)?;
                 objects.push(Object {
+                    texture_image: node
+                        .texture_image
+                        .as_ref()
+                        .map(|bytes| super::asset::base64_images::encode(bytes)),
                     mesh: node.mesh.as_deref().cloned(),
                     asset: node.asset.as_deref().map(ron::to_string).transpose()?,
                     parent,
@@ -115,6 +121,14 @@ impl DataModel {
             }
             for (key, value) in object.properties {
                 model.set_property(id, &key, value)?;
+            }
+            if let Some(encoded) = object.texture_image {
+                if encoded.len() > 23_000_000 {
+                    return Err(ProjectError::Invalid);
+                }
+                let bytes =
+                    super::asset::base64_images::decode(&encoded).ok_or(ProjectError::Invalid)?;
+                model.set_texture_image(id, bytes.into())?;
             }
             for (key, value) in object.attributes {
                 model.set_attribute(id, &key, Some(value))?;

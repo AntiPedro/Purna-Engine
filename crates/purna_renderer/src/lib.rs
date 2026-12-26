@@ -155,18 +155,82 @@ fn visible(m: Mat4, half: Vec3) -> bool {
 }
 /// Asset address, clip name and time bits.
 type PoseKey = (usize, String, u32);
+#[derive(Clone)]
+struct SurfaceMap {
+    file: String,
+    image: Option<std::sync::Arc<Vec<u8>>>,
+    face: Option<usize>,
+    repeat: [f32; 2],
+    offset: [f32; 2],
+    tint: [f32; 4],
+    overlay: bool,
+}
+impl SurfaceMap {
+    fn read(m: &DataModel, id: InstanceId, key: &str) -> Option<Self> {
+        use purna_core::gui;
+        let Some(Text(path)) = m.property(id, key) else {
+            return None;
+        };
+        if path.is_empty() {
+            return None;
+        }
+        let face = (key == "Texture").then(|| gui::choice(m, id, "Face", 5));
+        let tint = if face.is_some() {
+            let [r, g, b] = gui::vector(m, id, "Color3");
+            [
+                r,
+                g,
+                b,
+                1. - gui::number(m, id, "Transparency", 0.).clamp(0., 1.),
+            ]
+        } else {
+            [1.; 4]
+        };
+        let mut repeat = [
+            gui::number(m, id, "TextureRepeatU", 1.),
+            gui::number(m, id, "TextureRepeatV", 1.),
+        ];
+        let mut offset = [0.; 2];
+        if m.class(id) == Some(C::Texture) {
+            let [x, y, z] = gui::vector(m, m.parent(id)?, "Size").map(f32::abs);
+            let spans = match face? % 3 {
+                0 => [z, y],
+                1 => [x, z],
+                _ => [x, y],
+            };
+            for (i, (tile, shift)) in [
+                ("StudsPerTileU", "OffsetStudsU"),
+                ("StudsPerTileV", "OffsetStudsV"),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let width = gui::number(m, id, tile, 2.).max(0.001);
+                repeat[i] = spans[i] / width;
+                offset[i] = -gui::number(m, id, shift, 0.) / width;
+            }
+        }
+        Some(Self {
+            file: path.clone(),
+            image: m.texture_image(id).cloned(),
+            face,
+            repeat,
+            offset,
+            tint,
+            overlay: key != "ColorMap" || m.property(id, "AlphaMode") == Some(&Enum(0)),
+        })
+    }
+}
 /// How a slot's surface differs from the plain part material.
 #[derive(Clone, Default)]
 struct Look {
     /// Imported UVs, materials and images.
     asset: Option<std::sync::Arc<purna_core::asset::MeshAsset>>,
-    /// `SurfaceAppearance.ColorMap`.
-    map: Option<std::sync::Arc<str>>,
-    overlay: bool,
+    maps: Vec<SurfaceMap>,
 }
 impl Look {
     fn is_plain(&self) -> bool {
-        self.asset.is_none() && self.map.is_none()
+        self.asset.is_none() && self.maps.is_empty()
     }
     fn key(&self) -> u64 {
         use std::hash::{Hash, Hasher};
@@ -178,8 +242,15 @@ impl Look {
             .as_ref()
             .map_or(0, |a| std::sync::Arc::as_ptr(a) as usize)
             .hash(&mut h);
-        self.map.hash(&mut h);
-        self.overlay.hash(&mut h);
+        for map in &self.maps {
+            map.file.hash(&mut h);
+            map.image.as_ref().map(std::sync::Arc::as_ptr).hash(&mut h);
+            map.face.hash(&mut h);
+            map.repeat.map(f32::to_bits).hash(&mut h);
+            map.offset.map(f32::to_bits).hash(&mut h);
+            map.tint.map(f32::to_bits).hash(&mut h);
+            map.overlay.hash(&mut h);
+        }
         h.finish()
     }
 }
@@ -474,6 +545,8 @@ impl World {
                         | C::SurfaceLight
                         | C::Terrain
                         | C::SurfaceAppearance
+                        | C::Texture
+                        | C::Decal
                 )
             ) || self.light_owners.contains(&id)
                 || (structural
@@ -598,15 +671,29 @@ impl World {
             .iter()
             .copied()
             .find(|&c| model.class(c) == Some(C::SurfaceAppearance));
-        if let Some(a) = appearance {
-            if let Some(Color3(c)) = model.property(a, "Color") {
-                [r, g, b] = [r * c[0], g * c[1], b * c[2]];
-            }
-            if let Some(Text(path)) = model.property(a, "ColorMap") {
-                if !path.is_empty() {
-                    look.map = Some(path.as_str().into());
-                    look.overlay = model.property(a, "AlphaMode") == Some(&Enum(0));
-                }
+        if let Some(Color3(c)) = appearance.and_then(|a| model.property(a, "Color")) {
+            [r, g, b] = [r * c[0], g * c[1], b * c[2]];
+        }
+        if let Some(map) = SurfaceMap::read(model, id, "TextureId")
+            .or_else(|| appearance.and_then(|a| SurfaceMap::read(model, a, "ColorMap")))
+        {
+            look.maps.push(map);
+        }
+        let mut decals: Vec<_> = model
+            .children(id)
+            .iter()
+            .copied()
+            .filter(|&c| matches!(model.class(c), Some(C::Texture | C::Decal)))
+            .collect();
+        decals.sort_by(|&a, &b| {
+            purna_core::gui::number(model, a, "ZIndex", 1.)
+                .total_cmp(&purna_core::gui::number(model, b, "ZIndex", 1.))
+        });
+        for child in decals {
+            if let Some(map) =
+                SurfaceMap::read(model, child, "Texture").filter(|map| map.tint[3] > 0.)
+            {
+                look.maps.push(map);
             }
         }
         if let Some(child) = mesh {

@@ -1228,3 +1228,17 @@ fn network_controls_and_grade_round_trip_from_cpp() {
         .unwrap();
     assert_eq!(m.property(id, "TonemapperPreset"), Some(&Value::Enum(1)));
 }
+
+#[test]
+fn texture_fields_from_cpp() {
+    let src = cpp!(
+        r#"
+    auto wall=make("Part");
+    wall["TextureId"]="tiles.png";
+    wall["TextureRepeatU"]=4;
+    wall["TextureRepeatV"]=2;
+    P(str(wall,"TextureId"),num(wall,"TextureRepeatU"),num(wall,"TextureRepeatV"));
+    "#
+    );
+    assert_eq!(play(src, 0.), ["tiles.png 4 2"]);
+}

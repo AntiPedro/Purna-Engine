@@ -20,6 +20,7 @@ pub(super) struct Textures {
     layers: HashMap<usize, (Image, u8)>,
     used: u32,
     /// Project files referenced by `SurfaceAppearance.ColorMap`.
+    root: std::path::PathBuf,
     files: HashMap<String, Option<Image>>,
 }
 
@@ -90,10 +91,19 @@ impl Textures {
             group,
             layers: HashMap::new(),
             used: 0,
+            root: ".".into(),
             files: HashMap::new(),
         }
     }
 
+    pub fn set_root(&mut self, path: &std::path::Path) -> bool {
+        if self.root == path {
+            return false;
+        }
+        self.root = path.to_owned();
+        self.files.clear();
+        true
+    }
     /// Reads a project-relative image once.
     pub fn file(&mut self, path: &str) -> Option<Image> {
         self.files
@@ -103,7 +113,8 @@ impl Textures {
                 let local = file
                     .components()
                     .all(|c| matches!(c, std::path::Component::Normal(_)));
-                if !local || std::fs::metadata(file).ok()?.len() > 16 << 20 {
+                let file = self.root.join(file);
+                if !local || std::fs::metadata(&file).ok()?.len() > 16 << 20 {
                     return None;
                 }
                 std::fs::read(file).ok().map(Arc::new)

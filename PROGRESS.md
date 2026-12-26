@@ -645,3 +645,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Insert Object boyutu ekran sınırına göre sabitlenir. Windows Studio menüsü özel başlık çubuğunda. Pencere işlemleri sunumdan sonra yapılır. Oyun penceresi değişmedi.
 
 - Başlık çizgisi f32 olarak belirtildi. Doğrulama CI'da.
+
+- Properties ile gömülü görsel ve MeshPart modeli atanır. Yüz başına üst doku çizilir. Testler CI'da.
