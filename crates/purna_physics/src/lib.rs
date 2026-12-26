@@ -254,6 +254,8 @@ impl Default for World {
             climb_axis: 0.,
 
             vehicles: BTreeMap::new(),
+            wheel_parts: BTreeMap::new(),
+            npcs: BTreeMap::new(),
             jump: false,
             respawn: [0.; 3],
             player: None,
