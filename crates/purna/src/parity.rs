@@ -62,7 +62,9 @@ fn supported(class: &str, name: &str) -> bool {
         "Debris" => name == "AddItem",
         "BindableEvent" => name == "Fire",
         "BindableFunction" => name == "Invoke",
-        "RemoteEvent" => matches!(name, "FireServer" | "FireClient" | "FireAllClients"),
+        "RemoteEvent" | "UnreliableRemoteEvent" => {
+            matches!(name, "FireServer" | "FireClient" | "FireAllClients")
+        }
         "RemoteFunction" => matches!(name, "InvokeServer" | "InvokeClient"),
         "ProximityPrompt" => matches!(name, "InputHoldBegin" | "InputHoldEnd"),
         "Tool" => matches!(name, "Activate" | "Deactivate"),

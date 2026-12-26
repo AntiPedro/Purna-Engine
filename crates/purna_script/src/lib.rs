@@ -50,6 +50,11 @@ pub struct Packet {
     event: String,
     args: Vec<ScriptValue>,
 }
+impl Packet {
+    pub fn unreliable(&self, m: &DataModel) -> bool {
+        matches!(self.target,Key::Obj(id) if m.class(id)==Some(C::UnreliableRemoteEvent))
+    }
+}
 #[derive(Default)]
 struct Api {
     d: DataModel,

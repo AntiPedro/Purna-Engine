@@ -39,6 +39,12 @@ fn fog_amount(dist:f32)->f32 {
 }
 fn linear(c:vec3f)->vec3f {return select(pow((c+0.055)/1.055,vec3f(2.4)),c/12.92,c<=vec3f(0.04045));}
 fn aces(x:vec3f)->vec3f {return saturate((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14));}
+fn tone_map(color:vec3f)->vec3f{
+    let x=max(color,vec3f(0.))*s.cloud.w;
+    if s.cloud.z==1. {return x/(1.+x);}
+    if s.cloud.z==2. {return saturate(x);}
+    return aces(x);
+}
 fn hash(p:vec2f)->f32 {let v=fract(vec3f(p.xyx)*0.1031);let w=v+dot(v,v.yzx+33.33);return fract((w.x+w.y)*w.z);}
 fn noise(p:vec2f)->f32 {let i=floor(p);let t=smoothstep(vec2f(0.),vec2f(1.),fract(p));return mix(mix(hash(i),hash(i+vec2f(1.,0.)),t.x),mix(hash(i+vec2f(0.,1.)),hash(i+1.),t.x),t.y);}
 fn sky_light(ray:vec3f)->vec3f {
@@ -144,7 +150,7 @@ fn reflected_light(pos:vec3f,dir:vec3f,blur:f32)->vec3f {
     let dv=dpdy(v.uv);
     if v.tint.a<0. {
         let grid=select(0.,mask,ray.y<0. && plane_t>0.);
-        return vec4f(sky_light(ray)*(1.-0.05*grid),1.);
+        return vec4f(saturate(sky_light(ray)*s.cloud.w)*(1.-0.05*grid),1.);
     }
     let face=normalize(v.normal);
     let axis=select(vec3f(0.,1.,0.),vec3f(0.,0.,1.),abs(face.y)>0.7);
@@ -245,5 +251,5 @@ fn reflected_light(pos:vec3f,dir:vec3f,blur:f32)->vec3f {
         c=mix(c,env,amount);
     }
     let grid=mask*select(0.,1.,n.y>0.99 && abs(v.world.y)<0.002);
-    return vec4f(mix(aces(c*0.79)*(1.-0.018*grid),linear(s.fog_color.rgb),fog_amount(dist)),alpha);
+    return vec4f(mix(tone_map(c*0.79)*(1.-0.018*grid),linear(s.fog_color.rgb),fog_amount(dist)),alpha);
 }

@@ -178,6 +178,9 @@ pub enum ClassName {
     EulerRotationCurve,
     MarkerCurve,
     ValueCurve,
+    NetworkSettings,
+    UnreliableRemoteEvent,
+    ColorGradingEffect,
 }
 
 impl ClassName {
@@ -360,6 +363,9 @@ impl ClassName {
         ClassName::EulerRotationCurve,
         ClassName::MarkerCurve,
         ClassName::ValueCurve,
+        ClassName::NetworkSettings,
+        ClassName::UnreliableRemoteEvent,
+        ClassName::ColorGradingEffect,
     ];
 
     /// The class name as shown to users.
@@ -500,6 +506,9 @@ impl ClassName {
             ClassName::EulerRotationCurve => "EulerRotationCurve",
             ClassName::MarkerCurve => "MarkerCurve",
             ClassName::ValueCurve => "ValueCurve",
+            ClassName::NetworkSettings => "NetworkSettings",
+            ClassName::UnreliableRemoteEvent => "UnreliableRemoteEvent",
+            ClassName::ColorGradingEffect => "ColorGradingEffect",
 
             ClassName::BodyForce => "BodyForce",
             ClassName::BodyVelocity => "BodyVelocity",
@@ -594,6 +603,8 @@ impl ClassName {
             KeyframeSequence | Keyframe | KeyframeMarker | NumberPose | Pose | CurveAnimation
             | FloatCurve | Vector3Curve | RotationCurve | EulerRotationCurve | MarkerCurve
             | ValueCurve => Some("Animation"),
+            NetworkSettings => Some("Events"),
+            ColorGradingEffect => Some("Lighting"),
             HumanoidDescription | Animator | Animation | AnimationController => Some("Character"),
             Sky
             | Atmosphere
@@ -640,7 +651,11 @@ impl ClassName {
             | Vector3Value
             | CFrameValue
             | Configuration => Some("Values"),
-            RemoteEvent | RemoteFunction | BindableEvent | BindableFunction => Some("Events"),
+            UnreliableRemoteEvent
+            | RemoteEvent
+            | RemoteFunction
+            | BindableEvent
+            | BindableFunction => Some("Events"),
             TextBox
             | ImageButton
             | ScrollingFrame
@@ -800,6 +815,8 @@ impl ClassName {
             BodyColors | ForceField => return self == Model,
             Explosion => return self == Workspace,
             c if c.is_sound_effect() => return matches!(self, Sound | SoundGroup),
+            NetworkSettings => return self == Workspace,
+            ColorGradingEffect => return self == Lighting,
             KeyframeSequence | CurveAnimation => return self.is_base_part(),
             Keyframe => return self == KeyframeSequence,
             KeyframeMarker => return matches!(self, Keyframe | MarkerCurve),
@@ -914,7 +931,11 @@ impl ClassName {
                         | Player
                 )
             }
-            RemoteEvent | RemoteFunction | BindableEvent | BindableFunction => {
+            UnreliableRemoteEvent
+            | RemoteEvent
+            | RemoteFunction
+            | BindableEvent
+            | BindableFunction => {
                 return matches!(
                     self,
                     Workspace
@@ -1082,6 +1103,8 @@ impl ClassName {
                 ];
                 RANGE
             }
+            Self::NetworkSettings => NETWORK_SETTINGS,
+            Self::ColorGradingEffect => TONEMAPPER,
             Self::KeyframeSequence | Self::CurveAnimation => TIMELINE,
             Self::Keyframe => KEY_TIME,
             Self::KeyframeMarker => KEY_MARK,
@@ -1798,6 +1821,23 @@ const IMAGE_HANDLE_ADORNMENT_PROPS: &[PropDef] = &[
     text("Image", "Data", ""),
     num("Width", "Data", 2.),
     num("Height", "Data", 2.),
+];
+const NETWORK_SETTINGS: &[PropDef] = &[
+    flag("Enabled", "Behavior", true),
+    num("InboundNetworkMinDelayMs", "Simulation", 0.),
+    num("OutboundNetworkMinDelayMs", "Simulation", 0.),
+    num("InboundNetworkLossPercent", "Simulation", 0.),
+    num("OutboundNetworkLossPercent", "Simulation", 0.),
+];
+const TONEMAPPER: &[PropDef] = &[
+    flag("Enabled", "Behavior", true),
+    choice(
+        "TonemapperPreset",
+        "Appearance",
+        &["Default", "Reinhard", "Linear"],
+        0,
+    ),
+    num("Exposure", "Appearance", 0.),
 ];
 const TIMELINE: &[PropDef] = &[
     flag("Playing", "Animation", true),

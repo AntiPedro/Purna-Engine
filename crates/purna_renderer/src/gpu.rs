@@ -684,7 +684,20 @@ impl Renderer {
                 _ => 0.6,
             });
             params.extend(world.fog);
-            params.extend(world.sky);
+            // The last two cloud lanes carry the scene tone curve and exposure multiplier.
+            let mut sky = world.sky;
+            sky[14] = 0.;
+            sky[15] = 1.;
+            if let Some(&effect) = model.children(lighting).iter().find(|&&id| {
+                model.class(id) == Some(C::ColorGradingEffect)
+                    && purna_core::gui::flag(model, id, "Enabled", true)
+            }) {
+                sky[14] = purna_core::gui::choice(model, effect, "TonemapperPreset", 0) as f32;
+                sky[15] = purna_core::gui::number(model, effect, "Exposure", 0.)
+                    .clamp(-8., 8.)
+                    .exp2();
+            }
+            params.extend(sky);
             // The reflection set includes geometry outside the camera frustum.
             let specular = match model.property(lighting, "EnvironmentSpecularScale") {
                 Some(Number(v)) => v.clamp(0., 1.) as f32,

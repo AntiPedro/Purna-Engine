@@ -4,6 +4,7 @@ pub mod audio;
 use purna_core::{DataModel, InstanceId, Value};
 pub use purna_script::{particle_origin, ParticleBatch};
 use purna_script::{Message, Runtime};
+mod network;
 const DT: f64 = 1. / 120.;
 /// Inputs sampled once per render frame.
 #[derive(Default)]
@@ -34,6 +35,7 @@ pub struct Play {
     pub output: Vec<(&'static str, Message)>,
     /// Elapsed simulation steps.
     pub ticks: u64,
+    network: network::Bridge,
     /// Whether the scene has a ClickDetector, so hosts only pick under the cursor when needed.
     pub detectors: bool,
 }
@@ -78,6 +80,7 @@ impl Play {
             paused: false,
             output: vec![("Studio", Message::Print("Play started".into()))],
             ticks: 0,
+            network: Default::default(),
             detectors: has_detectors(d),
         };
         s.client.follow_scene_effects();
@@ -180,9 +183,22 @@ impl Play {
     }
     /// Moves queued remote events, invokes and signals between the server and client VMs.
     fn pump(&mut self, d: &mut DataModel) {
+        let settings = network::settings(d);
         for _ in 0..8 {
-            let to_server = self.client.take_outbox();
-            let to_client = self.server.take_outbox();
+            let to_server = self.network.outbound.transfer(
+                d,
+                settings,
+                self.ticks,
+                self.client.take_outbox(),
+                true,
+            );
+            let to_client = self.network.inbound.transfer(
+                d,
+                settings,
+                self.ticks,
+                self.server.take_outbox(),
+                false,
+            );
             if to_server.is_empty() && to_client.is_empty() {
                 return;
             }

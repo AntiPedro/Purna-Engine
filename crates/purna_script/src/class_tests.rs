@@ -1175,3 +1175,27 @@ fn brush_only_recolors_existing_voxels_from_cpp() {
     );
     assert_eq!(play(src, 0.1), ["1 Rock"]);
 }
+
+#[test]
+fn network_controls_and_grade_round_trip_from_cpp() {
+    let mut d = DataModel::new();
+    let mut vm = Runtime::new().unwrap();
+    let src = cpp!(
+        r#"
+ auto n=make("NetworkSettings");
+ n["InboundNetworkMinDelayMs"]=75;
+ auto effect=make("ColorGradingEffect",service("Lighting"));
+ effect["Exposure"]=2;
+ effect["TonemapperPreset"]=1;
+ auto event=make("UnreliableRemoteEvent");
+ event.Call("FireAllClients",{"test"});
+ P(num(n,"InboundNetworkMinDelayMs"),num(effect,"Exposure"));
+ "#
+    );
+    assert_eq!(vm.run(&mut d, None, src), [Message::Print("75 2".into())]);
+    let m = DataModel::from_purna(&d.to_purna().unwrap()).unwrap();
+    let id = m
+        .child(m.service(C::Lighting), "ColorGradingEffect")
+        .unwrap();
+    assert_eq!(m.property(id, "TonemapperPreset"), Some(&Value::Enum(1)));
+}

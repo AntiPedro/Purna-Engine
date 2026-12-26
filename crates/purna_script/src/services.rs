@@ -398,12 +398,12 @@ impl Api {
                 }
             }
             ("BindableEvent", "Fire") => self.fire(t.key()?, "Event", a),
-            ("RemoteEvent", "FireServer") => {
+            ("RemoteEvent" | "UnreliableRemoteEvent", "FireServer") => {
                 let mut args = vec![self.local()];
                 args.extend_from_slice(a);
                 self.send(t.key()?, "OnServerEvent", &args)
             }
-            ("RemoteEvent", "FireClient" | "FireAllClients") => {
+            ("RemoteEvent" | "UnreliableRemoteEvent", "FireClient" | "FireAllClients") => {
                 if k == "FireClient" && (*x == ScriptValue::Nil || *x != self.local()) {
                     return Err("expected player".into());
                 }

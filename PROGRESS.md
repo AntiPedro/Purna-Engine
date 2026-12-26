@@ -500,3 +500,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - C++ tamamlama sınıfları ve özellikleri sabit kısa liste yerine etkin şemadan alır. Yeni test CI bekliyor.
 
 - Model menüsünde yükseltme, kazma ve boyama. FillBall için dördüncü parametre true yalnız dolu hücreleri boyar. Vehicle süspansiyon ve tutuş ayarları canlı güncellenir.
+
+- Workspace NetworkSettings ve UnreliableRemoteEvent için yerel iki VM arasında gecikme/kayıp simülasyonu, Lighting ColorGradingEffect ile ton eşleme ve pozlama. İnternet sunucusu yok.

@@ -438,3 +438,24 @@ fn mirror_sees_an_offscreen_object_and_updates_after_removal() {
     m.destroy(behind).unwrap();
     assert!(!red(center(&mut r, &m)));
 }
+
+#[test]
+fn exposure_and_mapper_change_the_same_surface() {
+    let Some(g) = gpu() else { return };
+    let mut r = Renderer::new(&g.d);
+    let mut m = empty_scene();
+    red_part(&mut m, C::Part, [0., 0., 6.], [8., 8., 1.]);
+    let fx = m
+        .create(C::ColorGradingEffect, m.service(C::Lighting))
+        .unwrap();
+    let sample = |r: &mut Renderer, m: &DataModel| {
+        render(&g, r, m, test_camera(), [64, 64])[32 * 64 + 32][0]
+    };
+    let before = sample(&mut r, &m);
+    m.set_property(fx, "Exposure", Value::Number(-6.)).unwrap();
+    m.set_property(fx, "TonemapperPreset", Value::Enum(1))
+        .unwrap();
+    assert!(sample(&mut r, &m) < before);
+    m.set_property(fx, "Enabled", Value::Bool(false)).unwrap();
+    assert_eq!(sample(&mut r, &m), before);
+}
