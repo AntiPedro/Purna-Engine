@@ -1,6 +1,48 @@
 // Adapted from yuxbie/engine (Sentez Engine), owner's permission
 use super::*;
 mod curves;
+mod metadata;
+fn normalized(text: &str) -> String {
+    text.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .map(|c| if c == 'ı' { 'i' } else { c })
+        .collect()
+}
+fn search_hit(query: &str, key: &str) -> bool {
+    if query.is_empty() {
+        return true;
+    }
+    let q = normalized(query);
+    if q.is_empty() {
+        return key.contains(query);
+    }
+    normalized(key).contains(&q) || normalized(tr(key)).contains(&q)
+}
+fn category_of(p: &purna_core::PropDef) -> &'static str {
+    if matches!(
+        p.name,
+        "CanCollide" | "CanQuery" | "CanTouch" | "CollisionGroup"
+    ) {
+        return "Collision";
+    }
+    if p.name == "Anchored" {
+        return "Physics";
+    }
+    purna_core::schema::LAYOUT
+        .category_override
+        .get(p.name)
+        .map_or(p.category, String::as_str)
+}
+fn modified(m: &DataModel, id: InstanceId, key: &str) -> bool {
+    m.class(id)
+        .and_then(|c| c.properties().find(|d| d.name == key))
+        .is_some_and(|def| {
+            m.property(id, key)
+                .is_some_and(|v| *v != def.default_value())
+        })
+}
+
 fn compatible(a: &PropKind, b: &PropKind) -> bool {
     match (a, b) {
         (PropKind::Enum(left, _), PropKind::Enum(right, _)) => left == right,
@@ -118,6 +160,25 @@ impl Editor {
         self.model = next;
         Ok(())
     }
+    fn quality(
+        &mut self,
+        id: InstanceId,
+        level: usize,
+    ) -> std::result::Result<(), purna_core::CoreError> {
+        let mut m = self.model.clone();
+        for (key, v) in [
+            ("ShadowQuality", Value::Enum(level)),
+            ("ReflectionsEnabled", Value::Bool(level > 0)),
+            ("AmbientOcclusion", Value::Bool(level == 2)),
+            ("IndirectLighting", Value::Bool(level == 2)),
+            ("LevelOfDetail", Value::Bool(true)),
+            ("ReflectionSamples", Value::Number([1., 3., 7.][level])),
+        ] {
+            m.set_property(id, key, v)?;
+        }
+        self.model = m;
+        Ok(())
+    }
     fn apply_finish(
         &mut self,
         id: InstanceId,
@@ -133,7 +194,6 @@ impl Editor {
         Ok(())
     }
     fn finish_controls(&mut self, ui: &mut Ui, id: InstanceId) {
-        kit::caption(ui, tr("Surface finish"));
         ui.horizontal_wrapped(|ui| {
             for (label, strength, roughness) in [
                 ("Matte", 0., 1.),
@@ -560,303 +620,333 @@ impl Editor {
                 }
             });
         }
-        let q = self.panes.prop.to_lowercase();
-        let matches =
-            |name: &str| name.to_lowercase().contains(&q) || tr(name).to_lowercase().contains(&q);
-        let layout = &*purna_core::schema::LAYOUT;
-        let mut groups = vec!["Data", "Behavior", "Permissions"];
-        for p in class.properties() {
-            let category = layout
-                .category_override
-                .get(p.name)
-                .map_or(p.category, String::as_str);
-            if !groups.contains(&category) {
-                groups.push(category)
+        ui.horizontal_wrapped(|ui| {
+            for (index, label) in ["All", "Modified", "Pinned"].iter().enumerate() {
+                ui.selectable_value(&mut self.panes.prop_mode, index, tr(label));
             }
-        }
-        if self.model.property(id, "Anchored").is_some() && !groups.contains(&"Part") {
-            groups.push("Part")
-        }
-        groups.sort_by_key(|g| {
-            layout
-                .category_order
-                .iter()
-                .position(|s| s == g)
-                .unwrap_or(usize::MAX)
+            if !self.panes.prop.is_empty() && ui.small_button("×").clicked() {
+                self.panes.prop.clear();
+            }
         });
-        groups.dedup();
-        ScrollArea::vertical().id_salt(id).show(ui, |ui| {
-            if class == C::ParticleEmitter
-                && !multiple
-                && self.play.is_none()
-                && !self.model.locked(id)
-                && q.is_empty()
-            {
-                self.particle_curves(ui, id);
+        let q = self.panes.prop.trim().to_owned();
+        let matches = |key: &str| search_hit(&q, key);
+        let all = self.panes.prop_mode == 0 || !q.is_empty();
+        let layout = &*purna_core::schema::LAYOUT;
+        let mut groups = Vec::new();
+        if all
+            && !multiple
+            && (matches("Data") || matches("Name") || matches("Parent") || matches("ClassName"))
+        {
+            groups.push(("Data", Vec::new()));
+        }
+        for p in class.properties() {
+            if layout.hidden.iter().any(|k| k == p.name) {
+                continue;
             }
-            if q.is_empty()
-                && class.is_base_part()
-                && self
-                    .history
-                    .extra
-                    .iter()
-                    .all(|&other| self.model.class(other).is_some_and(C::is_base_part))
-            {
-                self.finish_controls(ui, id);
+            let category = category_of(p);
+            if !matches(p.name) && !matches(category) {
+                continue;
             }
-            if matches!(class, C::KeyframeSequence | C::CurveAnimation)
-                && !multiple
-                && q.is_empty()
-                && self.play.is_none()
-            {
-                self.pose_controls(ui, id, class == C::KeyframeSequence);
-            }
-            if class == C::MeshPart && !multiple && q.is_empty() {
-                self.clip_controls(ui, id);
-            }
-            ui.spacing_mut().item_spacing.y = 2.;
-            for group in groups {
-                let mut props: Vec<_> = class
-                    .properties()
-                    .filter(|p| {
-                        let category = if matches!(p.name, "Anchored" | "CanCollide" | "CanTouch") {
-                            "Part"
-                        } else {
-                            layout
-                                .category_override
-                                .get(p.name)
-                                .map_or(p.category, String::as_str)
-                        };
-                        self.history.extra.iter().all(|&other| {
-                            self.model.class(other).is_some_and(|c| {
-                                c.properties().any(|def| {
-                                    def.name == p.name
-                                        && compatible(&def.kind, &p.kind)
-                                        && purna_script::reference_target(c, p.name)
-                                            == purna_script::reference_target(class, p.name)
-                                })
-                            })
-                        }) && category == group
-                            && !layout.hidden.iter().any(|k| k == p.name)
-                            && (matches(p.name) || matches(group))
-                    })
-                    .collect();
-                props.sort_by_key(|p| {
-                    layout
-                        .priority
+            if !all {
+                if self.panes.prop_mode == 1
+                    && !self
+                        .history
+                        .extra
                         .iter()
-                        .position(|k| k == p.name)
-                        .unwrap_or(usize::MAX)
-                });
-                if props.is_empty()
-                    && !(group == "Permissions" && q.is_empty())
-                    && !(group == "Data"
-                        && !multiple
-                        && (matches("Name") || matches("ClassName") || matches("Parent")))
+                        .chain(std::iter::once(&id))
+                        .any(|&i| modified(&self.model, i, p.name))
                 {
                     continue;
                 }
-                egui::CollapsingHeader::new(
-                    RichText::new(tr(group))
-                        .font(theme::font_sb(12.5))
-                        .color(theme::pal().fg),
-                )
-                .default_open(
-                    !q.is_empty()
-                        || (group != "Permissions" && !layout.collapsed.iter().any(|k| k == group)),
-                )
-                .id_salt((id, group, q.is_empty()))
-                .show(ui, |ui| {
-                    if group == "Permissions" {
-                        ui.weak(if self.model.locked(id) {
-                            "Locked"
-                        } else {
-                            "Unlocked"
-                        });
-                    }
-                    let width = ui.available_width();
-                    ui.spacing_mut().text_edit_width = (width * 0.5).clamp(54., 160.);
-                    ui.spacing_mut().slider_width = (width * 0.5 - 46.).clamp(38., 112.);
-                    ui.spacing_mut().interact_size.x = 32.;
-                    egui::Grid::new((id, group))
-                        .min_col_width((width * 0.33).clamp(44., 84.))
-                        .max_col_width((width * 0.55).max(74.))
-                        .spacing([10., 6.])
-                        .striped(true)
-                        .show(ui, |ui| {
-                            if group == "Data" && !multiple {
-                                if matches("Name") {
-                                    ui.label("Name");
-                                    let mut name =
-                                        self.model.name(id).unwrap_or_default().to_owned();
-                                    if ui.text_edit_singleline(&mut name).changed() {
-                                        let r = rename(&mut self.model, id, &name);
-                                        self.changed(r)
+                if self.panes.prop_mode == 2 && !self.panes.pins.contains(p.name) {
+                    continue;
+                }
+            }
+            if !self.history.extra.iter().all(|&other| {
+                self.model.class(other).is_some_and(|c| {
+                    c.properties().any(|d| {
+                        d.name == p.name
+                            && compatible(&d.kind, &p.kind)
+                            && purna_script::reference_target(c, p.name)
+                                == purna_script::reference_target(class, p.name)
+                    })
+                })
+            }) {
+                continue;
+            }
+            if let Some((_, props)) = groups.iter_mut().find(|(name, _)| *name == category) {
+                props.push(p);
+            } else {
+                groups.push((category, vec![p]));
+            }
+        }
+        groups.sort_by_key(|(name, _)| {
+            layout
+                .category_order
+                .iter()
+                .position(|s| s.as_str() == *name)
+                .unwrap_or(usize::MAX)
+        });
+        let tools = all && q.is_empty();
+        if !multiple
+            && script(class)
+            && all
+            && (matches("Source") || matches("C++"))
+            && ui.button(tr("Open C++ editor")).clicked()
+        {
+            self.panes.script(id);
+        }
+        let meta_hit = all
+            && !multiple
+            && (matches("Attributes")
+                || matches("Tags")
+                || self
+                    .model
+                    .attributes(id)
+                    .is_ok_and(|a| a.keys().any(|k| matches(k)))
+                || self
+                    .model
+                    .tags(id)
+                    .is_ok_and(|a| a.iter().any(|k| matches(k)))
+                || script(class) && (matches("Source") || matches("C++")));
+        if groups.is_empty() && !meta_hit {
+            ui.weak(tr(if !all && self.panes.prop_mode == 2 {
+                "Right-click a property to pin it"
+            } else {
+                "No matching properties"
+            }));
+        }
+        ScrollArea::vertical()
+            .id_salt((id, self.panes.prop_mode, q.is_empty()))
+            .show(ui, |ui| {
+                if tools && class == C::Lighting && !multiple {
+                    kit::caption(ui, tr("Graphics quality"));
+                    ui.horizontal_wrapped(|ui| {
+                        for (level, label) in ["Fast", "Balanced", "High"].iter().enumerate() {
+                            if ui.button(tr(label)).clicked() {
+                                let r = self.quality(id, level);
+                                self.changed(r);
+                            }
+                        }
+                    });
+                }
+                if class == C::ParticleEmitter
+                    && !multiple
+                    && self.play.is_none()
+                    && !self.model.locked(id)
+                    && tools
+                {
+                    self.particle_curves(ui, id);
+                }
+                if tools
+                    && class.is_base_part()
+                    && self
+                        .history
+                        .extra
+                        .iter()
+                        .all(|&other| self.model.class(other).is_some_and(C::is_base_part))
+                {
+                    ui.collapsing(tr("Surface finish"), |ui| self.finish_controls(ui, id));
+                }
+                if matches!(class, C::KeyframeSequence | C::CurveAnimation)
+                    && !multiple
+                    && tools
+                    && self.play.is_none()
+                {
+                    self.pose_controls(ui, id, class == C::KeyframeSequence);
+                }
+                if class == C::MeshPart && !multiple && tools {
+                    self.clip_controls(ui, id);
+                }
+                ui.spacing_mut().item_spacing.y = 2.;
+                for (group, mut props) in groups {
+                    props.sort_by_key(|p| {
+                        layout
+                            .priority
+                            .iter()
+                            .position(|k| k == p.name)
+                            .unwrap_or(usize::MAX)
+                    });
+                    egui::CollapsingHeader::new(
+                        RichText::new(tr(group))
+                            .font(theme::font_sb(12.5))
+                            .color(theme::pal().fg),
+                    )
+                    .default_open(
+                        !q.is_empty()
+                            || (group != "Permissions"
+                                && !layout.collapsed.iter().any(|k| k == group)),
+                    )
+                    .open((!q.is_empty() || !all).then_some(true))
+                    .id_salt((id, group, tools))
+                    .show(ui, |ui| {
+                        let width = ui.available_width();
+                        ui.spacing_mut().text_edit_width = (width * 0.5).clamp(54., 160.);
+                        ui.spacing_mut().slider_width = (width * 0.5 - 46.).clamp(38., 112.);
+                        ui.spacing_mut().interact_size.x = 32.;
+                        egui::Grid::new((id, group))
+                            .min_col_width((width * 0.33).clamp(44., 84.))
+                            .max_col_width((width * 0.55).max(74.))
+                            .spacing([10., 6.])
+                            .striped(true)
+                            .show(ui, |ui| {
+                                if group == "Data" && !multiple && all {
+                                    if matches("Name") || matches("Data") {
+                                        ui.label(tr("Name"));
+                                        let mut name =
+                                            self.model.name(id).unwrap_or_default().to_owned();
+                                        if ui.text_edit_singleline(&mut name).changed() {
+                                            let r = rename(&mut self.model, id, &name);
+                                            self.changed(r)
+                                        }
+                                        ui.end_row();
                                     }
-                                    ui.end_row();
+                                    if matches("Parent") || matches("Data") {
+                                        if let Some(parent) = self.model.parent(id) {
+                                            ui.label(tr("Parent"));
+                                            let name = self
+                                                .model
+                                                .name(parent)
+                                                .unwrap_or_default()
+                                                .to_owned();
+                                            if ui
+                                                .link(name)
+                                                .on_hover_text(
+                                                    self.model.path_of(parent).unwrap_or_default(),
+                                                )
+                                                .clicked()
+                                            {
+                                                self.select(Some(parent), false);
+                                                self.panes.reveal = Some(parent);
+                                            }
+                                            ui.end_row();
+                                        }
+                                    }
+                                    if matches("ClassName") || matches("Data") {
+                                        ui.weak(tr("ClassName"));
+                                        ui.weak(class.name());
+                                        ui.end_row();
+                                    }
                                 }
-                                if matches("Parent") {
-                                    if let Some(parent) = self.model.parent(id) {
-                                        ui.label("Parent");
-                                        let name =
-                                            self.model.name(parent).unwrap_or_default().to_owned();
+                                for p in props {
+                                    if let Some(mut v) = self.model.property(id, p.name).cloned() {
+                                        let original = v.clone();
+                                        let mixed = self.history.extra.iter().any(|&other| {
+                                            self.model.property(other, p.name) != Some(&v)
+                                        });
+                                        let pinned = self.panes.pins.contains(p.name);
+                                        let title = format!(
+                                            "{}{}{}",
+                                            if pinned { "★ " } else { "" },
+                                            tr(p.name),
+                                            if mixed { " ≠" } else { "" }
+                                        );
+                                        let label = ui
+                                            .label(RichText::new(title).color(theme::pal().muted))
+                                            .on_hover_ui(|ui| {
+                                                ui.strong(format!("{}.{}", class.name(), p.name));
+                                                if mixed {
+                                                    ui.label(tr("Values differ across selection"));
+                                                }
+                                                ui.weak(format!(
+                                                    "{}  {:?}",
+                                                    tr("Default"),
+                                                    p.default_value()
+                                                ));
+                                                let api = &*purna_core::schema::API;
+                                                if let Some(m) = api.member(class.name(), p.name) {
+                                                    ui.label(format!(
+                                                        "{}.{} : {}",
+                                                        class.name(),
+                                                        p.name,
+                                                        m["type"]["name"].as_str().unwrap_or("?")
+                                                    ));
+                                                    if let Some(value) =
+                                                        api.default_value(class.name(), p.name)
+                                                    {
+                                                        ui.weak(format!("API: {value}"));
+                                                    }
+                                                }
+                                            });
+                                        let mut changed = false;
+                                        let mut reset = false;
+                                        label.context_menu(|ui| {
+                                            if ui
+                                                .button(tr(if pinned {
+                                                    "Unpin"
+                                                } else {
+                                                    "Pin property"
+                                                }))
+                                                .clicked()
+                                            {
+                                                if pinned {
+                                                    self.panes.pins.remove(p.name);
+                                                } else {
+                                                    self.panes.pins.insert(p.name);
+                                                }
+                                                ui.close_menu();
+                                            }
+                                            if ui.button(tr("Copy C++ name")).clicked() {
+                                                ui.ctx().copy_text(p.name.to_owned());
+                                                ui.close_menu();
+                                            }
+
+                                            if ui.button(tr("Reset to Default")).clicked() {
+                                                reset = true;
+                                                ui.close_menu();
+                                            }
+                                            if ui.button(tr("Copy Value")).clicked() {
+                                                self.panes.copied = Some(v.clone());
+                                                ui.close_menu();
+                                            }
+                                            if let Some(x) = &self.panes.copied {
+                                                if ui.button(tr("Paste Value")).clicked() {
+                                                    v = x.clone();
+                                                    changed = true;
+                                                    ui.close_menu();
+                                                }
+                                            }
+                                        });
                                         if ui
-                                            .link(name)
-                                            .on_hover_text(
-                                                self.model.path_of(parent).unwrap_or_default(),
-                                            )
-                                            .clicked()
+                                            .horizontal_wrapped(|ui| {
+                                                if let (Some(kind), Value::Text(path)) = (
+                                                    purna_script::reference_target(class, p.name),
+                                                    &mut v,
+                                                ) {
+                                                    reference_picker(
+                                                        ui,
+                                                        &self.model,
+                                                        p.name,
+                                                        kind,
+                                                        path,
+                                                    )
+                                                } else {
+                                                    edit_value(ui, p.name, &p.kind, &mut v)
+                                                }
+                                            })
+                                            .inner
+                                            || changed
+                                            || reset
                                         {
-                                            self.select(Some(parent), false);
-                                            self.panes.reveal = Some(parent);
+                                            let r = if reset {
+                                                self.reset_selection(id, p.name)
+                                            } else if changed {
+                                                self.edit_selection(id, p.name, v)
+                                            } else {
+                                                self.edit_components(id, p.name, &original, v)
+                                            };
+                                            self.changed(r)
                                         }
                                         ui.end_row();
                                     }
                                 }
-                                if matches("ClassName") {
-                                    ui.weak("ClassName");
-                                    ui.weak(class.name());
-                                    ui.end_row();
-                                }
-                            }
-                            for p in props {
-                                if let Some(mut v) = self.model.property(id, p.name).cloned() {
-                                    let original = v.clone();
-                                    let mixed = self.history.extra.iter().any(|&other| {
-                                        self.model.property(other, p.name) != Some(&v)
-                                    });
-                                    let title = if mixed {
-                                        format!("{} (mixed)", p.name)
-                                    } else {
-                                        p.name.to_owned()
-                                    };
-                                    let label = ui
-                                        .label(RichText::new(title).color(theme::pal().muted))
-                                        .on_hover_ui(|ui| {
-                                            let api = &*purna_core::schema::API;
-                                            if let Some(m) = api.member(class.name(), p.name) {
-                                                ui.label(format!(
-                                                    "{}.{} : {}",
-                                                    class.name(),
-                                                    p.name,
-                                                    m["type"]["name"].as_str().unwrap_or("?")
-                                                ));
-                                                if let Some(value) =
-                                                    api.default_value(class.name(), p.name)
-                                                {
-                                                    ui.weak(format!("API: {value}"));
-                                                }
-                                            }
-                                        });
-                                    let mut changed = false;
-                                    let mut reset = false;
-                                    label.context_menu(|ui| {
-                                        if ui.button(tr("Reset to Default")).clicked() {
-                                            reset = true;
-                                            ui.close_menu();
-                                        }
-                                        if ui.button(tr("Copy Value")).clicked() {
-                                            self.panes.copied = Some(v.clone());
-                                            ui.close_menu();
-                                        }
-                                        if let Some(x) = &self.panes.copied {
-                                            if ui.button(tr("Paste Value")).clicked() {
-                                                v = x.clone();
-                                                changed = true;
-                                                ui.close_menu();
-                                            }
-                                        }
-                                    });
-                                    if ui
-                                        .horizontal_wrapped(|ui| {
-                                            if let (Some(kind), Value::Text(path)) = (
-                                                purna_script::reference_target(class, p.name),
-                                                &mut v,
-                                            ) {
-                                                reference_picker(
-                                                    ui,
-                                                    &self.model,
-                                                    p.name,
-                                                    kind,
-                                                    path,
-                                                )
-                                            } else {
-                                                edit_value(ui, p.name, &p.kind, &mut v)
-                                            }
-                                        })
-                                        .inner
-                                        || changed
-                                        || reset
-                                    {
-                                        let r = if reset {
-                                            self.reset_selection(id, p.name)
-                                        } else if changed {
-                                            self.edit_selection(id, p.name, v)
-                                        } else {
-                                            self.edit_components(id, p.name, &original, v)
-                                        };
-                                        self.changed(r)
-                                    }
-                                    ui.end_row();
-                                }
-                            }
-                        });
-                });
-            }
-            if multiple {
-                return;
-            }
-            for (i, label) in ["Attributes", "Tags"].into_iter().enumerate() {
-                if !matches(label) {
-                    continue;
-                }
-                ui.collapsing(label, |ui| {
-                    let entries: Vec<_> = if i == 0 {
-                        self.model
-                            .attributes(id)
-                            .into_iter()
-                            .flat_map(|a| a.iter().map(|(k, v)| (k.clone(), format!("{v:?}"))))
-                            .collect()
-                    } else {
-                        self.model
-                            .tags(id)
-                            .into_iter()
-                            .flat_map(|a| a.iter().map(|k| (k.clone(), String::new())))
-                            .collect()
-                    };
-                    for (k, v) in entries {
-                        ui.horizontal(|ui| {
-                            if ui.small_button("×").clicked() {
-                                let r = if i == 0 {
-                                    self.model.set_attribute(id, &k, None)
-                                } else {
-                                    self.model.set_tag(id, &k, false)
-                                };
-                                self.changed(r)
-                            }
-                            ui.label(format!("{k} {v}"));
-                        });
-                    }
-                    ui.horizontal(|ui| {
-                        ui.add(
-                            TextEdit::singleline(&mut self.panes.meta[i])
-                                .desired_width(130.)
-                                .hint_text(if i == 0 { "name=value" } else { "Tag" }),
-                        );
-                        if ui.button("Add").clicked() {
-                            let text = std::mem::take(&mut self.panes.meta[i]);
-                            let r = if i == 0 {
-                                let (k, v) = text.split_once('=').unwrap_or((&text, ""));
-                                self.model.set_attribute(id, k, Some(Value::Text(v.into())))
-                            } else {
-                                self.model.set_tag(id, &text, true)
-                            };
-                            self.changed(r)
-                        }
+                            });
                     });
-                });
-            }
-        });
+                }
+                if !multiple && all {
+                    self.metadata(ui, id, &q);
+                }
+            });
     }
 }
 
@@ -997,5 +1087,43 @@ fn key_copy_preserves_pose_and_retime_rejects_collisions() -> Result<()> {
     assert!(!e.place_key(seq, source, 0.5, false)?);
     assert!(e.place_key(seq, source, 1., false)?);
     assert_eq!(e.model.property(source, "Time"), Some(&Value::Number(1.)));
+    Ok(())
+}
+
+#[test]
+fn inspector_search_and_defaults() {
+    assert!(search_hit("reflection roughness", "ReflectionRoughness"));
+    assert!(search_hit("CAN_COLLIDE", "CanCollide"));
+    assert!(!search_hit("Rotation", "Position"));
+    let mut m = DataModel::new();
+    let a = m.create(C::Part, m.service(C::Workspace)).unwrap();
+    assert!(!modified(&m, a, "Transparency"));
+    m.set_property(a, "Transparency", Value::Number(0.4))
+        .unwrap();
+    assert!(modified(&m, a, "Transparency"));
+    for class in C::INSERTABLE {
+        for prop in class.properties() {
+            assert!(!category_of(prop).is_empty());
+        }
+    }
+}
+
+#[test]
+fn lighting_presets_round_trip_and_undo() -> Result<()> {
+    let mut e = Editor::default();
+    let lighting = e.model.service(C::Lighting);
+    e.quality(lighting, 0)?;
+    e.model.begin_edit();
+    e.quality(lighting, 2)?;
+    let saved = DataModel::from_purna(&e.model.to_purna()?)?;
+    assert_eq!(
+        saved.property(saved.service(C::Lighting), "ReflectionSamples"),
+        Some(&Value::Number(7.))
+    );
+    e.model.end_edit().apply(&mut e.model);
+    assert_eq!(
+        e.model.property(lighting, "ShadowQuality"),
+        Some(&Value::Enum(0))
+    );
     Ok(())
 }

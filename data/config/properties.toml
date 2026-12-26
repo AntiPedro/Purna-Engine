@@ -1,9 +1,9 @@
 # Adapted from yuxbie/engine (Sentez Engine), owner's permission
 # Properties panel layout. Categories come from the API dump; this file only orders and tweaks them.
-category_order = ["Appearance", "Data", "Transform", "Pivot", "Behavior", "Collision", "Part", "Assembly", "Surface Inputs", "Surface"]
+category_order = ["Transform", "Appearance", "Data", "Behavior", "Collision", "Physics", "Pivot", "Part", "Assembly", "Surface Inputs", "Surface"]
 collapsed = ["Surface", "Surface Inputs", "Assembly"]
 hidden = ["Parent", "Source", "Voxels"]
-priority = ["Name", "Archivable", "Anchored", "CanCollide", "CanQuery", "CanTouch"]
+priority = ["Position", "Rotation", "Size", "Color", "Material", "Transparency", "Name", "Archivable", "Anchored", "CanCollide", "CanQuery", "CanTouch"]
 name_column_fraction = 0.48
 
 [category_override]

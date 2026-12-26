@@ -623,3 +623,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Eğri paneli artık Properties ile kayıyor, aramada gizleniyor ve ilk/son nokta dışındaki sabit değerleri gösteriyor. Kilitli sekans düzenlenmez.
 
 - 36c4837 Linux testleri geçti. Clippy type_complexity için çizim önbelleğinin anahtar ve kayıt türleri adlandırıldı.
+
+- Özellikler panelinde Türkçe arama, değiştirilmiş ve oturumda sabitlenmiş alanlar, tür seçilebilen nitelikler, C++ editörüne geçiş ve Lighting kalite ayarları. Yerelde derleme/test yok.

@@ -29,6 +29,9 @@ pub(super) struct Panes {
     search: String,
     mesh_path: String,
     prop: String,
+    prop_mode: usize,
+    pins: HashSet<&'static str>,
+    attribute_kind: usize,
     copied: Option<Value>,
     meta: [String; 2],
     pub(super) log: Vec<(f64, &'static str, usize, String, usize)>,
@@ -452,7 +455,7 @@ fn edit_value(ui: &mut Ui, name: &str, kind: &PropKind, value: &mut Value) -> bo
                 for (i, part) in v.iter_mut().take(shown).enumerate() {
                     let drag = egui::DragValue::new(part)
                         .speed(if i % 2 == 0 { 0.01 } else { 1. })
-                        .prefix(["XS ", "XO ", "YS ", "YO "][i]);
+                        .prefix(["X Scale ", "X px ", "Y Scale ", "Y px "][i]);
                     changed |= ui.add(drag).changed();
                 }
             });
@@ -461,6 +464,7 @@ fn edit_value(ui: &mut Ui, name: &str, kind: &PropKind, value: &mut Value) -> bo
         (PropKind::Enum(options, _), Value::Enum(i)) => {
             let mut changed = false;
             egui::ComboBox::from_id_salt(name)
+                .width(ui.available_width().clamp(65., 165.))
                 .selected_text(options.get(*i).copied().unwrap_or("?"))
                 .show_ui(ui, |ui| {
                     for (idx, opt) in options.iter().enumerate() {
