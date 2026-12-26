@@ -270,9 +270,29 @@ struct Surface {
     sun: [f32; 4],
     models: [[f32; 16]; MAX_VOLUMES],
     inv: [f32; 16],
+    origin: [f32; 4],
+    settings: [[f32; 4]; MAX_VOLUMES],
+    rings: [[f32; 4]; 32],
+    travel: [[f32; 4]; 32],
 }
 
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct RippleParams {
+    shift: [i32; 2],
+    count: u32,
+    pad: u32,
+    origin: [f32; 4],
+    drops: [[f32; 4]; 32],
+    foam: [[f32; 4]; 32],
+}
 pub(super) struct Sea {
+    ripple: ComputePipeline,
+    waves: [BindGroup; 2],
+    inputs: Buffer,
+    origin: [f32; 2],
+    previous: u64,
+    clock: f32,
     ocean: Ocean,
     uniform: Buffer,
     bind: [BindGroup; 2],
@@ -311,7 +331,14 @@ impl Sea {
         let layout = gpu::layout(
             d,
             ShaderStages::VERTEX_FRAGMENT,
-            &[B::Uniform, B::TexArray, B::TexArray, B::Samp],
+            &[
+                B::Uniform,
+                B::TexArray,
+                B::TexArray,
+                B::Samp,
+                B::Tex,
+                B::Tex,
+            ],
         );
         let sampler = d.create_sampler(&SamplerDescriptor {
             address_mode_u: AddressMode::Repeat,
@@ -322,6 +349,41 @@ impl Sea {
             anisotropy_clamp: 8,
             ..Default::default()
         });
+        let foam = super::ocean_foam::foam_texture(d, q);
+        let field = [0, 1].map(|_| {
+            gpu::view(&gpu::texture(
+                d,
+                512,
+                512,
+                1,
+                1,
+                gpu::HDR,
+                TextureUsages::TEXTURE_BINDING | TextureUsages::STORAGE_BINDING,
+            ))
+        });
+        let group = gpu::layout(d, ShaderStages::COMPUTE, &[B::Uniform, B::Tex, B::Store]);
+        let inputs = gpu::buffer(
+            d,
+            std::mem::size_of::<RippleParams>() as u64,
+            BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+        );
+        let waves = [0, 1].map(|i| {
+            gpu::bind(
+                d,
+                &group,
+                &[
+                    inputs.as_entire_binding(),
+                    BindingResource::TextureView(&field[1 - i]),
+                    BindingResource::TextureView(&field[i]),
+                ],
+            )
+        });
+        let ripple = gpu::compute(
+            d,
+            &gpu::pipeline_layout(d, &[&group]),
+            &gpu::shader(d, "Water ripples", &[include_str!("ocean_ripple.wgsl")]),
+            "main",
+        );
         let bind = [0, 1].map(|i| {
             gpu::bind(
                 d,
@@ -331,6 +393,8 @@ impl Sea {
                     BindingResource::TextureView(&ocean.disp[i]),
                     BindingResource::TextureView(&ocean.deriv[i]),
                     BindingResource::Sampler(&sampler),
+                    BindingResource::TextureView(&foam),
+                    BindingResource::TextureView(&field[i]),
                 ],
             )
         });
@@ -394,6 +458,12 @@ impl Sea {
             cache: None,
         });
         Self {
+            ripple,
+            waves,
+            inputs,
+            origin: [0.; 2],
+            previous: 0,
+            clock: 0.,
             ocean,
             uniform,
             bind,
@@ -415,8 +485,8 @@ impl Sea {
         enc: &mut CommandEncoder,
         vp: Mat4,
         eye: [f32; 3],
-        sun: [f32; 4],
-        volumes: &[Mat4],
+        (model, sun): (&purna_core::DataModel, [f32; 4]),
+        volumes: &[(purna_core::InstanceId, Mat4)],
     ) {
         self.volumes = volumes.len().min(MAX_VOLUMES) as u32;
         if self.volumes == 0 {
@@ -425,14 +495,69 @@ impl Sea {
         let time = (self.started.elapsed().as_secs_f64() % 3600.0) as f32;
         let dt = (time - self.last).clamp(0.0, 0.1);
         self.last = time;
-        self.ocean.update(q, enc, time, dt, 1.1, 1.0);
+        let value = |id, key, default| purna_core::gui::number(model, id, key, default);
+        self.clock += dt * value(volumes[0].0, "WaveSpeed", 1.).clamp(0., 5.);
+        self.ocean.update(q, enc, self.clock, dt, 1.1, 1.);
+        let mut settings = [[0.; 4]; MAX_VOLUMES];
         let mut models = [[0.0; 16]; MAX_VOLUMES];
-        for (slot, m) in models.iter_mut().zip(volumes) {
+        for ((slot, config), &(id, m)) in models.iter_mut().zip(&mut settings).zip(volumes) {
+            *config = [
+                value(id, "WaveHeight", 1.).clamp(0., 4.),
+                value(id, "FoamAmount", 1.).clamp(0., 6.),
+                value(id, "RippleSpeed", 12.).clamp(0., 60.),
+                value(id, "RippleDamping", 1.5).clamp(0., 10.),
+            ];
             *slot = m.to_cols_array();
         }
+        let origin = [eye[0], eye[2]].map(|x| (x * 0.28 * 8.).round() / 8.);
+        let mut params = RippleParams::zeroed();
+        params.shift =
+            std::array::from_fn(|i| ((origin[i] - self.origin[i]) * 8.).clamp(-512., 512.) as i32);
+        params.origin[..2].copy_from_slice(&origin);
+        self.origin = origin;
+        let mut rings = [[0.; 4]; 32];
+        let mut travel = [[0.; 4]; 32];
+        let mut count = 0;
+        for wave in &model.water.waves {
+            let Some(index) = volumes
+                .iter()
+                .take(MAX_VOLUMES)
+                .position(|(id, _)| *id == wave.water)
+            else {
+                continue;
+            };
+            if count == 32 {
+                break;
+            }
+            let [x, z] = wave.center;
+            let [_, foam, speed, decay] = settings[index];
+            rings[count] = [x, z, wave.strength, wave.age];
+            travel[count] = [index as f32, speed, decay, 0.];
+            count += 1;
+            if wave.serial > self.previous && wave.age < 0.16 {
+                let slot = params.count as usize;
+                params.drops[slot] = [x * 0.28, z * 0.28, 0.68, wave.strength * 0.065];
+                params.foam[slot][0] = (wave.strength * foam).min(1.);
+                params.count += 1;
+            }
+        }
+        self.previous = model.water.waves.last().map_or(0, |w| w.serial);
+        params.origin[2] = count as f32;
+        params.origin[3] = dt;
+        q.write_buffer(&self.inputs, 0, bytemuck::bytes_of(&params));
+        {
+            let mut pass = enc.begin_compute_pass(&Default::default());
+            pass.set_pipeline(&self.ripple);
+            pass.set_bind_group(0, &self.waves[self.ocean.cur], &[]);
+            pass.dispatch_workgroups(64, 64, 1);
+        }
         let surface = Surface {
+            origin: params.origin,
+            settings,
+            rings,
+            travel,
             vp: vp.to_cols_array(),
-            eye: [eye[0], eye[1], eye[2], 0.0],
+            eye: [eye[0], eye[1], eye[2], time],
             sun,
             models,
             inv: vp.inverse().to_cols_array(),

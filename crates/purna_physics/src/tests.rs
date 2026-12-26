@@ -1193,3 +1193,34 @@ fn a_light_loose_part_floats_at_the_water_surface() {
     // The surface is at 40: a floating part rises to it instead of sinking to 20.
     assert!((37. ..43.).contains(y), "got {y}");
 }
+
+#[test]
+fn falling_body_generates_surface_impact_and_decay() {
+    let mut d = DataModel::new();
+    clear_workspace(&mut d);
+    let water = d.create(C::Water, d.service(C::Workspace)).unwrap();
+    d.set_property(water, "Position", Value::Vector3([0., 0., 0.]))
+        .unwrap();
+    let body = block(&mut d, [0., 7., 0.]);
+    let mut world = World::default();
+    for _ in 0..90 {
+        run(&mut world, &mut d, 1);
+        if !d.water.waves.is_empty() {
+            break;
+        }
+    }
+    let hit = d.water.waves.first().expect("impact");
+    assert_eq!((hit.body, hit.water), (body, water));
+    assert!(hit.strength > 0.05);
+
+    let mut quiet = DataModel::new();
+    quiet.water.strike(water, body, [0.; 2], 1., 1., 1.);
+    assert!(hit.strength > quiet.water.waves[0].strength);
+    quiet.water.advance(0.5);
+    assert!(
+        quiet.water.height(water, [6., 0.], 12., 1.).abs()
+            > quiet.water.height(water, [6., 0.], 1., 1.).abs()
+    );
+    quiet.water.advance(3.);
+    assert!(quiet.water.waves.is_empty());
+}

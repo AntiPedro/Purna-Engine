@@ -1345,16 +1345,22 @@ impl Renderer {
                 self.submitted[1] += (v.len() / 3) as u64 * i.len() as u64;
             }
         }
-        let volumes: Vec<Mat4> = (0..self.world.materials.len())
+        let volumes: Vec<_> = (0..self.world.materials.len())
             .filter(|&i| self.world.materials[i] == 100. && self.world.enabled[i])
-            .map(|i| self.world.transforms[i])
+            .map(|i| (self.world.ids[i], self.world.transforms[i]))
             .collect();
         if !volumes.is_empty() && self.sea.is_none() {
             self.sea = Some(crate::ocean::Sea::new(d, q, COLOR, DEPTH, self.samples));
         }
         if let Some(sea) = self.sea.as_mut() {
-            let sun = self.world.light;
-            sea.update(q, &mut enc, vp, camera.eye.to_array(), sun, &volumes);
+            sea.update(
+                q,
+                &mut enc,
+                vp,
+                camera.eye.to_array(),
+                (model, self.world.light),
+                &volumes,
+            );
         }
         let post = self.post.as_ref().filter(|_| mode != 0);
         let output = post.map_or(&self.color, |p| &p.input);

@@ -915,7 +915,8 @@ impl World {
     }
     /// Floats loose parts in Water, after the sample-point model of AntiPedro/water:
     /// eight points per part each get their share of lift and drag, so parts tilt and settle.
-    fn buoyancy(&mut self, d: &DataModel) {
+    fn buoyancy(&mut self, d: &mut DataModel) {
+        d.water.advance(STEP);
         if self.mobile.is_empty() {
             return;
         }
@@ -923,7 +924,18 @@ impl World {
             .links
             .iter()
             .filter(|(&id, _)| d.class(id) == Some(C::Water))
-            .map(|(_, l)| self.sim.colliders[l.col].compute_aabb())
+            .map(|(&id, l)| {
+                let n = |key, default| purna_core::gui::number(d, id, key, default);
+                (
+                    id,
+                    self.sim.colliders[l.col].compute_aabb(),
+                    n("WaterDensity", 1.5).clamp(0., 20.),
+                    n("WaterDrag", 1.).clamp(0., 20.),
+                    n("ImpactStrength", 1.).clamp(0., 10.),
+                    n("RippleSpeed", 12.).clamp(0., 60.),
+                    n("RippleDamping", 1.5).clamp(0., 10.),
+                )
+            })
             .collect();
         if waters.is_empty() {
             return;
@@ -938,6 +950,34 @@ impl World {
             let half = local.half_extents();
             let r = (half.x.min(half.y).min(half.z) * 0.5).max(0.05);
             let rb = &mut self.sim.bodies[link.body];
+            let velocity = if self.player == Some(*id) {
+                self.velocity
+            } else {
+                rb.velocity_at_point(pose.translation)
+            };
+            let bounds = c.compute_aabb();
+            for &(water, w, _, _, gain, _, _) in &waters {
+                if bounds.mins.y <= w.maxs.y
+                    && bounds.maxs.y >= w.maxs.y
+                    && bounds.mins.x <= w.maxs.x
+                    && bounds.maxs.x >= w.mins.x
+                    && bounds.mins.z <= w.maxs.z
+                    && bounds.maxs.z >= w.mins.z
+                {
+                    let speed = velocity.y.abs() + 0.28 * velocity.x.hypot(velocity.z);
+                    d.water.strike(
+                        water,
+                        *id,
+                        [
+                            pose.translation.x.clamp(w.mins.x, w.maxs.x),
+                            pose.translation.z.clamp(w.mins.z, w.maxs.z),
+                        ],
+                        speed,
+                        mass,
+                        gain,
+                    );
+                }
+            }
             if !rb.is_dynamic() {
                 continue;
             }
@@ -945,21 +985,25 @@ impl World {
                 let side = |bit: u32| if i & bit == 0 { -0.5 } else { 0.5 };
                 let offset = Vector::new(half.x * side(1), half.y * side(2), half.z * side(4));
                 let p = pose * (local.center() + offset);
-                let Some(water) = waters.iter().find(|w| {
-                    p.x >= w.mins.x
-                        && p.x <= w.maxs.x
-                        && p.z >= w.mins.z
-                        && p.z <= w.maxs.z
-                        && p.y >= w.mins.y - r
-                        && p.y <= w.maxs.y + r
-                }) else {
+                let Some(&(wid, water, density, resistance, _, speed, decay)) =
+                    waters.iter().find(|(_, w, ..)| {
+                        p.x >= w.mins.x
+                            && p.x <= w.maxs.x
+                            && p.z >= w.mins.z
+                            && p.z <= w.maxs.z
+                            && p.y >= w.mins.y - r
+                            && p.y <= w.maxs.y + r
+                    })
+                else {
                     continue;
                 };
-                let sub = ((water.maxs.y - p.y + r) / (2. * r)).clamp(0., 1.);
+                let wave = d.water.height(wid, [p.x, p.z], speed, decay);
+                let sub = ((water.maxs.y + wave - p.y + r) / (2. * r)).clamp(0., 1.);
                 let v = rb.velocity_at_point(p);
-                let drag = Vector::new(v.x * 1.1, v.y * 2.4, v.z * 1.1) * (mass * sub / 8.);
+                let drag =
+                    Vector::new(v.x * 1.1, v.y * 2.4, v.z * 1.1) * (mass * resistance * sub / 8.);
                 // Water is 1.5 here, so default parts float and dense materials still sink.
-                let lift = Vector::Y * (volume * 1.5 * 90. * sub / 8.);
+                let lift = Vector::Y * (volume * density * 90. * sub / 8.);
                 rb.apply_impulse_at_point((lift - drag) * STEP, p, true);
             }
         }

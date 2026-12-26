@@ -17,3 +17,5 @@ The palette, corner radii, scroll-bar and chat styling in `crates/purna_editor/s
 - `assets/brand/logo.svg`, `logo.png`, `icons/Purna.svg`: original Purna artwork drawn for this project (MIT).
 
 - `examples/coin_run/*.wav`: sine tones generated for this repository, CC0.
+
+- Water foam is generated procedurally. Source adapted from AntiPedro/Water c1a00fb644d56b5d78eed943a2825fac13aba829 (crate/src/render/foam.rs, geom.rs and shaders/common.wgsl, ripple.wgsl, water.wgsl) at the owner's request. No separate license declared upstream.

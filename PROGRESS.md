@@ -661,3 +661,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - FFT ocean from AntiPedro/water (sim.rs, fft.wgsl, mip.wgsl, adapted water.wgsl) draws Water volumes. Rendered on software Vulkan only. No ripples, refraction or underwater pass; swimming and buoyancy use the flat surface.
 
 - Water now refracts the opaque scene with the original's absorption constants (second pass after opaque). Seen on software Vulkan only. Still missing vs AntiPedro/water: ripples, underwater pass, foam texture, sky/clouds, capillary noise, sun glitter roughness; physics still uses the flat surface.
+
+- Water: AntiPedro/Water yüzey, köpük ve ripple kodu uyarlandı. Sabit fizik adımında darbe, yayılma, sürüklenme ve kaldırma hesabı. FFT hızı ilk Water'dan ortak, en fazla dört görünür hacim. Doğrulama CI'da.

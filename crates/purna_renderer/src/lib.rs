@@ -10,6 +10,7 @@ mod lod;
 mod materials;
 mod mesh;
 mod ocean;
+mod ocean_foam;
 mod ocean_gpu;
 mod post;
 mod skin;
@@ -1044,6 +1045,7 @@ fn water_shaders_are_valid_wgsl() {
         &ocean::shader_source(4),
         include_str!("ocean_fft.wgsl"),
         include_str!("ocean_mip.wgsl"),
+        include_str!("ocean_ripple.wgsl"),
     ] {
         let module = purna_gfx::wgpu::naga::front::wgsl::parse_str(source);
         assert!(module.is_ok(), "{module:?}");

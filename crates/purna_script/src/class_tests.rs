@@ -1242,3 +1242,17 @@ fn texture_fields_from_cpp() {
     );
     assert_eq!(play(src, 0.), ["tiles.png 4 2"]);
 }
+
+#[test]
+fn tune_water_from_cpp() {
+    let src = cpp!(
+        r#"
+ auto lake=make("Water");
+ lake["WaveSpeed"]=2;
+ lake["FoamAmount"]=3;
+ lake["RippleSpeed"]=15;
+ P(num(lake,"WaveSpeed"),num(lake,"FoamAmount"),num(lake,"RippleSpeed"));
+ "#
+    );
+    assert_eq!(play(src, 0.), ["2 3 15"]);
+}

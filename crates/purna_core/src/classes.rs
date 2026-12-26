@@ -781,6 +781,7 @@ impl ClassName {
     /// Properties specific to text, image and scrolling GUI objects.
     fn detail(self) -> &'static [PropDef] {
         match self {
+            ClassName::Water => WATER_PROPS,
             ClassName::TextLabel => TEXT_PROPS,
             ClassName::TextButton => TEXT_BUTTON_PROPS,
             ClassName::TextBox => TEXT_BOX_PROPS,
@@ -1431,6 +1432,16 @@ const fn p(name: &'static str, category: &'static str, kind: PropKind) -> PropDe
     }
 }
 
+const WATER_PROPS: &[PropDef] = &[
+    num("WaveSpeed", "Water", 1.),
+    num("WaveHeight", "Water", 1.),
+    num("FoamAmount", "Water", 1.),
+    num("ImpactStrength", "Water", 1.),
+    num("RippleSpeed", "Water", 12.),
+    num("RippleDamping", "Water", 1.5),
+    num("WaterDensity", "Water", 1.5),
+    num("WaterDrag", "Water", 1.),
+];
 const PART_PROPS: &[PropDef] = &[
     text("TextureId", "Appearance", ""),
     num("TextureRepeatU", "Appearance", 1.),

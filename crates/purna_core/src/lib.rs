@@ -13,6 +13,7 @@ pub mod gui;
 pub mod gui_edit;
 mod project;
 mod refs;
+pub mod water;
 pub use refs::Refs;
 pub mod schema;
 mod starter;
@@ -92,6 +93,7 @@ struct Node {
 /// The tree of all instances (Roblox `game`).
 #[derive(Clone, Debug)]
 pub struct DataModel {
+    pub water: water::SurfaceEvents,
     nodes: Vec<Option<Node>>,
     /// Number of `Some` slots in `nodes`, kept in step with every insert, removal and patch swap
     /// so that `len()` is O(1) instead of a scan of the whole arena.
@@ -113,6 +115,7 @@ impl DataModel {
     /// Creates a model with all services plus a default Baseplate, SpawnLocation, Camera and Terrain.
     pub fn new() -> Self {
         let mut m = DataModel {
+            water: Default::default(),
             nodes: Vec::new(),
             live: 0,
             revision: 0,
