@@ -79,7 +79,8 @@ impl World {
         let half = ((agent.height - agent.step) * 0.5).max(0.1);
         let body = Cuboid::new(Vector::new(agent.radius, half, agent.radius));
         let at = Pose::from_translation(Vector::new(x, ground + agent.step + half, z));
-        self.sim.intersect_shape(at, &body, filter).next().is_none()
+        let hit = self.sim.intersect_shape(at, &body, filter).next();
+        hit.is_none()
     }
 
     /// Floor points from `start` to `goal` (both may be above the ground). Empty when there is
