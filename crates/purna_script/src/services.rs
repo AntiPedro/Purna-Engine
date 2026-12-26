@@ -16,6 +16,8 @@ pub(super) struct Systems {
     driven: HashMap<u64, Vec<Id>>,
     /// MeshParts with a rig, as of a tree revision.
     rigged: Option<(u64, Vec<Id>)>,
+    /// Recent `MakeNoise` calls: time, position and audible radius.
+    noises: Vec<(f64, [f32; 3], f32)>,
 }
 #[derive(Default)]
 struct Emitter {
@@ -332,6 +334,9 @@ impl Api {
                 } else {
                     ScriptValue::Nil
                 })
+            }
+            ("PathfindingService", "FindPath" | "CanSee" | "MakeNoise" | "Hear") => {
+                return self.navigation(k, a)
             }
             ("UserInputService", "IsKeyDown") => {
                 return Ok(ScriptValue::Boolean(self.keys.contains(x.text()?)))
@@ -1080,6 +1085,7 @@ impl Api {
                         *animator,
                         animation,
                         number("TimePosition"),
+                        number("WeightCurrent"),
                     ));
                 }
             } else if self.systems.driven.contains_key(&key) {
@@ -1091,11 +1097,15 @@ impl Api {
                 if self.d.class(part).is_some() {
                     self.d
                         .set_property(part, "AnimationClip", Value::Text(String::new()))?;
+                    self.d
+                        .set_property(part, "AnimationLayers", Value::Text(String::new()))?;
                 }
             }
         }
         playing.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-        for (_, key, animator, animation, time) in playing {
+        let mut mixes: std::collections::BTreeMap<Id, Vec<purna_core::anim::Layer>> =
+            Default::default();
+        for (priority, key, animator, animation, time, weight) in playing {
             let Some(name) = self.clip_name(animation) else {
                 continue;
             };
@@ -1110,6 +1120,15 @@ impl Api {
                 })
                 .collect();
             for &part in &parts {
+                mixes
+                    .entry(part)
+                    .or_default()
+                    .push(purna_core::anim::Layer {
+                        priority,
+                        weight: weight as f32,
+                        time: time as f32,
+                        clip: name.clone(),
+                    });
                 self.d
                     .set_property(part, "AnimationPlaying", Value::Bool(false))?;
                 self.d
@@ -1120,6 +1139,16 @@ impl Api {
             if !parts.is_empty() {
                 self.systems.driven.insert(key, parts);
             }
+        }
+        // A single full-weight track stays on the cheap path through `AnimationClip`.
+        for (part, layers) in mixes {
+            let text = if matches!(layers.as_slice(), [only] if only.weight >= 0.999) {
+                String::new()
+            } else {
+                purna_core::anim::format_layers(&layers)
+            };
+            self.d
+                .set_property(part, "AnimationLayers", Value::Text(text))?;
         }
         Ok(())
     }
@@ -1168,5 +1197,93 @@ impl Api {
             }
         }
         Ok(())
+    }
+}
+
+impl Api {
+    /// `PathfindingService`: paths, sight and hearing for scripted characters.
+    fn navigation(&mut self, k: &str, a: &[ScriptValue]) -> ApiResult<ScriptValue> {
+        use glam::{EulerRot, Quat, Vec3};
+        let x = arg(a, 0);
+        let y = arg(a, 1);
+        let positive = |v: &ScriptValue, default: f32| match v.num() {
+            Ok(n) if n > 0. => n as f32,
+            _ => default,
+        };
+        match k {
+            "MakeNoise" => {
+                let now = self.time;
+                self.systems.noises.retain(|n| now - n.0 < 2.);
+                if self.systems.noises.len() < 64 {
+                    let radius = positive(y, 30.);
+                    self.systems.noises.push((now, x.vec()?, radius));
+                }
+                Ok(ScriptValue::Nil)
+            }
+            "Hear" => {
+                let ear = Vec3::from_array(x.vec()?);
+                let now = self.time;
+                let heard = self
+                    .systems
+                    .noises
+                    .iter()
+                    .rev()
+                    .find(|n| now - n.0 < 2. && ear.distance(Vec3::from_array(n.1)) <= n.2);
+                Ok(heard.map_or(ScriptValue::Nil, |n| ScriptValue::Vector(n.1)))
+            }
+            "CanSee" => {
+                let (eye, target) = (x.id()?, y.id()?);
+                let range = positive(arg(a, 2), 60.);
+                let fov = positive(arg(a, 3), 120.).to_radians();
+                let rotation =
+                    purna_core::gui::vector(&self.d, eye, "Rotation").map(f32::to_radians);
+                let turn = Quat::from_euler(EulerRot::XYZ, rotation[0], rotation[1], rotation[2]);
+                let ignore = self.bodies_of(&[eye, target]);
+                self.world.refresh_queries(&self.d);
+                Ok(ScriptValue::Boolean(self.world.line_of_sight(
+                    purna_core::gui::vector(&self.d, eye, "Position"),
+                    (turn * Vec3::NEG_Z).to_array(),
+                    purna_core::gui::vector(&self.d, target, "Position"),
+                    (range, fov),
+                    &ignore,
+                )))
+            }
+            _ => {
+                let mut agent = purna_physics::Agent::default();
+                let options = arg(a, 2);
+                let mut ignore = Default::default();
+                if let ScriptValue::Map(_) = options {
+                    agent.radius = positive(options.field("AgentRadius"), agent.radius);
+                    agent.height = positive(options.field("AgentHeight"), agent.height);
+                    agent.step = positive(options.field("AgentStep"), agent.step);
+                    agent.max_slope = positive(options.field("AgentMaxSlope"), 45.)
+                        .min(89.)
+                        .to_radians();
+                    if let Ok(id) = options.field("Ignore").id() {
+                        ignore = self.bodies_of(&[id]);
+                    }
+                }
+                self.world.refresh_queries(&self.d);
+                let path = self.world.find_path(x.vec()?, y.vec()?, &agent, &ignore);
+                Ok(ScriptValue::List(
+                    path.into_iter().map(ScriptValue::Vector).collect(),
+                ))
+            }
+        }
+    }
+    /// Each instance, plus the whole character model when it belongs to one.
+    fn bodies_of(&self, ids: &[Id]) -> std::collections::BTreeSet<Id> {
+        let mut found = std::collections::BTreeSet::new();
+        for &id in ids {
+            let model = self
+                .d
+                .parent(id)
+                .filter(|&p| self.d.class(p) == Some(C::Model));
+            for root in [Some(id), model].into_iter().flatten() {
+                found.insert(root);
+                found.extend(descendants(&self.d, root, true));
+            }
+        }
+        found
     }
 }

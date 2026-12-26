@@ -506,3 +506,49 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Paket yokken ağ ayarı taraması atlanıyor. Bekleyen paketler teslim edilmeye devam ediyor. Süre ölçülmedi.
 
 - Motion Run, dört yeni geçiş, tek geçişli anahtar seçimi ve Türkçe Studio rehberi eklendi. Şablonun kaydı ve Play konumu CI testlerinde. Yerelde derleme ve test yapılmadı.
+
+## feat/eksikler — Aşama 1: ragdoll ve karakter
+
+- Yapıldı: Hinge/BallSocket açı sınırları, `CollideConnected`; `Humanoid.Ragdoll` / `RagdollOnDeath`
+  (standart rig, kendi uzuvlarıyla çarpışmaz); `StepHeight`, `MaxSlopeAngle`; hareketli platformla taşınma.
+  Testler `purna_physics/src/tests.rs` ve `cpp_tests.rs`; örnek `examples/cpp/ragdoll.cpp`.
+- Kalan: eklem açıları yalnız parça dönüşlerine göre (Attachment yönelimi yok); eski kayıtlı
+  projelerin Animate betiği `Ragdoll` denetimi içermez.
+- Doğrulanmadı: yerelde derleme/test yok (CI); ekranda gözle ragdoll ve merdiven denenmedi.
+
+## feat/eksikler — Aşama 2: araç
+
+- Yapıldı: `Vehicle.MotorPower` açıkken gaz, fren, el freni, yumuşak direksiyon, hız sınırı,
+  devrilme direnci; VehicleSeat girişi. Örnek `examples/cpp/car.cpp`, fizik ve C++ testleri.
+- Kalan: görünür tekerlek modeli/dönüşü yok, vites yok.
+- Doğrulanmadı: sürüş hissi elle denenmedi; yalnız CI.
+
+## feat/eksikler — Aşama 3: animasyon ve IK
+
+- Yapıldı: iz ağırlığı/fade ve öncelik katmanları poza uygulanıyor (`AnimationLayers`);
+  glTF zincirleri için iki kemikli IK (`purna::SetIK`); parça karakterde eğimde ayak yerleşimi.
+- Kalan: kutup (pole) hedefi yok; GPU skinning yolu (editör önizlemesi) karışım/IK uygulamaz;
+  eski içe aktarılan rig'lerde kemik adı yok.
+- Doğrulanmadı: skinned modelde yürü-koş geçişi ve eğimde ayaklar gözle bakılmadı.
+
+## feat/eksikler — Aşama 4: navigasyon
+
+- Yapıldı: `PathfindingService` FindPath (ankrajlı parça + Terrain, A*), CanSee, MakeNoise/Hear;
+  C++ `FindPath`, `CanSee`, `MoveAlong`; örnek `examples/cpp/chaser.cpp`.
+- Kalan: pişirilmiş navmesh yok (her aramada örneklenir), zıplama bağlantısı yok, NPC
+  Humanoid:MoveTo yok, yol yumuşatma yalnız doğrusal nokta atma.
+- Doğrulanmadı: büyük haritada süre ölçülmedi; Terrain üzerinde test yok.
+
+## feat/eksikler — Aşama 5: parçacıklar
+
+- Yapıldı: ömür eğrileri (boyut, saydamlık, renk), `LightEmission` ile eklemeli karışım,
+  ateş/duman/kıvılcım/toplama örneği (`examples/cpp/particles.cpp`).
+- Kalan: parçacıklar hâlâ egui üzerinde çizilir (derinlik yalnız merkez testi), eğri editörü yok.
+- Doğrulanmadı: görünüm gözle kontrol edilmedi.
+
+## feat/eksikler — Aşama 6: UI tasarım editörü
+
+- Yapıldı: GUI seçiliyken görünüm üzerinde panel: ekleme, 8 tutamaçla boyutlandırma, snap ve
+  kılavuz çizgileri, hizalama, anchor, Scale/Offset dönüşümü, çözünürlük önizlemesi, undo/redo.
+- Kalan: UIPadding içindeki Scale dönüşümü dolguyu hesaba katmaz; döndürme ve çoklu boyutlandırma yok.
+- Doğrulanmadı: fareyle sürükleme/panel elle denenmedi (yalnız matematik ve model testleri).

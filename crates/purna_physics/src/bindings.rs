@@ -2,7 +2,7 @@
 //! Project-owned joints and suspensions are separate from the low-level attach/vehicle API.
 use super::*;
 
-type Spec = (Attachment, Attachment, Joint);
+type Spec = (Attachment, Attachment, Joint, JointOptions);
 #[derive(Default)]
 pub(super) struct Bindings {
     phases: BTreeMap<InstanceId, f32>,
@@ -10,6 +10,8 @@ pub(super) struct Bindings {
     joints: BTreeMap<InstanceId, (Spec, ImpulseJointHandle)>,
     cars: BTreeMap<InstanceId, ([f32; 3], f32, f32)>,
     movers: Vec<(InstanceId, InstanceId)>,
+    /// (chassis part, Vehicle) pairs.
+    pub(super) drivers: Vec<(InstanceId, InstanceId)>,
 }
 fn number(d: &DataModel, id: InstanceId, key: &str) -> f32 {
     match d.property(id, key) {
@@ -56,6 +58,21 @@ fn joint(d: &DataModel, id: InstanceId) -> Option<Joint> {
         _ => return None,
     })
 }
+fn options(d: &DataModel, id: InstanceId) -> JointOptions {
+    let on = |key| d.property(id, key) == Some(&Value::Bool(true));
+    let angles = |lo, hi| [number(d, id, lo), number(d, id, hi)].map(f32::to_radians);
+    let ball = d.class(id) == Some(C::BallSocketConstraint);
+    JointOptions {
+        limits: on("LimitsEnabled").then(|| angles("LowerAngle", "UpperAngle")),
+        twist: (ball && on("TwistLimitsEnabled"))
+            .then(|| angles("TwistLowerAngle", "TwistUpperAngle")),
+        axis: match d.property(id, "Axis") {
+            Some(Value::Vector3(a)) => *a,
+            _ => [1., 0., 0.],
+        },
+        collide: d.property(id, "CollideConnected") != Some(&Value::Bool(false)),
+    }
+}
 fn euler(d: &DataModel, id: InstanceId) -> Rotation {
     let [x, y, z] = vector(d, id, "Rotation").map(f32::to_radians);
     Rotation::from_euler(EulerRot::XYZ, x, y, z)
@@ -88,6 +105,7 @@ fn weld(d: &DataModel, id: InstanceId) -> Option<Spec> {
             offset: [0.; 3],
         },
         Joint::Fixed([x, y, z]),
+        JointOptions::default(),
     ))
 }
 fn is_weld(c: C) -> bool {
@@ -170,6 +188,7 @@ fn same(a: &Spec, b: &Spec) -> bool {
     a == b
         || (a.0.part == b.0.part
             && a.1.part == b.1.part
+            && a.3 == b.3
             && matches!((a.2, b.2), (Joint::Fixed(_), Joint::Fixed(_))))
 }
 pub(super) fn motor_frame(
@@ -185,7 +204,7 @@ pub(super) fn motor_frame(
 }
 impl World {
     pub(super) fn animate_motors(&mut self) {
-        for (&id, &((a, _, kind), handle)) in &self.bindings.joints {
+        for (&id, &((a, _, kind, _), handle)) in &self.bindings.joints {
             let Joint::Motor6D {
                 offset,
                 rotation,
@@ -212,7 +231,7 @@ impl World {
 
     pub(super) fn apply_massless(&mut self, d: &DataModel) {
         let mut graph = HashMap::<InstanceId, Vec<InstanceId>>::new();
-        for ((a, b, j), _) in self.bindings.joints.values() {
+        for ((a, b, j, _), _) in self.bindings.joints.values() {
             if matches!(j, Joint::Weld | Joint::Fixed(_)) {
                 graph.entry(a.part).or_default().push(b.part);
                 graph.entry(b.part).or_default().push(a.part);
@@ -366,7 +385,7 @@ impl World {
             }
             self.detach(handle);
         }
-        if let Some(handle) = self.attach(spec.0, spec.1, spec.2) {
+        if let Some(handle) = self.attach_with(spec.0, spec.1, spec.2, &spec.3) {
             self.bindings.joints.insert(id, (spec, handle));
         }
     }
@@ -416,7 +435,7 @@ impl World {
                 continue;
             };
             let Some(kind) = joint(d, id) else { continue };
-            self.bind(&mut old, id, (a, b, kind));
+            self.bind(&mut old, id, (a, b, kind, options(d, id)));
         }
         for id in declared(d) {
             if !enabled(id) {
@@ -427,7 +446,7 @@ impl World {
                 let ends = attachment(d, id, "Attachment0").zip(attachment(d, id, "Attachment1"));
                 if let (Some((a, b)), Some(kind)) = (ends, joint(d, id)) {
                     if self.links.contains_key(&a.part) && self.links.contains_key(&b.part) {
-                        self.bind(&mut old, id, (a, b, kind));
+                        self.bind(&mut old, id, (a, b, kind, options(d, id)));
                     }
                 }
             } else {
@@ -483,7 +502,10 @@ impl World {
                 }
             }
             self.bindings.cars.insert(part, spec);
-            self.drive(part, n("Force"), n("Steer"), n("Brake"));
+            self.bindings.drivers.push((part, id));
+            if n("MotorPower") <= 0. {
+                self.drive(part, n("Force"), n("Steer"), n("Brake"));
+            }
         }
         for part in old.cars.keys() {
             self.vehicles.remove(part);

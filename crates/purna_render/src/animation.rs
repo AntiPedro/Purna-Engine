@@ -28,11 +28,11 @@ fn sample(channel: &Channel, t: f32) -> Vec4 {
     value(a).lerp(value(b), u)
 }
 
-/// `normalize * world(joint) * inverse_bind` for every joint. Without a clip this is the rest
-/// pose. `seconds` wraps around the clip.
-fn joint_matrices(rig: &Rig, clip: Option<&Clip>, seconds: f32, normalize: Mat4) -> Vec<Mat4> {
-    let mut local: Vec<(Vec3, Quat, Vec3)> = rig
-        .nodes
+/// Local translation, rotation and scale of one node.
+pub(crate) type Local = (Vec3, Quat, Vec3);
+
+pub(crate) fn rest_pose(rig: &Rig) -> Vec<Local> {
+    rig.nodes
         .iter()
         .map(|n| {
             (
@@ -41,29 +41,30 @@ fn joint_matrices(rig: &Rig, clip: Option<&Clip>, seconds: f32, normalize: Mat4)
                 Vec3::from(n.scale),
             )
         })
-        .collect();
-    if let Some(clip) = clip {
-        let t = if clip.duration > 0. && seconds.is_finite() {
-            if seconds == clip.duration {
-                seconds
-            } else {
-                seconds.rem_euclid(clip.duration)
-            }
+        .collect()
+}
+
+/// The animated (node, property, value) triples of a clip. `seconds` wraps around.
+pub(crate) fn sample_clip(
+    clip: &Clip,
+    seconds: f32,
+) -> impl Iterator<Item = (usize, Property, Vec4)> + '_ {
+    let t = if clip.duration > 0. && seconds.is_finite() {
+        if seconds == clip.duration {
+            seconds
         } else {
-            0.
-        };
-        for channel in &clip.channels {
-            let v = sample(channel, t);
-            let Some(node) = local.get_mut(channel.node as usize) else {
-                continue;
-            };
-            match channel.path {
-                Property::Translation => node.0 = v.truncate(),
-                Property::Rotation => node.1 = Quat::from_array(v.normalize().to_array()),
-                Property::Scale => node.2 = v.truncate(),
-            }
+            seconds.rem_euclid(clip.duration)
         }
-    }
+    } else {
+        0.
+    };
+    clip.channels
+        .iter()
+        .map(move |c| (c.node as usize, c.path, sample(c, t)))
+}
+
+/// `normalize * world(joint) * inverse_bind` for every joint of a local pose.
+fn palette_of(rig: &Rig, local: Vec<Local>, normalize: Mat4) -> Vec<Mat4> {
     // Parents always precede their children.
     let mut world: Vec<Mat4> = Vec::with_capacity(local.len());
     for ((t, r, s), node) in local.into_iter().zip(&rig.nodes) {
@@ -79,9 +80,25 @@ fn joint_matrices(rig: &Rig, clip: Option<&Clip>, seconds: f32, normalize: Mat4)
         .collect()
 }
 
-/// Skins every corner on the CPU.
-pub(crate) fn deform(rig: &Rig, clip: Option<&Clip>, seconds: f32, normalize: Mat4) -> Vec<Vec3> {
-    let palette = joint_matrices(rig, clip, seconds, normalize);
+/// Without a clip this is the rest pose.
+fn joint_matrices(rig: &Rig, clip: Option<&Clip>, seconds: f32, normalize: Mat4) -> Vec<Mat4> {
+    let mut local = rest_pose(rig);
+    if let Some(clip) = clip {
+        for (node, path, v) in sample_clip(clip, seconds) {
+            let Some(node) = local.get_mut(node) else {
+                continue;
+            };
+            match path {
+                Property::Translation => node.0 = v.truncate(),
+                Property::Rotation => node.1 = Quat::from_array(v.normalize().to_array()),
+                Property::Scale => node.2 = v.truncate(),
+            }
+        }
+    }
+    palette_of(rig, local, normalize)
+}
+
+fn skin(rig: &Rig, palette: &[Mat4]) -> Vec<Vec3> {
     rig.corners
         .iter()
         .map(|c| {
@@ -94,6 +111,15 @@ pub(crate) fn deform(rig: &Rig, clip: Option<&Clip>, seconds: f32, normalize: Ma
             })
         })
         .collect()
+}
+
+/// Skins every corner on the CPU.
+pub(crate) fn deform(rig: &Rig, clip: Option<&Clip>, seconds: f32, normalize: Mat4) -> Vec<Vec3> {
+    skin(rig, &joint_matrices(rig, clip, seconds, normalize))
+}
+
+pub(crate) fn skin_pose(rig: &Rig, local: Vec<Local>, normalize: Mat4) -> Vec<Vec3> {
+    skin(rig, &palette_of(rig, local, normalize))
 }
 
 /// Unit-space MeshPart vertices at a moment of a named clip.

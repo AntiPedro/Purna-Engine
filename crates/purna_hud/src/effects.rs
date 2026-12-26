@@ -6,6 +6,20 @@ fn random(seed: u32) -> f32 {
     n = (n ^ (n >> 16)).wrapping_mul(0x85ebca6b);
     (n ^ (n >> 13)) as f32 / u32::MAX as f32
 }
+/// Premultiplied blending adds light where alpha is removed: 0 is normal, 1 fully additive.
+fn additive(c: Color32, emission: f32) -> Color32 {
+    let alpha = (f32::from(c.a()) * (1. - emission.clamp(0., 1.))).round() as u8;
+    Color32::from_rgba_premultiplied(c.r(), c.g(), c.b(), alpha)
+}
+#[test]
+fn light_emission_turns_blending_additive() {
+    let c = Color32::from_rgba_premultiplied(100, 50, 20, 200);
+    assert_eq!(additive(c, 0.), c);
+    assert_eq!(
+        additive(c, 1.),
+        Color32::from_rgba_premultiplied(100, 50, 20, 0)
+    );
+}
 fn displacement(velocity: Vec3, acceleration: Vec3, drag: f32, t: f32) -> Vec3 {
     if drag < 0.001 {
         return velocity * t + acceleration * (0.5 * t * t);
@@ -95,6 +109,23 @@ pub fn paint_world(
                 speed = 2.;
                 opacity *= (u * std::f32::consts::PI).sin();
             }
+            C::ParticleEmitter => {
+                // Curves over the particle's life replace the constant values.
+                let curve = |key| match m.property(id, key) {
+                    Some(Value::Text(t)) => t.as_str(),
+                    _ => "",
+                };
+                use purna_core::anim::sample_curve;
+                if let Some([v]) = sample_curve(curve("SizeCurve"), u) {
+                    size = v.clamp(0., 100.);
+                }
+                if let Some([v]) = sample_curve(curve("TransparencyCurve"), u) {
+                    opacity = (1. - v.clamp(0., 1.)) * n("Opacity", 1.);
+                }
+                if let Some(v) = sample_curve(curve("ColorCurve"), u) {
+                    rgb = v;
+                }
+            }
             _ => (),
         }
         if opacity <= 0. || size <= 0. {
@@ -145,7 +176,11 @@ pub fn paint_world(
             if !rect.intersects(view) || scene.occludes(camera.eye, world) {
                 continue;
             }
-            let tint = color(rgb, 1. - opacity);
+            let emission = match class {
+                C::Fire | C::Sparkles => 0.8,
+                _ => n("LightEmission", 0.).clamp(0., 1.),
+            };
+            let tint = additive(color(rgb, 1. - opacity), emission);
             if let Some(tex) = image {
                 let mut sprite = egui::Mesh::with_texture(tex);
                 sprite.add_rect_with_uv(rect, Rect::from_min_max(pos2(0., 0.), pos2(1., 1.)), tint);

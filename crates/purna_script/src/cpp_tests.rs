@@ -489,3 +489,107 @@ fn play_build_skips_disabled_scripts_and_respects_run_context() {
         .unwrap();
     assert!(has(&Runtime::play_sources(&d, true).unwrap(), "ClientOnly"));
 }
+
+#[test]
+fn ragdoll_example_builds_a_limited_door_and_toggles_the_player() {
+    let source = include_str!("../../../examples/cpp/ragdoll.cpp");
+    let Some(wasm) = compile("Ragdoll", source) else {
+        return;
+    };
+    let mut vm = Runtime::new().unwrap();
+    let mut d = DataModel::new();
+    let ws = d.service(C::Workspace);
+    let body = d.create(C::Model, ws).unwrap();
+    d.set_name(body, "Player").unwrap();
+    let humanoid = d.create(C::Humanoid, body).unwrap();
+    let logs = vm.run_wasm(&mut d, None, "Ragdoll", &wasm);
+    assert!(logs.is_empty(), "{:?}", prints(&logs));
+    let post = d.child(ws, "Post").expect("post");
+    let hinge = d.child(post, "DoorHinge").expect("hinge");
+    assert_eq!(d.property(hinge, "UpperAngle"), Some(&Value::Number(90.)));
+    assert_eq!(
+        d.property(hinge, "CollideConnected"),
+        Some(&Value::Bool(false))
+    );
+    for (held, ragdoll) in [(true, true), (false, true), (true, false)] {
+        let keys: &[&str] = if held { &["R"] } else { &[] };
+        vm.input(keys, [0.; 2]).unwrap();
+        vm.tick(&mut d, 0.1);
+        assert_eq!(d.property(humanoid, "Ragdoll"), Some(&Value::Bool(ragdoll)));
+    }
+}
+
+#[test]
+fn car_example_builds_a_drivable_vehicle() {
+    let source = include_str!("../../../examples/cpp/car.cpp");
+    let Some(wasm) = compile("Car", source) else {
+        return;
+    };
+    let mut vm = Runtime::new().unwrap();
+    let mut d = DataModel::new();
+    let ws = d.service(C::Workspace);
+    let logs = vm.run_wasm(&mut d, None, "Car", &wasm);
+    assert!(logs.is_empty(), "{:?}", prints(&logs));
+    let chassis = d.child(ws, "Car").expect("chassis");
+    let vehicle = d.child(chassis, "Vehicle").expect("vehicle");
+    vm.input(&["I", "L", "Space"], [0.; 2]).unwrap();
+    vm.tick(&mut d, 0.1);
+    for (key, value) in [("Throttle", 1.), ("Steering", 1.)] {
+        assert_eq!(d.property(vehicle, key), Some(&Value::Number(value)));
+    }
+    assert_eq!(d.property(vehicle, "HandBrake"), Some(&Value::Bool(true)));
+}
+
+#[test]
+fn chaser_example_walks_around_the_wall_to_the_player() {
+    let source = include_str!("../../../examples/cpp/chaser.cpp");
+    let Some(wasm) = compile("Chaser", source) else {
+        return;
+    };
+    let mut vm = Runtime::new().unwrap();
+    let mut d = DataModel::new();
+    let ws = d.service(C::Workspace);
+    let player = d.create(C::Part, ws).unwrap();
+    d.set_name(player, "Target").unwrap();
+    d.set_property(player, "Position", Value::Vector3([30., 2., 12.]))
+        .unwrap();
+    d.set_property(player, "Anchored", Value::Bool(false))
+        .unwrap();
+    let logs = vm.run_wasm(&mut d, None, "Chaser", &wasm);
+    assert!(logs.is_empty(), "{:?}", prints(&logs));
+    let enemy = d.child(ws, "Enemy").expect("enemy");
+    let at = |d: &DataModel| match d.property(enemy, "Position") {
+        Some(Value::Vector3(p)) => *p,
+        _ => [0.; 3],
+    };
+    let mut widest = 0f32;
+    for _ in 0..160 {
+        let logs = vm.tick(&mut d, 0.05);
+        assert!(logs.is_empty(), "{:?}", prints(&logs));
+        widest = widest.max((at(&d)[0] - 30.).abs());
+    }
+    assert!(widest > 7., "never went around: {widest}");
+    let end = at(&d);
+    assert!(end[2] > 8., "did not arrive: {end:?}");
+}
+
+#[test]
+fn particle_example_creates_the_four_effects() {
+    let source = include_str!("../../../examples/cpp/particles.cpp");
+    let Some(wasm) = compile("Particles", source) else {
+        return;
+    };
+    let mut vm = Runtime::new().unwrap();
+    let mut d = DataModel::new();
+    let ws = d.service(C::Workspace);
+    let logs = vm.run_wasm(&mut d, None, "Particles", &wasm);
+    assert!(logs.is_empty(), "{:?}", prints(&logs));
+    for name in ["Fire", "Smoke", "Sparks", "Pickup"] {
+        let base = d.child(ws, &format!("{name}Base")).expect("base");
+        let emitter = d.child(base, name).expect("emitter");
+        let Some(Value::Text(curve)) = d.property(emitter, "SizeCurve") else {
+            panic!("{name} has no curve")
+        };
+        assert!(purna_core::anim::sample_curve::<1>(curve, 0.5).is_some());
+    }
+}

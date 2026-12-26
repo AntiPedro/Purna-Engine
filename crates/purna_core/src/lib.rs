@@ -6,9 +6,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use thiserror::Error;
+pub mod anim;
 pub mod asset;
 pub mod games;
 pub mod gui;
+pub mod gui_edit;
 mod project;
 mod refs;
 pub use refs::Refs;

@@ -613,6 +613,22 @@ struct RaycastParams {
     }
 };
 using OverlapParams = RaycastParams;
+// Two-bone IK on a rigged MeshPart: the chain ending at `bone` reaches the world `target`.
+struct IKGoal {
+    std::string bone;
+    Vector3 target;
+    float weight = 1;
+};
+inline void SetIK(const Instance& mesh, const std::vector<IKGoal>& goals) {
+    std::string text;
+    for (const auto& g : goals) {
+        text += g.bone;
+        for (float n : {g.target.x, g.target.y, g.target.z, g.weight})
+            text += "\t" + std::to_string(n);
+        text += "\n";
+    }
+    mesh.Set("AnimationIK", text);
+}
 enum class NormalId { Right, Top, Back, Left, Bottom, Front };
 enum class AnimationPriority { Idle, Movement, Action, Action2, Action3, Action4, Core };
 enum class Material { Plastic, Wood, Metal, Concrete, Grass, Glass, Neon, Brick, Marble, Asphalt, Basalt, Cardboard, Carpet, CeramicTiles, ClayRoofTiles, Cobblestone, CorrodedMetal, CrackedLava, DiamondPlate, Fabric, Foil, Glacier, Granite, Ground, Ice, LeafyGrass, Leather, Limestone, Mud, Pavement, Pebble, Plaster, Rock, RoofShingles, Rubber, Salt, Sand, Sandstone, Slate, Snow, WoodPlanks };
@@ -620,6 +636,44 @@ struct TweenInfo {
     double Time;
     operator Value() const { return Value::Dictionary({{"Time",Time}}); }
 };
+}  // namespace purna
+
+namespace purna {
+// Floor waypoints around anchored obstacles; empty when there is no route.
+inline std::vector<Vector3> FindPath(Vector3 start, Vector3 goal, Instance ignore = Instance()) {
+    Value agent = Value::Dictionary({{"Ignore", Value(ignore)}});
+    Value result = game().GetService("PathfindingService").Call("FindPath", {start, goal, agent});
+    std::vector<Vector3> path;
+    for (const Value& point : result.items) path.push_back(point.As<Vector3>());
+    return path;
+}
+inline bool CanSee(Instance eye, Instance target, float range = 60, float fov = 120) {
+    return game().GetService("PathfindingService")
+        .Call("CanSee", {Value(eye), Value(target), range, fov}).As<bool>();
+}
+inline void MakeNoise(Vector3 position, float radius = 30) {
+    game().GetService("PathfindingService").Call("MakeNoise", {position, radius});
+}
+// Moves an anchored part along `path` at `speed`; `hover` is its height above the floor.
+inline bool MoveAlong(Instance part, std::vector<Vector3>& path, float speed, float dt,
+                      float hover) {
+    float budget = speed * dt;
+    Vector3 position = part.Get<Vector3>("Position");
+    while (!path.empty() && budget > 0) {
+        Vector3 to = path.front() + Vector3(0, hover, 0) - position;
+        float distance = to.Magnitude();
+        if (distance <= budget) {
+            position = position + to;
+            budget -= distance;
+            path.erase(path.begin());
+        } else {
+            position = position + to * (budget / distance);
+            budget = 0;
+        }
+    }
+    part.Set("Position", position);
+    return !path.empty();
+}
 }  // namespace purna
 
 void Start() __attribute__((weak));

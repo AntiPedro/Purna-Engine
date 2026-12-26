@@ -1,4 +1,5 @@
 pub mod animation;
+pub mod blend;
 pub mod clips;
 pub mod import;
 use glam::Vec3;

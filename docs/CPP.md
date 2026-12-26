@@ -104,3 +104,66 @@ $env:PURNA_REQUIRE_WASI = "1"
 cargo test -p purna_editor cpp_script_is_inserted_saved_and_played
 cargo test --workspace
 ```
+
+## Ragdoll, joint limits and character movement
+
+```cpp
+humanoid.Set("Ragdoll", true);          // false stands the character up again
+humanoid.Set("RagdollOnDeath", false);  // default true; respawn then takes 1 s instead of 3 s
+humanoid.Set("StepHeight", 1.2f);       // highest step walked up; 0 disables
+humanoid.Set("MaxSlopeAngle", 50.0f);   // steeper ground slides, anything flatter holds
+hinge.Set("LimitsEnabled", true);       // HingeConstraint / BallSocketConstraint
+hinge.Set("LowerAngle", 0.0f);          // degrees, 0 = both parts share one orientation
+hinge.Set("UpperAngle", 120.0f);        // ball socket: swing cone half angle around Axis
+socket.Set("TwistLimitsEnabled", true); // with TwistLowerAngle / TwistUpperAngle
+hinge.Set("CollideConnected", false);   // joined parts pass through each other
+```
+
+Ragdolls need the standard rig (`HumanoidRootPart`, `LowerTorso`, ...). The player also rides
+whatever it stands on, including scripted and rotating platforms.
+Example: `examples/cpp/ragdoll.cpp`.
+
+## Driving
+
+Put a `Vehicle` under an unanchored part and set `MotorPower` above zero. Inputs: `Throttle`
+and `Steering` (-1..1), `HandBrake`. Tuning: `BrakePower`, `MaxSteerAngle` (degrees),
+`SteerSpeed` (degrees/s), `MaxSpeed` (0 = none), `RollResistance` (0..10). The car faces -Z.
+When the chassis is a `VehicleSeat`, the seated player's WASD overrides `Throttle`/`Steering`.
+Example: `examples/cpp/car.cpp`.
+
+## Animation blending and IK
+
+Several playing tracks on one rigged MeshPart are blended: equal `Priority` tracks average by
+`AdjustWeight`, a higher priority covers lower ones by its weight on the nodes it animates.
+
+```cpp
+walk.Call("AdjustWeight", {1.0 - run_amount, 0.1});
+run.Call("AdjustWeight", {run_amount, 0.1});
+// Two-bone IK: the node "LeftFoot" and its two parents reach a world position.
+purna::SetIK(mesh, {{"LeftFoot", ground_point, 1.0f}});
+```
+
+Bone names are glTF node names (re-import models saved before this change). The standard
+part-based character plants its feet on slopes and steps through `Avatar` (`FootHeight`, `LegBend`).
+
+## Navigation and senses
+
+```cpp
+auto path = purna::FindPath(from, to, self);       // floor points around anchored parts and terrain
+purna::MoveAlong(self, path, 10, dt, 2);           // anchored NPC, 2 studs above the floor
+bool seen = purna::CanSee(self, target, 60, 120);  // range, field of view in degrees
+purna::MakeNoise(position, 30);                    // heard for 2 s within the radius
+auto where = purna::game().GetService("PathfindingService").Call("Hear", {my_position});
+```
+
+The grid is sampled from the current collision world on every search, so moved or removed
+obstacles apply immediately. Agent options: `AgentRadius`, `AgentHeight`, `AgentStep`,
+`AgentMaxSlope`, `Ignore`. Noises stay within the script side that made them.
+Example: `examples/cpp/chaser.cpp`.
+
+## Particles
+
+`ParticleEmitter` adds `SizeCurve` (`"0 1; 1 3"`), `TransparencyCurve` and `ColorCurve`
+(`"0 1 1 0; 1 1 0 0"`, time then RGB), with time 0..1 over each particle's life.
+`LightEmission` blends from normal (0) to additive (1). `Acceleration` is gravity.
+`emitter.Call("Emit", {40})` bursts. Fire, smoke, sparks and pickup: `examples/cpp/particles.cpp`.

@@ -50,6 +50,9 @@ pub const MAX_JOINTS: usize = 1024;
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct RigNode {
+    /// glTF node name, used to address IK chains.
+    #[serde(default)]
+    pub name: String,
     /// Always a lower index than the node itself.
     pub parent: Option<u32>,
     pub translation: [f32; 3],
@@ -279,6 +282,7 @@ mod tests {
             textures: vec![Arc::new(vec![137, 80, 78, 71, 0, 255])],
             rig: Some(Rig {
                 nodes: vec![RigNode {
+                    name: String::new(),
                     parent: None,
                     translation: [0.; 3],
                     rotation: [0., 0., 0., 1.],

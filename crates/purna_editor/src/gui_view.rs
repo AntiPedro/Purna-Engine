@@ -34,6 +34,7 @@ impl Editor {
         if response.drag_started_by(primary) && !alt {
             self.history.gui_drag.clear();
             self.history.gui_captured = false;
+            self.history.gui_shift = [0.; 2];
             if let Some((item, _)) = purna_hud::picks(&self.model, layers, origin).top {
                 self.history.gui_captured = true;
                 if !self.selected(item.id) {
@@ -59,6 +60,11 @@ impl Editor {
                         self.history.gui_drag.push((id, *v));
                     }
                 }
+                self.history.gui_start = self
+                    .history
+                    .gui_drag
+                    .first()
+                    .and_then(|d| purna_hud::canvas_rect(layers, d.0));
                 if managed {
                     self.panes.info("UIListLayout / UIGridLayout controls Position. Change LayoutOrder instead.");
                 }
@@ -67,26 +73,23 @@ impl Editor {
         let active = self.history.gui_captured;
         if active {
             if let (Some(start), Some(end)) = (origin, pointer) {
-                for &(id, position) in &self.history.gui_drag {
+                for (id, position) in self.history.gui_drag.clone() {
                     let Some(delta) = purna_hud::canvas_delta(layers, id, start, end) else {
                         continue;
                     };
-                    let mut scale = 1.;
-                    let mut parent = self.model.parent(id);
-                    while let Some(p) = parent {
-                        if let Some(&s) = self
-                            .model
-                            .children(p)
-                            .iter()
-                            .find(|&&child| self.model.class(child) == Some(C::UIScale))
-                        {
-                            scale *= gui::number(&self.model, s, "Scale", 1.).max(0.);
+                    let scale = self.gui_scale(id);
+                    let mut delta = delta;
+                    // Snap the object that was grabbed; the rest of the selection follows.
+                    if Some(id) == self.history.gui_drag.first().map(|d| d.0) {
+                        if let Some(mut rect) = self.history.gui_start {
+                            rect[0] += delta[0];
+                            rect[1] += delta[1];
+                            self.designer.guides.clear();
+                            self.history.gui_shift = self.gui_snap(layers, id, rect);
                         }
-                        parent = self.model.parent(p);
                     }
-                    if scale <= 0.0001 {
-                        continue;
-                    }
+                    delta[0] += self.history.gui_shift[0];
+                    delta[1] += self.history.gui_shift[1];
                     let result = self.model.set_property(
                         id,
                         "Position",
@@ -101,6 +104,7 @@ impl Editor {
             if !ui.input(|i| i.pointer.primary_down()) {
                 self.history.gui_captured = false;
                 self.history.gui_drag.clear();
+                self.designer.guides.clear();
             }
         }
         active
@@ -119,7 +123,9 @@ impl Editor {
             state.sim.set_screen([view.width(), view.height()]);
         }
         let viewport = &mut self.viewport;
-        let layers = purna_hud::layers(&self.model, camera, view, |m, eye, dir| {
+        let screen = Some(ui_designer::SCREENS[self.designer.screen].1)
+            .filter(|s| s[0] > 0. && self.play.is_none());
+        let layers = purna_hud::preview_layers(&self.model, camera, view, screen, |m, eye, dir| {
             viewport.pick(m, eye, dir)
         });
         let picks = purna_hud::picks(&self.model, &layers, response.hover_pos());
@@ -175,7 +181,10 @@ impl Editor {
                     );
                 }
             }
-            if self.drag_gui(&layers, response, ui) {
+            if self.designer_panel(ui, view, &layers) {
+                return true;
+            }
+            if self.resize_gui(&layers, response, ui) || self.drag_gui(&layers, response, ui) {
                 return true;
             }
             if response.clicked() {

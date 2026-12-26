@@ -521,6 +521,7 @@ fn skeleton(file: &gltf::Gltf, bytes: &[u8], root: &Path) -> Result<(Rig, Vec<u3
         let (t, r, s) = node.transform().decomposed();
         remap[node.index()] = nodes.len() as u32;
         nodes.push(RigNode {
+            name: node.name().unwrap_or_default().to_string(),
             parent: parents[node.index()].map(|p: usize| remap[p]),
             translation: t,
             rotation: r,
