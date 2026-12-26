@@ -1224,3 +1224,47 @@ fn falling_body_generates_surface_impact_and_decay() {
     quiet.water.advance(3.);
     assert!(quiet.water.waves.is_empty());
 }
+
+#[test]
+fn grounded_water_spreads_conserves_volume_and_stops_at_a_wall() {
+    let mut d = DataModel::new();
+    let lake = d.create(C::Water, d.service(C::Workspace)).unwrap();
+    d.set_property(lake, "Position", Value::Vector3([40., 2., 0.]))
+        .unwrap();
+    let wall = block(&mut d, [50., 2., 0.]);
+    d.set_property(wall, "Anchored", Value::Bool(true)).unwrap();
+    d.set_property(wall, "Size", Value::Vector3([2., 8., 40.]))
+        .unwrap();
+    let mut world = World::default();
+    run(&mut world, &mut d, 240);
+    let [x, y, z] = vector(&d, lake, "Size");
+    let p = vector(&d, lake, "Position");
+    assert!(x > 16. && z > 16. && y < 4.);
+    assert!((x * y * z - 1024.).abs() < 0.01);
+    assert!(p[0] + x * 0.5 <= 49.001 && (p[1] - y * 0.5).abs() < 0.001);
+}
+#[test]
+fn water_swell_carries_a_floating_part_up_and_down() {
+    let mut d = DataModel::new();
+    let lake = d.create(C::Water, d.service(C::Workspace)).unwrap();
+    d.set_property(lake, "Position", Value::Vector3([0., 20., 0.]))
+        .unwrap();
+    d.set_property(lake, "Size", Value::Vector3([60., 12., 60.]))
+        .unwrap();
+    d.set_property(lake, "ImpactStrength", Value::Number(0.))
+        .unwrap();
+    let part = block(&mut d, [0., 26., 0.]);
+    let mut world = World::default();
+    run(&mut world, &mut d, 600);
+    let (mut low, mut high) = (f32::INFINITY, f32::NEG_INFINITY);
+    for _ in 0..240 {
+        run(&mut world, &mut d, 2);
+        let y = vector(&d, part, "Position")[1];
+        low = low.min(y);
+        high = high.max(y);
+    }
+    assert!(
+        high - low > 0.32 && low > 23. && high < 29.,
+        "{low} .. {high}"
+    );
+}

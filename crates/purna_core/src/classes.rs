@@ -1441,6 +1441,8 @@ const WATER_PROPS: &[PropDef] = &[
     num("RippleDamping", "Water", 1.5),
     num("WaterDensity", "Water", 1.5),
     num("WaterDrag", "Water", 1.),
+    num("SpreadSpeed", "Water", 2.),
+    num("SpreadDistance", "Water", 3.),
 ];
 const PART_PROPS: &[PropDef] = &[
     text("TextureId", "Appearance", ""),

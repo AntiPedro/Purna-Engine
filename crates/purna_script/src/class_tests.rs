@@ -1256,3 +1256,16 @@ fn tune_water_from_cpp() {
     );
     assert_eq!(play(src, 0.), ["2 3 15"]);
 }
+
+#[test]
+fn water_spread_parameters_are_scriptable() {
+    let src = cpp!(
+        r#"
+ auto lake=make("Water");
+ lake["SpreadSpeed"]=3;
+ lake["SpreadDistance"]=9;
+ P(num(lake,"SpreadSpeed"),num(lake,"SpreadDistance"));
+ "#
+    );
+    assert_eq!(play(src, 0.), ["3 9"]);
+}

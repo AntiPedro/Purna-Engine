@@ -138,3 +138,7 @@ Home → Water ile su ekle. Properties'te Havuz, Göl veya Okyanus hazır ayarla
 - Aynı anda dört su yüzeyi ve en son 32 darbe çizilir. Sabit adım fiziği temas halkalarını hesaba katar. FFT okyanus dalgaları görseldir. Su hacimlerini yatay tut.
 
 Water eklediğinde önce hafif, hareketli bir önizleme görürsün. Düzenlerken FFT dalgalarını da görmek için Görünüm → Editörde ayrıntılı su seçeneğini aç. Play’de ve paketlenmiş oyunda ayrıntılı su otomatik hazırlanır. Hazır olana kadar önizleme görünür ve yüzme fiziği çalışır.
+
+**Yayılma** için Water tabanını yatay, sabit bir blok üzerine yerleştir. Play sırasında SpreadSpeed her kenarın stud/s hızını, SpreadDistance başlangıca göre en fazla kaç stud ilerleyebileceğini belirler. İkisinden birini sıfırlarsan havuz sabit kalır. Su genişledikçe derinlik azalır. Bu davranış dikdörtgen ve düz zeminlerle sınırlıdır.
+
+**Yüzdürme** için Anchored kapalı, Density değeri WaterDensity değerinden düşük bir Part bırak. WaveHeight ile ana dalga genliğini, WaveSpeed ile hızını ayarla. Ana dalgalar ve temas halkaları fizik ile ortaktır. İnce FFT ayrıntıları yalnızca görüntüyü etkiler.

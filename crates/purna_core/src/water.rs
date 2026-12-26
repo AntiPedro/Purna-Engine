@@ -4,6 +4,7 @@ use crate::InstanceId;
 pub struct SurfaceEvents {
     pub waves: Vec<Impact>,
     serial: u64,
+    pub seconds: f64,
 }
 #[derive(Clone, Copy, Debug)]
 pub struct Impact {
@@ -16,6 +17,7 @@ pub struct Impact {
 }
 impl SurfaceEvents {
     pub fn advance(&mut self, dt: f32) {
+        self.seconds += f64::from(dt);
         for w in &mut self.waves {
             w.age += dt;
         }
@@ -70,4 +72,22 @@ impl SurfaceEvents {
             .sum::<f32>()
             .clamp(-1.5, 1.5)
     }
+}
+
+/// Two long waves in world studs. Each row is [kx, kz, phase, amplitude].
+/// Sea uploads the very same rows used for fixed-step buoyancy.
+pub fn swell(m: &crate::DataModel, id: InstanceId, time: f64) -> [[f32; 4]; 2] {
+    let speed = crate::gui::number(m, id, "WaveSpeed", 1.).clamp(0., 5.);
+    let a = crate::gui::number(m, id, "WaveHeight", 1.).clamp(0., 4.);
+    let phase = |rate: f64| (time * f64::from(speed) * rate % std::f64::consts::TAU) as f32;
+    [
+        [0.31, 0.17, phase(2.65), 0.42 * a],
+        [-0.13, 0.48, phase(3.7), 0.19 * a],
+    ]
+}
+pub fn sample_swell(waves: [[f32; 4]; 2], x: f32, z: f32) -> f32 {
+    waves
+        .into_iter()
+        .map(|[kx, kz, phase, amp]| amp * (kx * x + kz * z - phase).sin())
+        .sum()
 }

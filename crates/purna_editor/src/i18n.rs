@@ -211,6 +211,8 @@ pub fn tr(key: &str) -> &str {
         "RippleSpeed" => "Halka hızı",
         "RippleDamping" => "Dalga sönümü",
         "WaterDensity" => "Su yoğunluğu",
+        "SpreadSpeed" => "Yayılma hızı",
+        "SpreadDistance" => "Yayılma mesafesi",
         "WaterDrag" => "Su direnci",
         "Assign model" => "Model ata",
         "Replace model" => "Modeli değiştir",

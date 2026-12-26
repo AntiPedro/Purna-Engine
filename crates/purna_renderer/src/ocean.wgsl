@@ -1,5 +1,5 @@
 // Surface shading adapted from AntiPedro/water `water.wgsl`: same cascades, foam, scattering and glitter.
-struct Surface { vp: mat4x4f, eye: vec4f, sun: vec4f, models: array<mat4x4f, 4>, inv: mat4x4f, origin: vec4f, settings:array<vec4f,4>, rings:array<vec4f,32>, travel:array<vec4f,32> }
+struct Surface { vp: mat4x4f, eye: vec4f, sun: vec4f, models: array<mat4x4f, 4>, inv: mat4x4f, origin: vec4f, settings:array<vec4f,4>, swell:array<array<vec4f,2>,4>, rings:array<vec4f,32>, travel:array<vec4f,32> }
 @group(0) @binding(0) var<uniform> G: Surface;
 @group(0) @binding(1) var t_disp: texture_2d_array<f32>;
 @group(0) @binding(2) var t_deriv: texture_2d_array<f32>;
@@ -53,12 +53,16 @@ fn vs(@builtin(vertex_index) index: u32, @builtin(instance_index) volume: u32) -
  }
  d.y+=ripple(p).r;
   d *= smoothstep(0.0, 0.06, rim) * gain / METRES;
-  d.y=clamp(d.y+clamp(wake,-1.5,1.5)*smoothstep(0.,0.04,rim),-size.y*0.42,size.y*0.42);
+  // Match the fixed-step field at the displaced world coordinates.
+  let sx=G.swell[volume][0];
+  let sz=G.swell[volume][1];
+  let surface=sx.w*sin(dot(sx.xy,w.xz)-sx.z)+sz.w*sin(dot(sz.xy,w.xz)-sz.z);
+  d.y=clamp(d.y*0.09+(surface+clamp(wake,-1.5,1.5))*smoothstep(0.,0.06,rim),-size.y*0.42,size.y*0.42);
   d.x=clamp(d.x,-rim*size.x*0.9,rim*size.x*0.9);
   d.z=clamp(d.z,-rim*size.z*0.9,rim*size.z*0.9);
   w += d;
   let local_settings=vec4f(config.x*sqrt(gain),config.y*sqrt(gain),config.zw);
-  return V(G.vp * vec4f(w, 1.0), w, p, d.y * METRES, local_settings,wake);
+  return V(G.vp * vec4f(w, 1.0), w, p, d.y * METRES, local_settings,(surface+wake)*smoothstep(0.,0.06,rim));
 }
 
 fn sky(d: vec3f) -> vec3f {
@@ -164,7 +168,7 @@ fn fs(input:V,@builtin(front_facing) front:bool)->@location(0) vec4f{
   let f0 = textureSample(t_disp, s_repeat, i.q / CASCADE.x, 0).a;
   let f1 = textureSample(t_disp, s_repeat, i.q / CASCADE.y, 1).a;
   let f2 = textureSample(t_disp, s_repeat, i.q / CASCADE.z, 2).a;
-  let cover = clamp(((f0 + f1 * 0.75 + f2 * 0.3 * detail) * 1.25*i.config.x + rip.b * 1.1 + abs(i.wake)*2.0)*i.config.y, 0.0, 1.0);
+  let cover = clamp(((f0 + f1 * 0.75 + f2 * 0.3 * detail) * 1.25*i.config.x + rip.b * 1.1 + max(abs(i.wake)-0.5,0.)*1.5)*i.config.y, 0.0, 1.0);
   let fuv = i.world.xz + slope * 0.15;
   let ta = textureSample(t_foam, s_repeat, fuv * 0.11 + vec2f(time * 0.004, 0.0));
   let tb = textureSample(t_foam, s_repeat, fuv * 0.37 - vec2f(0.0, time * 0.012));

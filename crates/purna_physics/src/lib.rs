@@ -12,6 +12,7 @@ mod policy;
 mod queries;
 mod ragdoll;
 mod vehicle;
+mod water_flow;
 pub use nav::Agent;
 pub use npc::CharacterState;
 pub use queries::{Search, Volume};
@@ -223,6 +224,8 @@ pub struct World {
     player: Option<InstanceId>,
     humanoids: Vec<InstanceId>,
     swimming: bool,
+    water_ids: BTreeSet<InstanceId>,
+    spread: BTreeMap<InstanceId, water_flow::Pool>,
     ragdolls: BTreeMap<InstanceId, ragdoll::Ragdoll>,
     limb_owner: HashMap<ColliderHandle, InstanceId>,
     /// Player velocity of the last substep, handed to the limbs when a ragdoll starts.
@@ -265,6 +268,8 @@ impl Default for World {
             player: None,
             humanoids: vec![],
             swimming: false,
+            water_ids: Default::default(),
+            spread: Default::default(),
             ragdolls: BTreeMap::new(),
             limb_owner: HashMap::new(),
             velocity: Vector::ZERO,
@@ -621,6 +626,12 @@ impl World {
                 })
                 .collect();
             self.humanoids = humanoids(d);
+            self.water_ids = all
+                .iter()
+                .copied()
+                .filter(|&id| d.class(id) == Some(C::Water))
+                .collect();
+            self.spread.retain(|id, _| self.water_ids.contains(id));
             self.mobile.retain(|id| all.contains(id));
             self.frozen.retain(|id| all.contains(id));
             self.links.retain(|id, l| {
@@ -920,11 +931,14 @@ impl World {
         if self.mobile.is_empty() {
             return;
         }
+        if self.water_ids.is_empty() {
+            return;
+        }
         let waters: Vec<_> = self
-            .links
+            .water_ids
             .iter()
-            .filter(|(&id, _)| d.class(id) == Some(C::Water))
-            .map(|(&id, l)| {
+            .map(|&id| {
+                let l = &self.links[&id];
                 let n = |key, default| purna_core::gui::number(d, id, key, default);
                 (
                     id,
@@ -934,6 +948,7 @@ impl World {
                     n("ImpactStrength", 1.).clamp(0., 10.),
                     n("RippleSpeed", 12.).clamp(0., 60.),
                     n("RippleDamping", 1.5).clamp(0., 10.),
+                    purna_core::water::swell(d, id, d.water.seconds),
                 )
             })
             .collect();
@@ -956,7 +971,7 @@ impl World {
                 rb.velocity_at_point(pose.translation)
             };
             let bounds = c.compute_aabb();
-            for &(water, w, _, _, gain, _, _) in &waters {
+            for &(water, w, _, _, gain, ..) in &waters {
                 if bounds.mins.y <= w.maxs.y
                     && bounds.maxs.y >= w.maxs.y
                     && bounds.mins.x <= w.maxs.x
@@ -985,19 +1000,28 @@ impl World {
                 let side = |bit: u32| if i & bit == 0 { -0.5 } else { 0.5 };
                 let offset = Vector::new(half.x * side(1), half.y * side(2), half.z * side(4));
                 let p = pose * (local.center() + offset);
-                let Some(&(wid, water, density, resistance, _, speed, decay)) =
+                let Some(&(wid, water, density, resistance, _, speed, decay, swell)) =
                     waters.iter().find(|(_, w, ..)| {
                         p.x >= w.mins.x
                             && p.x <= w.maxs.x
                             && p.z >= w.mins.z
                             && p.z <= w.maxs.z
                             && p.y >= w.mins.y - r
-                            && p.y <= w.maxs.y + r
+                            && p.y <= w.maxs.y + r + 4.
                     })
                 else {
                     continue;
                 };
-                let wave = d.water.height(wid, [p.x, p.z], speed, decay);
+                let span = water.maxs - water.mins;
+                let uv = (p - water.mins) / span.max(Vector::splat(0.001));
+                let edge = uv.x.min(uv.z).min(1. - uv.x).min(1. - uv.z);
+                let t = (edge / 0.06).clamp(0., 1.);
+                let surge = purna_core::water::sample_swell(swell, p.x, p.z);
+                let wave = ((surge + d.water.height(wid, [p.x, p.z], speed, decay))
+                    * t
+                    * t
+                    * (3. - 2. * t))
+                    .clamp(-span.y * 0.42, span.y * 0.42);
                 let sub = ((water.maxs.y + wave - p.y + r) / (2. * r)).clamp(0., 1.);
                 let v = rb.velocity_at_point(p);
                 let drag =
@@ -1240,6 +1264,9 @@ impl World {
         }
         self.update_ragdolls(d);
         self.sync(d);
+        if !self.water_ids.is_empty() && self.spread_water(d, count as f32 * STEP) {
+            self.sync(d);
+        }
         self.join_ragdolls(d);
         self.stream(d, player);
         for substep in 0..count {

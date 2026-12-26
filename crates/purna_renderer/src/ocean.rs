@@ -272,6 +272,7 @@ struct Surface {
     inv: [f32; 16],
     origin: [f32; 4],
     settings: [[f32; 4]; MAX_VOLUMES],
+    swell: [[[f32; 4]; 2]; MAX_VOLUMES],
     rings: [[f32; 4]; 32],
     travel: [[f32; 4]; 32],
 }
@@ -551,7 +552,20 @@ impl Sea {
             pass.set_bind_group(0, &self.waves[self.ocean.cur], &[]);
             pass.dispatch_workgroups(64, 64, 1);
         }
+        let mut swell = [[[0.; 4]; 2]; MAX_VOLUMES];
+        for (waves, &(id, _)) in swell.iter_mut().zip(volumes) {
+            *waves = purna_core::water::swell(
+                model,
+                id,
+                if model.water.seconds > 0. {
+                    model.water.seconds
+                } else {
+                    f64::from(time)
+                },
+            );
+        }
         let surface = Surface {
+            swell,
             origin: params.origin,
             settings,
             rings,
