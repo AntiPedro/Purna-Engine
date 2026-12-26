@@ -183,22 +183,15 @@ impl Play {
     }
     /// Moves queued remote events, invokes and signals between the server and client VMs.
     fn pump(&mut self, d: &mut DataModel) {
-        let settings = network::settings(d);
         for _ in 0..8 {
-            let to_server = self.network.outbound.transfer(
-                d,
-                settings,
-                self.ticks,
-                self.client.take_outbox(),
-                true,
-            );
-            let to_client = self.network.inbound.transfer(
-                d,
-                settings,
-                self.ticks,
-                self.server.take_outbox(),
-                false,
-            );
+            let to_server =
+                self.network
+                    .outbound
+                    .transfer(d, self.ticks, self.client.take_outbox(), true);
+            let to_client =
+                self.network
+                    .inbound
+                    .transfer(d, self.ticks, self.server.take_outbox(), false);
             if to_server.is_empty() && to_client.is_empty() {
                 return;
             }

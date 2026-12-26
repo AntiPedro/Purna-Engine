@@ -13,7 +13,7 @@ pub(super) struct Link {
     queue: VecDeque<(u64, Packet)>,
     loss: f64,
 }
-pub(super) fn settings(d: &DataModel) -> Option<InstanceId> {
+fn settings(d: &DataModel) -> Option<InstanceId> {
     d.children(d.service(C::Workspace))
         .iter()
         .copied()
@@ -23,12 +23,16 @@ impl Link {
     pub(super) fn transfer(
         &mut self,
         d: &DataModel,
-        settings: Option<InstanceId>,
         tick: u64,
         mut packets: Vec<Packet>,
         outbound: bool,
     ) -> Vec<Packet> {
-        if self.queue.is_empty() && (settings.is_none() || packets.is_empty()) {
+        let settings = if packets.is_empty() {
+            None
+        } else {
+            settings(d)
+        };
+        if self.queue.is_empty() && settings.is_none() {
             return packets;
         }
         let read = |key: &str| settings.map_or(0., |i| f64::from(gui::number(d, i, key, 0.)));
