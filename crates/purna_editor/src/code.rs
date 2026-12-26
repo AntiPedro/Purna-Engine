@@ -1,6 +1,6 @@
 use crate::Editor;
 use egui::{Color32, FontId, RichText, TextFormat, Ui};
-use purna_core::{InstanceId, Value};
+use purna_core::{ClassName as C, InstanceId, Value};
 fn highlight(ui: &Ui, buf: &str, _: f32) -> std::sync::Arc<egui::Galley> {
     let mut job = egui::text::LayoutJob::default();
     let mut rest = buf;
@@ -93,27 +93,35 @@ fn suggestions(src: &str, index: usize, force: bool) -> (usize, Vec<&'static str
             "ReplicatedStorage",
         ]
     } else if context.ends_with(r#"Instance::New(""#) {
-        &[
-            "Part",
-            "Model",
-            "Folder",
-            "Attachment",
-            "Humanoid",
-            "SpawnLocation",
-            "ScreenGui",
-            "Constraint",
-            "Vehicle",
-        ]
+        static CLASSES: std::sync::LazyLock<Vec<&'static str>> = std::sync::LazyLock::new(|| {
+            let mut names: Vec<_> = C::INSERTABLE
+                .iter()
+                .filter(|c| {
+                    purna_core::schema::support(c.name())
+                        != purna_core::schema::Support::Placeholder
+                })
+                .map(|c| c.name())
+                .collect();
+            names.sort_unstable();
+            names.dedup();
+            names
+        });
+        &CLASSES
     } else if context.ends_with("[\"") {
-        &[
-            "Name",
-            "ClassName",
-            "Parent",
-            "Position",
-            "Size",
-            "Color",
-            "Archivable",
-        ]
+        static PROPERTIES: std::sync::LazyLock<Vec<&'static str>> =
+            std::sync::LazyLock::new(|| {
+                let mut names = vec!["Name", "ClassName", "Parent"];
+                for class in C::INSERTABLE
+                    .iter()
+                    .chain([C::Workspace, C::Lighting, C::SoundService].iter())
+                {
+                    names.extend(class.properties().map(|p| p.name));
+                }
+                names.sort_unstable();
+                names.dedup();
+                names
+            });
+        &PROPERTIES
     } else if context.ends_with('.') {
         &[
             "Get",
@@ -767,4 +775,17 @@ fn nested_brackets_and_folding() {
         fold_end(&["void f() {", "if (a) {", "Print(a);", "}", "}"], 0),
         Some(4)
     );
+}
+
+#[test]
+fn completion_follows_native_properties_and_classes() {
+    for (text, expected) in [
+        (r#"Instance::New("Cylindrical"#, "CylindricalConstraint"),
+        (r#"part["ReflectionR"#, "ReflectionRoughness"),
+        (r#"light["EnvironmentSpec"#, "EnvironmentSpecularScale"),
+    ] {
+        assert!(suggestions(text, text.chars().count(), true)
+            .1
+            .contains(&expected));
+    }
 }

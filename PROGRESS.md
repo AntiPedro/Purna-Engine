@@ -496,3 +496,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - F11 ve Esc geçişi kare sunumundan sonraya taşındı. egui yüzey boyutunu kullanıyor. Windows paketine isteğe bağlı gerçek pencere testi eklendi. Yerel derleme yok.
 
 - Düzenlemeler 30 saniyede bir ve Play öncesi ayrı kurtarma dosyasına yazılır. Dosya menüsünden geri alınır. Rust panic için last-panic.txt oluşturulur.
+
+- C++ tamamlama sınıfları ve özellikleri sabit kısa liste yerine etkin şemadan alır. Yeni test CI bekliyor.
