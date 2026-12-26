@@ -561,7 +561,7 @@ if ui.button(tr("Run Benchmark")).clicked(){match std::env::current_exe().and_th
                         "Test" => {
                             for mode in ["Test", "Run", "Play Here"] {
                                 if ui
-                                    .add_enabled(self.play.is_none(), egui::Button::new(tr(mode)))
+                                    .add_enabled(self.play.is_none()&&self.compiling.is_none(), egui::Button::new(tr(mode)))
                                     .clicked()
                                 {
                                     self.bar.mode = mode;
@@ -616,14 +616,15 @@ if ui.button(tr("Run Benchmark")).clicked(){match std::env::current_exe().and_th
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 4.;
-                            choose(
-                                ui,
-                                "play",
-                                &mut self.bar.mode,
-                                &["Test", "Run", "Play Here"],
-                            );
+                            ui.add_enabled_ui(self.compiling.is_none() && self.play.is_none(), |ui| {
+                                choose(ui, "play", &mut self.bar.mode, &["Test", "Run", "Play Here"]);
+                            });
                             for label in ["Play", "Pause", "Stop"] {
-                                let enabled = label == "Play" || self.play.is_some() || (label=="Stop"&&self.compiling.is_some());
+                                let enabled = match label {
+                                    "Play" => self.compiling.is_none() && self.play.as_ref().is_none_or(|state|state.sim.paused()),
+                                    "Pause" => self.play.is_some(),
+                                    _ => self.play.is_some() || self.compiling.is_some(),
+                                };
                                 let clicked = ui
                                     .add_enabled_ui(enabled, |ui| match label {
                                         "Play" => kit::ink_disc(ui, "play", 28.),

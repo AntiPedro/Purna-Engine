@@ -231,11 +231,37 @@ pub fn expand(d: &DataModel, source: &str) -> Result<String, String> {
 }
 /// C++ `Script`/`LocalScript` sources anywhere in the model, as (name, source).
 pub fn cpp_sources(d: &DataModel) -> Result<Vec<(String, String)>, String> {
+    collect_sources(d, |_| true)
+}
+
+impl Runtime {
+    /// Build only enabled scripts for Play. Packaging still includes dormant scripts.
+    pub fn play_sources(d: &DataModel, server_only: bool) -> Result<Vec<(String, String)>, String> {
+        collect_sources(d, |id| {
+            if d.property(id, "Disabled") == Some(&Value::Bool(true)) {
+                return false;
+            }
+            if !server_only {
+                return true;
+            }
+            match d.property(id, "RunContext") {
+                Some(Value::Enum(1)) => true,
+                Some(Value::Enum(2)) => false,
+                _ => d.class(id) == Some(C::Script),
+            }
+        })
+    }
+}
+
+fn collect_sources(
+    d: &DataModel,
+    include: impl Fn(InstanceId) -> bool,
+) -> Result<Vec<(String, String)>, String> {
     let mut found = vec![];
     let mut stack = vec![d.root()];
     while let Some(id) = stack.pop() {
         stack.extend_from_slice(d.children(id));
-        if !matches!(d.class(id), Some(C::Script | C::LocalScript)) {
+        if !matches!(d.class(id), Some(C::Script | C::LocalScript)) || !include(id) {
             continue;
         }
         if let Some(purna_core::Value::Text(source)) = d.property(id, "Source") {

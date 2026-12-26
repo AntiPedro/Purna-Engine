@@ -459,3 +459,33 @@ fn tick_cost() {
         );
     }
 }
+
+#[test]
+fn play_build_skips_disabled_scripts_and_respects_run_context() {
+    let mut d = DataModel::new();
+    let ws = d.service(C::Workspace);
+    let inactive = d.create(C::Script, ws).unwrap();
+    d.set_name(inactive, "Broken").unwrap();
+    d.set_property(inactive, "Disabled", Value::Bool(true))
+        .unwrap();
+    d.set_property(inactive, "Source", Value::Text("#error disabled".into()))
+        .unwrap();
+    let client = d.create(C::Script, ws).unwrap();
+    d.set_name(client, "ClientOnly").unwrap();
+    d.set_property(client, "RunContext", Value::Enum(2))
+        .unwrap();
+    d.set_property(client, "Source", Value::Text("#error client".into()))
+        .unwrap();
+    let has = |sources: &[(String, String)], name: &str| sources.iter().any(|(n, _)| n == name);
+    let play = Runtime::play_sources(&d, false).unwrap();
+    assert!(!has(&play, "Broken"));
+    assert!(has(&play, "ClientOnly"));
+    assert!(!has(
+        &Runtime::play_sources(&d, true).unwrap(),
+        "ClientOnly"
+    ));
+    assert!(has(&cpp_sources(&d).unwrap(), "Broken"));
+    d.set_property(client, "RunContext", Value::Enum(1))
+        .unwrap();
+    assert!(has(&Runtime::play_sources(&d, true).unwrap(), "ClientOnly"));
+}

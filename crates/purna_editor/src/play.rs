@@ -84,7 +84,7 @@ impl Editor {
         if self.compiling.is_some() {
             return Ok(true);
         }
-        let mut sources = purna_script::cpp_sources(&self.model)?;
+        let mut sources = purna_script::Runtime::play_sources(&self.model, self.bar.mode == "Run")?;
         for (name, source) in &sources {
             if let Some(error) = purna_script::cached_cpp_error(name, source) {
                 return Err(format!(
