@@ -115,6 +115,12 @@ impl Packed {
 }
 static PACKED: std::sync::LazyLock<[Packed; 5]> =
     std::sync::LazyLock::new(|| std::array::from_fn(|i| Packed::from_mesh(&mesh::PRIMITIVES[i])));
+/// Coarser spheres and cylinders, indexed by `[shape - 1][level - 1]`.
+static PACKED_COARSE: std::sync::LazyLock<[[Packed; 2]; 2]> = std::sync::LazyLock::new(|| {
+    std::array::from_fn(|shape| {
+        std::array::from_fn(|level| Packed::from_mesh(&mesh::detail(shape + 1, level as u8 + 1)))
+    })
+});
 #[test]
 fn packed_primitives_preserve_order() {
     for (packed, original) in PACKED.iter().zip(mesh::PRIMITIVES.iter()) {
@@ -788,6 +794,26 @@ impl Renderer {
                 });
             }
             let start = Instant::now();
+            let number = |id, key: &str, default: f32| match model.property(id, key) {
+                Some(Number(n)) if n.is_finite() => *n as f32,
+                _ => default,
+            };
+            let workspace = model.service(C::Workspace);
+            let streaming = (model.property(workspace, "StreamingEnabled")
+                == Some(&Value::Bool(true)))
+            .then(|| number(workspace, "StreamingTargetRadius", 1024.).max(64.));
+            let detail =
+                model.property(lighting_node, "LevelOfDetail") != Some(&Value::Bool(false));
+            let height = self.size[1];
+            // Projected radius in pixels, or `None` outside the streamed region.
+            let on_screen = |i: usize| {
+                let half = world.local_half(i).max_element();
+                let distance = world.transforms[i].w_axis.truncate().distance(camera.eye);
+                if streaming.is_some_and(|radius| distance - half > radius) {
+                    return None;
+                }
+                Some(lod::pixels(half, distance, camera.fov, height))
+            };
             let mut order = if self.culler.is_some() {
                 let mut candidates = world.tree.visible(vp);
                 candidates.retain(|&i| {
@@ -805,10 +831,17 @@ impl Renderer {
             } else {
                 world.visible(vp, &self.display)
             };
+            order.retain(|&i| on_screen(i).is_some_and(|size| !detail || size >= lod::INVISIBLE));
             self.cpu_ms[1] = start.elapsed().as_secs_f64() * 1000.;
             let batch_key = |i: usize| {
+                let plain = world.geometry[i].is_none() && world.looks[i].is_plain();
+                let level = match on_screen(i) {
+                    Some(size) if detail && plain => lod::level(world.shapes[i], size),
+                    _ => 0,
+                };
                 (
                     world.shapes[i],
+                    level,
                     world.looks[i].key(),
                     world.geometry[i]
                         .as_ref()
@@ -878,7 +911,11 @@ impl Renderer {
                                         self.packed.insert(key, (Some(g.clone()), custom.clone()));
                                         &custom
                                     }
-                                    None => &PACKED[world.shapes[i]],
+                                    None if current.1 == 0 => &PACKED[world.shapes[i]],
+                                    None => {
+                                        &PACKED_COARSE[world.shapes[i] - 1]
+                                            [usize::from(current.1) - 1]
+                                    }
                                 }
                             } else {
                                 let layers: Vec<u8> = look

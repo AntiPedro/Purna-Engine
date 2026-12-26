@@ -6,6 +6,7 @@ mod effects;
 mod gpu;
 #[cfg(test)]
 mod gpu_tests;
+mod lod;
 mod materials;
 mod mesh;
 mod post;
