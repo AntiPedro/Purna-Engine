@@ -1,6 +1,4 @@
 //! Screen-size level of detail for the built-in spheres and cylinders.
-use super::mesh;
-
 /// Pixels of projected radius below which a part is not drawn at all.
 pub(super) const INVISIBLE: f32 = 0.35;
 
@@ -20,6 +18,7 @@ pub(super) fn level(shape: usize, pixels: f32) -> u8 {
 
 #[test]
 fn coarser_meshes_for_smaller_parts() {
+    use super::mesh;
     let near = pixels(1., 5., 1.05, 720);
     let mid = pixels(1., 30., 1.05, 720);
     let far = pixels(1., 200., 1.05, 720);

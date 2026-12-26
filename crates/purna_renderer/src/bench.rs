@@ -209,25 +209,30 @@ fn big_world_cost() {
         pitch: -0.15,
         distance: 16.,
     };
-    let (mut cpu, mut gpu_ms) = (0., 0.);
-    for frame in 0..10 {
-        camera.rotate(0.01, 0., false);
-        let start = Instant::now();
-        r.draw(&g.d, &g.q, &m, camera, false, false).unwrap();
-        let submit = start.elapsed().as_secs_f64() * 1000.;
-        let wait = Instant::now();
-        g.d.poll(purna_gfx::wgpu::Maintain::Wait);
-        if frame >= 2 {
-            cpu += submit;
-            gpu_ms += wait.elapsed().as_secs_f64() * 1000.;
-        }
-    }
     println!("| big world, 10000 parts | CPU draw ms | GPU ms | triangles | RSS MB |");
-    println!(
-        "| camera moving | {:.2} | {:.1} | {} | {:.0} |",
-        cpu / 8.,
-        gpu_ms / 8.,
-        r.triangles(),
-        rss_mb()
-    );
+    let lighting = m.service(C::Lighting);
+    for (label, detail) in [("full detail", false), ("level of detail", true)] {
+        m.set_property(lighting, "LevelOfDetail", Value::Bool(detail))
+            .unwrap();
+        let (mut cpu, mut gpu_ms) = (0., 0.);
+        for frame in 0..10 {
+            camera.rotate(0.01, 0., false);
+            let start = Instant::now();
+            r.draw(&g.d, &g.q, &m, camera, false, false).unwrap();
+            let submit = start.elapsed().as_secs_f64() * 1000.;
+            let wait = Instant::now();
+            g.d.poll(purna_gfx::wgpu::Maintain::Wait);
+            if frame >= 2 {
+                cpu += submit;
+                gpu_ms += wait.elapsed().as_secs_f64() * 1000.;
+            }
+        }
+        println!(
+            "| {label} | {:.2} | {:.1} | {} | {:.0} |",
+            cpu / 8.,
+            gpu_ms / 8.,
+            r.triangles(),
+            rss_mb()
+        );
+    }
 }
