@@ -39,6 +39,52 @@ fn box_uv(p: [f32; 3], n: [f32; 3]) -> [f32; 2] {
     }
 }
 impl Packed {
+    /// Cluster dense static meshes in object space. Shared seams move together,
+    /// while corners retain their own material, normal and texture coordinates.
+    fn coarse(self, level: u8) -> Self {
+        if level == 0 || self.indices.len() < 1536 {
+            return self;
+        }
+        let mut min = Vec3::splat(f32::INFINITY);
+        let mut max = Vec3::splat(f32::NEG_INFINITY);
+        for v in &self.vertices {
+            min = min.min(Vec3::from(v.p));
+            max = max.max(Vec3::from(v.p));
+        }
+        let extent = (max - min).max_element();
+        if !extent.is_finite() || extent <= 1e-6 {
+            return self;
+        }
+        let cells = if level == 1 { 32. } else { 12. };
+        let mut representatives = std::collections::HashMap::new();
+        let moved: Vec<_> = self
+            .vertices
+            .iter()
+            .map(|v| {
+                let k = ((Vec3::from(v.p) - min) * (cells / extent))
+                    .round()
+                    .as_ivec3();
+                *representatives.entry(k).or_insert(v.p)
+            })
+            .collect();
+        let mut corners = Vec::new();
+        for triangle in self.indices.as_chunks::<3>().0 {
+            let [a, b, c] = (*triangle).map(|i| moved[i as usize]);
+            if a == b || b == c || a == c {
+                continue;
+            }
+            for &i in triangle {
+                let mut vertex = self.vertices[i as usize];
+                vertex.p = moved[i as usize];
+                corners.push(vertex);
+            }
+        }
+        if corners.is_empty() || corners.len() >= self.indices.len() {
+            return self;
+        }
+        Self::build(corners.into_iter())
+    }
+
     fn from_mesh(mesh: &purna_render::Mesh) -> Self {
         Self::build(
             mesh.positions
@@ -192,7 +238,7 @@ impl Timer {
 struct Prepared {
     skin_offset: Option<u64>,
     indirect: Option<cull::Commands>,
-    key: (u64, Mat4, bool, bool),
+    key: (u64, Mat4, bool, bool, bool),
     vertices: Buffer,
     indices: Buffer,
     index_data: Vec<u32>,
@@ -248,10 +294,10 @@ pub struct Renderer {
     pub cpu_ms: [f64; 4],
     display: Vec<Option<(Mat4, Mat4)>>,
     /// Model revision, cascades and shadow toggle that the shadow maps currently hold.
-    shadow_key: Option<(u64, [Mat4; 4], bool)>,
+    shadow_key: Option<(u64, [Mat4; 4], bool, bool)>,
     /// Packed imported meshes, keyed by geometry pointer. Packing hashes every vertex.
     packed: std::collections::HashMap<
-        (usize, u64),
+        (usize, u64, u8),
         (Option<purna_core::Geometry>, std::sync::Arc<Packed>),
     >,
     textures: textures::Textures,
@@ -658,7 +704,7 @@ impl Renderer {
         };
         let lighting_on = |key| model.property(lighting_node, key) == Some(&Value::Bool(true));
         let shadows = self.shadows && shadow_quality != 0;
-        let key = (model.revision(), vp, grid, shadows);
+        let key = (model.revision(), vp, grid, shadows, self.streaming);
         let reuse = self.prepared.as_ref().is_some_and(|p| p.key == key);
         if !reuse {
             let start = Instant::now();
@@ -841,6 +887,26 @@ impl Renderer {
             // Once per slot: the sorts below ask for the key many times.
             let levels: Vec<u8> = (0..world.ids.len())
                 .map(|i| {
+                    if detail
+                        && world.geometry[i].as_ref().is_some_and(|g| {
+                            g.len() >= 1536
+                                && !self
+                                    .skin
+                                    .as_ref()
+                                    .is_some_and(|s| std::sync::Arc::ptr_eq(g, &s.geometry))
+                        })
+                        && model.class(world.ids[i]) == Some(C::MeshPart)
+                        && !world.looks[i]
+                            .asset
+                            .as_ref()
+                            .is_some_and(|a| a.rig.is_some())
+                    {
+                        return match on_screen(i) {
+                            Some(p) if p < 12. => 2,
+                            Some(p) if p < 40. => 1,
+                            _ => 0,
+                        };
+                    }
                     let round = matches!(world.shapes[i], 1 | 2);
                     if !detail
                         || !round
@@ -911,6 +977,7 @@ impl Renderer {
                                     std::sync::Arc::as_ptr(g) as usize
                                 }),
                                 look.key(),
+                                current.1,
                             );
                             let cached = self.packed.get(&key).map(|e| e.1.clone());
                             let custom;
@@ -921,7 +988,9 @@ impl Renderer {
                                 match geometry {
                                     Some(g) => {
                                         let mesh = mesh::flat(g.to_vec());
-                                        custom = std::sync::Arc::new(Packed::from_mesh(&mesh));
+                                        custom = std::sync::Arc::new(
+                                            Packed::from_mesh(&mesh).coarse(current.1),
+                                        );
                                         self.packed.insert(key, (Some(g.clone()), custom.clone()));
                                         &custom
                                     }
@@ -953,12 +1022,15 @@ impl Renderer {
                                     }
                                     None => &mesh::PRIMITIVES[world.shapes[i]],
                                 };
-                                custom = std::sync::Arc::new(Packed::styled(
-                                    mesh,
-                                    look.asset.as_deref(),
-                                    &layers,
-                                    appearance,
-                                ));
+                                custom = std::sync::Arc::new(
+                                    Packed::styled(
+                                        mesh,
+                                        look.asset.as_deref(),
+                                        &layers,
+                                        appearance,
+                                    )
+                                    .coarse(current.1),
+                                );
                                 self.packed.insert(key, (geometry.cloned(), custom.clone()));
                                 &custom
                             };
@@ -1012,7 +1084,7 @@ impl Renderer {
             let scene_end = append(order, true).end;
             let start = Instant::now();
             // Interpolated and skinned poses change without a new model revision.
-            let shadow_key = (model.revision(), cascades, shadows);
+            let shadow_key = (model.revision(), cascades, shadows, self.streaming);
             let posed = !self.display.is_empty() || self.skin.is_some();
             let shadows_dirty = posed || self.shadow_key != Some(shadow_key);
             let shadow_ranges = cascades.map(|matrix| {
@@ -1021,7 +1093,12 @@ impl Renderer {
                 }
                 // The hierarchy's world boxes are tight enough for casters.
                 let mut list = world.tree.visible(matrix);
-                list.retain(|&i| world.enabled[i] && world.colors[i][3] > 0. && world.casts[i]);
+                list.retain(|&i| {
+                    world.enabled[i]
+                        && world.colors[i][3] > 0.
+                        && world.casts[i]
+                        && on_screen(i).is_some()
+                });
                 list.sort_unstable_by_key(|&i| batch_key(i));
                 append(list, false)
             });
@@ -1101,10 +1178,16 @@ impl Renderer {
             });
             // A map drawn from a transient pose must not be reused once the pose is gone.
             self.shadow_key = (!posed).then_some(shadow_key);
-            // Drop packed copies of geometry nothing else holds any more.
-            self.packed.retain(|_, (g, _)| {
-                g.as_ref()
-                    .is_none_or(|g| std::sync::Arc::strong_count(g) > 1)
+            // Retain only packed versions used by this frame when streaming.
+            // The original geometry stays in the project, including for collision.
+            let resident: std::collections::HashSet<_> = mesh_spans
+                .keys()
+                .map(|&(shape, level, look, geometry)| {
+                    (if geometry == 0 { shape } else { geometry }, look, level)
+                })
+                .collect();
+            self.packed.retain(|key, (g, _)| {
+                (streaming.is_none() && g.is_none()) || resident.contains(key)
             });
             self.prepared = Some(Prepared {
                 skin_offset,
@@ -1308,4 +1391,29 @@ impl Renderer {
         }
         Ok(())
     }
+}
+
+#[test]
+fn mesh_lod_reduces_dense_grids_without_changing_materials() {
+    let mut corners = Vec::new();
+    for y in 0..48 {
+        for x in 0..48 {
+            for (u, v) in [(0, 0), (1, 0), (1, 1), (0, 0), (1, 1), (0, 1)] {
+                corners.push(Vertex {
+                    p: [(x + u) as f32, (y + v) as f32, 0.],
+                    color: [10, 20, 30, 255],
+                    extra: [2, 0, 0, 1],
+                    ..Default::default()
+                });
+            }
+        }
+    }
+    let count = corners.len();
+    let reduced = Packed::build(corners.into_iter()).coarse(2);
+    assert!(!reduced.indices.is_empty() && reduced.indices.len() < count / 4);
+    assert!(reduced
+        .vertices
+        .iter()
+        .all(|v| v.extra[0] == 2 && v.color[1] == 20));
+    assert_eq!(reduced.indices.len() % 3, 0);
 }

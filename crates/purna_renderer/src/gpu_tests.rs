@@ -567,3 +567,23 @@ fn diffuse_bounce_sees_an_offscreen_emitter_without_mirrors() {
         "{before:?} {after:?}"
     );
 }
+
+#[test]
+fn toggling_play_streaming_invalidates_prepared_view() {
+    let Some(g) = gpu() else { return };
+    let mut m = empty_scene();
+    let ws = m.service(C::Workspace);
+    m.set_property(ws, "StreamingEnabled", Value::Bool(true))
+        .unwrap();
+    m.set_property(ws, "StreamingTargetRadius", Value::Number(64.))
+        .unwrap();
+    red_part(&mut m, C::Part, [0., 0., 100.], [20., 20., 1.]);
+    let mut r = Renderer::new(&g.d);
+    let mut centre = |streaming| {
+        r.streaming = streaming;
+        render(&g, &mut r, &m, test_camera(), [96, 64])[32 * 96 + 48]
+    };
+    let edit = centre(false);
+    assert_ne!(edit, centre(true));
+    assert_eq!(edit, centre(false));
+}
