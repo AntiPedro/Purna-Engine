@@ -666,6 +666,7 @@ struct Graphics {
     bool fog = true;
     bool reflections = true;
     bool indirectLighting = false;
+    bool levelOfDetail = true;
 };
 inline void SetGraphics(const Graphics& g) {
     auto lighting = game().GetService("Lighting");
@@ -674,6 +675,13 @@ inline void SetGraphics(const Graphics& g) {
     lighting.Set("FogEnabled", g.fog);
     lighting.Set("ReflectionsEnabled", g.reflections);
     lighting.Set("IndirectLighting", g.indirectLighting);
+    lighting.Set("LevelOfDetail", g.levelOfDetail);
+}
+// Regional loading: only the area within `radius` studs is drawn, and unanchored parts that
+// are farther than that from the player wait until the player comes back.
+inline void SetStreaming(bool enabled, float radius = 1024) {
+    workspace().Set("StreamingTargetRadius", radius);
+    workspace().Set("StreamingEnabled", enabled);
 }
 inline bool CanSee(Instance eye, Instance target, float range = 60, float fov = 120) {
     return game().GetService("PathfindingService")

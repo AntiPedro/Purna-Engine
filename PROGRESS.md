@@ -571,3 +571,41 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - `Humanoid:MoveTo` (`purna::MoveTo`), `AutoJump`, `FindJumpPath`; boşluk atlama yok.
 - UI editöründe Shift+sürükle kutu seçimi ve seçimin birlikte boyutlandırılması.
 - Doğrulama yalnız CI; hiçbiri ekranda elle denenmedi.
+
+## feat/eksikler-2 — grafik ayarları (PR #29, main'de)
+
+- Yapıldı: Lighting `ShadowQuality` (Off/Low/High), `AmbientOcclusion`, `FogEnabled`,
+  `ReflectionsEnabled`, `IndirectLighting`; C++ `purna::SetGraphics`; örnek
+  `examples/cpp/graphics.cpp`; GPU testi ve `frame_cost_of_graphics_options` ölçümü.
+- Kalan: editörde ayrı kalite ön ayarı yok (yalnız Lighting özellikleri); AO ve dolaylı ışık
+  ekran uzayı/yaklaşık çözümlerdir.
+- Doğrulanmadı: donanım GPU'da süre ve görünüm; ölçümler yazılım Vulkan'da.
+
+## feat/eksikler-2 — multiplayer (PR #29, main'de)
+
+- Yapıldı: TCP üzerinde yetkili sunucu (`purna serve`), başsız istemci (`purna join`), girdi
+  tahmini ve uzlaştırma, ara değerleme, RemoteEvent doğrulama ve hız sınırı. C++ örnekleri
+  `multiplayer_server.cpp` / `multiplayer_client.cpp`; iki süreçli test `purna/tests/multiplayer.rs`.
+- Kalan: pencereli istemci ve editörden sunucu/istemci başlatma yok; şifreleme ve giriş yok;
+  Terrain, mesh verisi, araç, tool ve fizik sürülen karakterler kopyalanmaz; her tick tüm
+  Workspace taranır (büyük dünyada pahalı).
+- Doğrulanmadı: gerçek ağ (gecikme/kayıp), iki ayrı makine, 32 istemci yükü.
+
+## perf/big-world — performans ve büyük dünya
+
+- Yapıldı: küre/silindir LOD (`Lighting.LevelOfDetail`); `Workspace.StreamingEnabled` /
+  `StreamingTargetRadius` (uzak parçalar çizilmez, uzak serbest gövdeler dondurulur); C++
+  `purna::SetStreaming`, `Graphics::levelOfDetail`, örnek `examples/cpp/big_world.cpp`; 6000 sınırı
+  artık yalnız serbest parçalara (önce 6000'den sonraki sabit parçaların çarpışması yoktu); uzak
+  hedeflerde büyük A* bütçesi; CI `bench` işine SDK, navigasyon, köprü ve büyük dünya ölçümleri.
+  Rakamlar `docs/PERFORMANCE.md`.
+- CI onarımı: main'deki `jump_paths_cross_a_ledge...` testi Linux/Windows/macOS'ta kırmızıydı;
+  neden sahnedeki varsayılan SpawnLocation/Baseplate idi (motor hatası değil).
+- Editör akışı: Farklı Kaydet artık var olan projeyi onaysız ezmiyor ve resim/sesleri yeni klasöre
+  kopyalıyor; `purna build` için uçtan uca test.
+- Kalan: blok parçalar ve içe aktarılan mesh'ler için LOD yok; streaming bellek boşaltmaz, sunucuda
+  uygulanmaz; donmuş parçalar temas/raycast vermez; renderer senkronu (10k hareketli ~5 ms) ve
+  fizik (10k düşen ~17 ms) açık; pişirilmiş navmesh yok; multiplayer kopyalama her tick tüm
+  Workspace'i tarar.
+- Doğrulanmadı: hiçbiri ekranda elle denenmedi; LOD geçişi ve streaming sınırı gözle bakılmadı;
+  donanım GPU'da ölçüm yok.

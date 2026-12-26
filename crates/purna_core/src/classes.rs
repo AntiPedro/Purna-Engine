@@ -1104,6 +1104,7 @@ impl ClassName {
                 RANGE
             }
             Self::NetworkSettings => NETWORK_SETTINGS,
+            Self::Workspace => STREAMING_PROPS,
             Self::ColorGradingEffect => TONEMAPPER,
             Self::KeyframeSequence | Self::CurveAnimation => TIMELINE,
             Self::Keyframe => KEY_TIME,
@@ -2088,6 +2089,7 @@ const LIGHTING_PROPS: &[PropDef] = &[
     p("FogEnabled", "Graphics", PropKind::Bool(true)),
     p("ReflectionsEnabled", "Graphics", PropKind::Bool(true)),
     p("IndirectLighting", "Graphics", PropKind::Bool(false)),
+    p("LevelOfDetail", "Graphics", PropKind::Bool(true)),
     num("ReflectionSamples", "Appearance", 1.),
     num("EnvironmentSpecularScale", "Appearance", 1.),
     p("ShadowSoftness", "Appearance", PropKind::Number(0.6)),
@@ -2378,4 +2380,15 @@ const MESH_ANIMATION_PROPS: &[PropDef] = &[
     flag("AnimationPlaying", "Animation", false),
     flag("AnimationLooped", "Animation", true),
     num("AnimationSpeed", "Animation", 1.),
+];
+
+/// Regional loading for large worlds. Only what lies within the radius of the camera is drawn,
+/// and unanchored bodies beyond it of the player are frozen.
+const STREAMING_PROPS: &[PropDef] = &[
+    p("StreamingEnabled", "Streaming", PropKind::Bool(false)),
+    p(
+        "StreamingTargetRadius",
+        "Streaming",
+        PropKind::Number(1024.),
+    ),
 ];

@@ -18,6 +18,12 @@ pub(super) fn flat(positions: Vec<[f32; 3]>) -> Mesh {
     Mesh { positions, normals }
 }
 pub(super) fn primitive(shape: usize) -> Mesh {
+    detail(shape, 0)
+}
+/// Level 0 is the full mesh; each further level halves the segments of spheres and cylinders.
+pub(super) fn detail(shape: usize, level: u8) -> Mesh {
+    let segments = 32 >> level.min(2);
+    let rings = segments / 2;
     if shape >= 3 {
         return wedge(shape == 4);
     }
@@ -39,9 +45,9 @@ pub(super) fn primitive(shape: usize) -> Mesh {
             }
         }
     } else {
-        for i in 0..32 {
+        for i in 0..segments {
             let ring = |j: i32| {
-                let t = TAU * j as f32 / 32.;
+                let t = TAU * j as f32 / segments as f32;
                 Vec3::new(t.cos(), 0., t.sin())
             };
             let (a, b) = (ring(i), ring(i + 1));
@@ -54,14 +60,14 @@ pub(super) fn primitive(shape: usize) -> Mesh {
                 }
             } else {
                 let point = |v: Vec3, j: i32| {
-                    let t = PI * (j as f32 / 16. - 0.5);
+                    let t = PI * (j as f32 / rings as f32 - 0.5);
                     v * t.cos() + Vec3::Y * t.sin()
                 };
-                for j in 0..16 {
+                for j in 0..rings {
                     if j > 0 {
                         triangle(point(a, j), point(b, j), point(a, j + 1));
                     }
-                    if j < 15 {
+                    if j < rings - 1 {
                         triangle(point(a, j + 1), point(b, j), point(b, j + 1));
                     }
                 }

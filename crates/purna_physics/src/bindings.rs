@@ -596,7 +596,9 @@ fn admission_stops_at_six_thousand() {
     }
     let mut w = World::default();
     w.sync(&d);
-    assert_eq!(w.links.len(), 6000);
+    assert_eq!(w.mobile.len(), 6000);
+    // The default Baseplate and SpawnLocation are anchored and do not count towards it.
+    assert_eq!(w.links.len(), 6002);
 }
 #[test]
 fn motor_advances_and_detaches() {

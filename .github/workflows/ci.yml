@@ -89,9 +89,13 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev mesa-vulkan-drivers
       - name: Benchmarks
         run: |
+          cargo run --locked -p purna -- sdk
+          export PURNA_REQUIRE_WASI=1
           cargo test --release -p purna_core terrain_cost -- --ignored --nocapture
           cargo test --release -p purna_script tick_cost -- --ignored --nocapture
           cargo test --release -p purna_runtime play_cost -- --ignored --nocapture
-          cargo test --release -p purna_renderer frame_cost -- --ignored --nocapture --test-threads=1
+          cargo test --release -p purna_script interpreter_speed -- --ignored --nocapture
+          cargo test --release -p purna_physics _cost -- --ignored --nocapture --test-threads=1
+          cargo test --release -p purna_renderer _cost -- --ignored --nocapture --test-threads=1
       - name: GPU tests on software Vulkan
         run: PURNA_REQUIRE_GPU=1 cargo test --release -p purna_renderer --no-fail-fast

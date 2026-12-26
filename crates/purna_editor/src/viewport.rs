@@ -59,6 +59,7 @@ impl Editor {
             scene.bloom = v.bloom;
             scene.grade = v.grade;
             scene.shadows = !v.no_shadows;
+            scene.streaming = self.play.is_some();
             let start = std::time::Instant::now();
             scene.presentation(
                 &self.model,

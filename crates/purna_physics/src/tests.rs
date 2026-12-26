@@ -13,6 +13,14 @@ fn lands_and_jumps() {
     let pos = vector(&d, p, "Position");
     assert!(pos[0] > 0. && pos[1] > y);
 }
+/// Remove the default Baseplate and SpawnLocation.
+fn clear_workspace(d: &mut DataModel) {
+    for child in d.children(d.service(C::Workspace)).to_vec() {
+        if d.class(child).is_some_and(|c| c.is_base_part()) {
+            d.destroy(child).unwrap();
+        }
+    }
+}
 fn block(d: &mut DataModel, pos: [f32; 3]) -> InstanceId {
     let id = d.create(C::Part, d.service(C::Workspace)).unwrap();
     d.set_property(id, "Size", Value::Vector3([2.; 3])).unwrap();
@@ -881,6 +889,9 @@ fn npc_move_to_walks_jumps_a_wall_and_restores_its_parts() {
 #[test]
 fn jump_paths_cross_a_ledge_that_walking_paths_cannot() {
     let mut d = DataModel::new();
+    // Only what is built below: the default Baseplate would offer a way around the ledge and
+    // the default SpawnLocation would cover the start.
+    clear_workspace(&mut d);
     for (pos, size) in [
         ([0., -1., 0.], [60., 2., 60.]),
         ([0., 1.5, -10.], [60., 3., 4.]),
@@ -902,4 +913,146 @@ fn jump_paths_cross_a_ledge_that_walking_paths_cannot() {
     assert!(find(0.).is_empty());
     let path = find(5.);
     assert!(path.iter().any(|p| (p[1] - 3.).abs() < 0.1), "{path:?}");
+}
+
+/// `cargo test --release -p purna_physics nav_cost -- --ignored --nocapture`
+#[test]
+#[ignore = "benchmark"]
+fn nav_cost() {
+    let mut d = DataModel::new();
+    let ws = d.service(C::Workspace);
+    clear_workspace(&mut d);
+    let add = |d: &mut DataModel, pos: [f32; 3], size: [f32; 3]| {
+        let id = d.create(C::Part, ws).unwrap();
+        d.set_property(id, "Anchored", Value::Bool(true)).unwrap();
+        d.set_property(id, "Size", Value::Vector3(size)).unwrap();
+        d.set_property(id, "Position", Value::Vector3(pos)).unwrap();
+    };
+    add(&mut d, [0., -1., 0.], [600., 2., 600.]);
+    // Staggered walls every 16 studs force the route to weave.
+    for i in 0..16 {
+        let x = -120. + i as f32 * 16.;
+        let z = if i % 2 == 0 { -12. } else { 12. };
+        add(&mut d, [x, 4., z], [2., 8., 60.]);
+    }
+    let mut w = World::default();
+    w.refresh_queries(&d);
+    println!("| path length | time ms | waypoints |");
+    // Goals in the open: walls stand every 16 studs from x = -120.
+    for length in [48., 128., 240.] {
+        let start = std::time::Instant::now();
+        let mut points = 0;
+        for _ in 0..5 {
+            points = w
+                .find_path(
+                    [-128., 3., 0.],
+                    [-128. + length, 3., 0.],
+                    &nav::Agent::default(),
+                    &Default::default(),
+                )
+                .len();
+        }
+        println!(
+            "| {length} studs | {:.2} | {points} |",
+            start.elapsed().as_secs_f64() * 200.
+        );
+    }
+}
+
+#[test]
+fn streaming_freezes_far_bodies_and_resumes_them() {
+    let mut d = DataModel::new();
+    let player = spawn(&mut d);
+    let far = block(&mut d, [500., 20., 0.]);
+    let near = block(&mut d, [20., 20., 0.]);
+    let ws = d.service(C::Workspace);
+    d.set_property(ws, "StreamingEnabled", Value::Bool(true))
+        .unwrap();
+    d.set_property(ws, "StreamingTargetRadius", Value::Number(100.))
+        .unwrap();
+    let mut w = World::default();
+    for _ in 0..30 {
+        w.advance(&mut d, Some(player), 1. / 60., [0.; 2], false);
+    }
+    assert_eq!(vector(&d, far, "Position")[1], 20.);
+    assert!(vector(&d, near, "Position")[1] < 19.);
+    d.set_property(ws, "StreamingEnabled", Value::Bool(false))
+        .unwrap();
+    for _ in 0..30 {
+        w.advance(&mut d, Some(player), 1. / 60., [0.; 2], false);
+    }
+    assert!(vector(&d, far, "Position")[1] < 19.);
+}
+#[test]
+fn anchored_parts_beyond_the_body_limit_still_collide() {
+    let mut d = DataModel::new();
+    for i in 0..6100 {
+        let id = block(&mut d, [i as f32 * 3., 0., 0.]);
+        d.set_property(id, "Anchored", Value::Bool(true)).unwrap();
+    }
+    let mut w = World::default();
+    w.refresh_queries(&d);
+    assert!(w.raycast([6099. * 3., 10., 0.], [0., -20., 0.]).is_some());
+}
+
+#[test]
+fn distant_goals_behind_staggered_walls_are_still_reached() {
+    let mut d = DataModel::new();
+    let mut add = |pos: [f32; 3], size: [f32; 3]| {
+        let id = block(&mut d, pos);
+        d.set_property(id, "Size", Value::Vector3(size)).unwrap();
+        d.set_property(id, "Anchored", Value::Bool(true)).unwrap();
+    };
+    add([0., -1., 0.], [600., 2., 600.]);
+    for i in 0..16 {
+        let z = if i % 2 == 0 { -12. } else { 12. };
+        add([-120. + i as f32 * 16., 4., z], [2., 8., 60.]);
+    }
+    let mut w = World::default();
+    w.refresh_queries(&d);
+    let path = w.find_path(
+        [-128., 3., 0.],
+        [112., 3., 0.],
+        &nav::Agent::default(),
+        &Default::default(),
+    );
+    assert!(path.len() > 2, "{path:?}");
+}
+
+/// `cargo test --release -p purna_physics stream_cost -- --ignored --nocapture`
+#[test]
+#[ignore = "benchmark"]
+fn stream_cost() {
+    println!("| 6000 falling parts over 600 x 450 studs | frame ms |");
+    for streaming in [false, true] {
+        let mut d = DataModel::new();
+        let player = spawn(&mut d);
+        for i in 0..6000 {
+            block(
+                &mut d,
+                [
+                    (i % 100) as f32 * 6. - 300.,
+                    8.,
+                    (i / 100) as f32 * 7.5 - 225.,
+                ],
+            );
+        }
+        let ws = d.service(C::Workspace);
+        d.set_property(ws, "StreamingEnabled", Value::Bool(streaming))
+            .unwrap();
+        d.set_property(ws, "StreamingTargetRadius", Value::Number(128.))
+            .unwrap();
+        let mut w = World::default();
+        // The first frame builds every body and is not part of the steady cost.
+        w.advance(&mut d, Some(player), 1. / 60., [0.; 2], false);
+        let start = std::time::Instant::now();
+        for _ in 0..30 {
+            w.advance(&mut d, Some(player), 1. / 60., [0.; 2], false);
+        }
+        println!(
+            "| streaming {} | {:.2} |",
+            if streaming { "128 studs" } else { "off" },
+            start.elapsed().as_secs_f64() * 1000. / 30.
+        );
+    }
 }

@@ -24,6 +24,8 @@ pub(super) struct Session {
     pub assets: purna_runtime::audio::Assets,
     pub choose: Option<bool>,
     pub target: String,
+    /// Existing project that "Save As" has already warned about replacing.
+    replace: String,
 }
 #[derive(Default)]
 pub(super) struct Recovery {
@@ -151,6 +153,45 @@ impl Editor {
             state.clear();
         }
     }
+}
+/// Copy the images and sounds `scene` names from the folder of `from` to the folder of `to`.
+/// A different file of the same name is never replaced; nothing is copied in that case.
+fn copy_assets(scene: &str, from: &Path, to: &Path) -> Result<()> {
+    let folder = |p: &Path| {
+        p.parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."))
+            .to_owned()
+    };
+    let (from, to) = (folder(from), folder(to));
+    if from.canonicalize()? == to.canonicalize()? {
+        return Ok(());
+    }
+    let mut missing = vec![];
+    for entry in fs::read_dir(&from)? {
+        let path = entry?.path();
+        let media = path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+            ["png", "jpg", "jpeg", "wav", "ogg"]
+                .iter()
+                .any(|k| e.eq_ignore_ascii_case(k))
+        });
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if !media || !scene.contains(name) {
+            continue;
+        }
+        let out = to.join(name);
+        if !out.exists() {
+            missing.push((path.clone(), out));
+        } else if fs::read(&out)? != fs::read(&path)? {
+            return Err(format!("{name} already exists. Save in a separate folder.").into());
+        }
+    }
+    for (source, out) in missing {
+        fs::copy(source, out)?;
+    }
+    Ok(())
 }
 fn atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     let parent = path
@@ -281,10 +322,17 @@ impl Editor {
                             }
                         }
                     });
+                if save && !self.session.replace.is_empty() {
+                    ui.colored_label(
+                        theme::pal().red,
+                        tr("That project already exists. Press Save again to replace it."),
+                    );
+                }
                 ui.add_space(6.);
                 ui.horizontal(|ui| {
                     if kit::button(ui, tr("Cancel"), None, kit::Kind::Outline).clicked() {
                         self.session.choose = None;
+                        self.session.replace.clear();
                     }
                     if kit::button(
                         ui,
@@ -298,19 +346,19 @@ impl Editor {
                             self.session.target.push_str(".purna");
                         }
                         let result = if save {
-                            let old = std::mem::replace(
-                                &mut self.session.file,
-                                self.session.target.clone(),
-                            );
-                            let r = self.save();
-                            if r.is_err() {
-                                self.session.file = old;
-                            }
-                            r
+                            let target = self.session.target.clone();
+                            self.save_as(&target).map(|saved| {
+                                if saved {
+                                    self.session.choose = None;
+                                }
+                            })
                         } else {
+                            self.session.choose = None;
                             self.request(Pending::Open)
                         };
-                        self.session.choose = None;
+                        if result.is_err() {
+                            self.session.choose = None;
+                        }
                         self.result(result);
                     }
                 });
@@ -344,6 +392,30 @@ impl Editor {
         self.mark_saved();
         self.session.dirty = false;
         Ok(())
+    }
+    /// Save under a new name. Returns `false`, leaving every file untouched, the first time the
+    /// name belongs to another file; asking again replaces it. Images and sounds the project
+    /// uses follow it to another folder.
+    pub(super) fn save_as(&mut self, target: &str) -> Result<bool> {
+        let (from, to) = (PathBuf::from(self.filename()), PathBuf::from(target));
+        let same = |a: &Path, b: &Path| matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b);
+        if to.exists() && !same(&from, &to) && self.session.replace != target {
+            self.session.replace = target.into();
+            return Ok(false);
+        }
+        self.session.replace.clear();
+        if self.play.is_some() {
+            return Err("Stop Play before saving".into());
+        }
+        if from.is_file() {
+            copy_assets(&self.model.to_purna()?, &from, &to)?;
+        }
+        let old = std::mem::replace(&mut self.session.file, target.into());
+        let result = self.save();
+        if result.is_err() {
+            self.session.file = old;
+        }
+        result.map(|()| true)
     }
     pub(super) fn request(&mut self, op: Pending) -> Result<()> {
         self.control("Stop")?;
@@ -646,5 +718,32 @@ fn recovery_opens_a_separate_unsaved_copy() -> Result<()> {
     assert_eq!(fs::read(original)?, old);
     editor.save()?;
     assert!(!backup.exists());
+    Ok(())
+}
+
+#[test]
+fn save_as_warns_before_replacing_and_brings_assets_along() -> Result<()> {
+    let (first, second) = (tempfile::tempdir()?, tempfile::tempdir()?);
+    let original = first.path().join("game.purna");
+    let mut editor = Editor::default();
+    editor.session.file = original.to_string_lossy().into_owned();
+    editor.insert(C::Part)?;
+    let part = editor.selection.ok_or("part missing")?;
+    editor.model.set_name(part, "crate.png")?;
+    fs::write(first.path().join("crate.png"), b"image")?;
+    fs::write(first.path().join("unrelated.png"), b"other")?;
+    editor.save()?;
+    let taken = second.path().join("other.purna");
+    fs::write(&taken, b"someone else")?;
+    let target = taken.to_string_lossy().into_owned();
+    assert!(!editor.save_as(&target)?);
+    assert_eq!(fs::read(&taken)?, b"someone else");
+    assert_eq!(editor.filename(), original.to_string_lossy());
+    assert!(editor.save_as(&target)?);
+    assert_eq!(editor.filename(), target);
+    assert_eq!(fs::read(second.path().join("crate.png"))?, b"image");
+    assert!(!second.path().join("unrelated.png").exists());
+    let reopened = DataModel::from_purna(&fs::read_to_string(&taken)?)?;
+    assert_eq!(reopened.to_purna()?, editor.model.to_purna()?);
     Ok(())
 }

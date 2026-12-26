@@ -260,6 +260,14 @@ fn interpreter_speed() {
             "1000 property get+set",
             "Instance p; void Start() { p = Instance::New(\"Part\", purna::workspace()); } void Update(float) { for (int i = 0; i < 1000; ++i) { Vector3 v = p[\"Position\"]; p[\"Position\"] = v + Vector3(0, 0.001f, 0); } }",
         ),
+        (
+            "1000 property gets",
+            "Instance p; void Start() { p = Instance::New(\"Part\", purna::workspace()); } void Update(float) { float acc = 0; for (int i = 0; i < 1000; ++i) { Vector3 v = p[\"Position\"]; acc += v.y; } volatile float keep = acc; }",
+        ),
+        (
+            "1000 FindFirstChild",
+            "void Start() { Instance::New(\"Part\", purna::workspace()); } void Update(float) { for (int i = 0; i < 1000; ++i) { auto p = purna::workspace().FindFirstChild(\"Part\"); } }",
+        ),
     ];
     for (label, body) in cases {
         let source = format!("#include <Purna.hpp>\n{body}\n");
@@ -640,6 +648,31 @@ fn graphics_example_switches_lighting_options() {
     vm.tick(&mut d, 0.1);
     assert_eq!(
         d.property(lighting, "FogEnabled"),
+        Some(&Value::Bool(false))
+    );
+}
+
+#[test]
+fn big_world_example_builds_the_field_and_toggles_streaming() {
+    let source = include_str!("../../../examples/cpp/big_world.cpp");
+    let Some(wasm) = compile("BigWorld", source) else {
+        return;
+    };
+    let mut vm = Runtime::new().unwrap();
+    let mut d = DataModel::new();
+    let ws = d.service(C::Workspace);
+    let logs = vm.run_wasm(&mut d, None, "BigWorld", &wasm);
+    assert!(logs.is_empty(), "{:?}", prints(&logs));
+    assert!(d.children(ws).len() >= 1600);
+    assert_eq!(d.property(ws, "StreamingEnabled"), Some(&Value::Bool(true)));
+    assert_eq!(
+        d.property(ws, "StreamingTargetRadius"),
+        Some(&Value::Number(200.))
+    );
+    vm.input(&["G"], [0.; 2]).unwrap();
+    vm.tick(&mut d, 0.1);
+    assert_eq!(
+        d.property(ws, "StreamingEnabled"),
         Some(&Value::Bool(false))
     );
 }
