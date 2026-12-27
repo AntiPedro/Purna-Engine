@@ -15,6 +15,66 @@ pub struct Search {
     pub limit: usize,
 }
 impl World {
+    /// Between solver ticks, reuse the live tree if every visible change is
+    /// an appended block outside the ray segment. Fall back on ambiguity.
+    pub fn ray_tree_valid(
+        &self,
+        d: &DataModel,
+        origin: [f32; 3],
+        direction: [f32; 3],
+        search: &Search,
+    ) -> bool {
+        if self.cursor == 0
+            || !self.frozen.is_empty()
+            || self.admission_pending
+            || !d.only_part_appends_since(self.hierarchy)
+        {
+            return false;
+        }
+        let Some(mut changes) = d.changed_since(self.cursor) else {
+            return false;
+        };
+        let Some(added) = d
+            .children(d.service(C::Workspace))
+            .get(self.workspace_len..)
+        else {
+            return false;
+        };
+        changes.extend(added);
+        let start = Vector::from_array(origin);
+        let delta = Vector::from_array(direction);
+        if !start.is_finite() || !delta.is_finite() {
+            return false;
+        }
+        let lo = start.min(start + delta);
+        let hi = start.max(start + delta);
+        changes.into_iter().all(|id| {
+            let Some(class) = d.class(id) else {
+                return false;
+            };
+            if class == C::Terrain {
+                return false;
+            }
+            if !class.is_base_part() || search.selected.contains(&id) != search.include {
+                return true;
+            }
+            if class != C::Part
+                || self.links.contains_key(&id)
+                || !added.contains(&id)
+                || d.geometry(id).is_some()
+                || matches!(d.property(id,"Shape"),Some(Value::Enum(k)) if *k!=0)
+            {
+                return false;
+            }
+            // A sphere encloses the block even when rotated.
+            let center = Vector::from_array(vector(d, id, "Position"));
+            let radius = Vector::from_array(vector(d, id, "Size").map(|s| s.clamp(0.01, 1e5)))
+                .length()
+                * 0.5;
+            center.is_finite() && center.distance(center.clamp(lo, hi)) > radius + 0.001
+        })
+    }
+
     fn volume(&self, v: Volume) -> Option<(Pose, SharedShape, Option<InstanceId>)> {
         let (pose, shape, skip) = match v {
             Volume::Sphere(p, r) if r.is_finite() && r > 0. => {

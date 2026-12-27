@@ -4,6 +4,7 @@ use super::*;
 use serde_json::Value as Json;
 #[derive(Default)]
 pub(super) struct Systems {
+    effects: query::Query,
     next: u64,
     objects: HashMap<u64, Virtual>,
     debris: Vec<(f64, Id)>,
@@ -801,7 +802,7 @@ impl Api {
         self.systems
             .particles
             .retain(|&i, _| self.d.class(i).is_some());
-        for i in descendants(&self.d, self.d.root(), true) {
+        for &i in self.systems.effects.effects(&self.d).iter() {
             match self.d.class(i) {
                 Some(C::CurveAnimation | C::KeyframeSequence)
                     if self.flag(i, "Playing") && !(self.bridged && self.context == "Server") =>
@@ -1164,6 +1165,11 @@ impl Api {
     /// `MeshPart.AnimationPlaying`: advance the clip without a track.
     fn loop_rigs(&mut self, dt: f64) -> ApiResult<()> {
         let revision = self.d.tree_revision();
+        if let Some((tree, _)) = &mut self.systems.rigged {
+            if self.d.only_part_appends_since(*tree) {
+                *tree = revision;
+            }
+        }
         if self.systems.rigged.as_ref().is_none_or(|r| r.0 != revision) {
             let parts = descendants(&self.d, self.d.service(C::Workspace), true)
                 .into_iter()

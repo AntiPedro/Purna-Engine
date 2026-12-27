@@ -2942,6 +2942,7 @@ dependencies = [
  "glam 0.33.12",
  "purna_core",
  "purna_physics",
+ "rayon",
  "reqwest",
  "serde_json",
  "sha2",

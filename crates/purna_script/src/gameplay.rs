@@ -2,6 +2,7 @@ use super::*;
 use glam::Vec3;
 #[derive(Default)]
 pub(super) struct Gameplay {
+    entities: query::Query,
     prompts: HashMap<Id, Prompt>,
     prev: HashSet<String>,
     equipped: Option<Id>,
@@ -362,7 +363,7 @@ impl Api {
             .character
             .and_then(|c| self.d.child(c, "HumanoidRootPart"));
         let humanoid = self.character.and_then(|c| self.d.child(c, "Humanoid"));
-        for i in descendants(&self.d, ws, true) {
+        for &i in self.gameplay.entities.gameplay(&self.d).iter() {
             match self.d.class(i) {
                 Some(C::ProximityPrompt) => {
                     let near = self.near(i) && self.flag(i, "Enabled");

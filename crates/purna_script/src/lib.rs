@@ -6,6 +6,7 @@ mod error_text;
 mod gameplay;
 pub mod number_format;
 mod player;
+mod query;
 mod remote;
 pub use remote::Remote;
 mod sdk;

@@ -24,7 +24,8 @@ pub(super) struct Motion {
     ids: Vec<InstanceId>,
     handles: Vec<RigidBodyHandle>,
     previous: Vec<Option<PoseSample>>,
-    transforms: Vec<Option<Pair3>>,
+    awake: Vec<usize>,
+    transforms: Vec<Pair3>,
     velocities: Vec<Pair3>,
 }
 
@@ -82,8 +83,10 @@ impl Motion {
     pub fn snapshot(&mut self, bodies: &RigidBodySet) {
         for (slot, &handle) in self.previous.iter_mut().zip(&self.handles) {
             let body = &bodies[handle];
-            if body.is_enabled() {
+            if body.is_enabled() && !body.is_sleeping() {
                 *slot = Some((body.translation(), *body.rotation()));
+            } else {
+                *slot = None;
             }
         }
     }
@@ -112,19 +115,23 @@ impl Motion {
         links: &mut BTreeMap<InstanceId, Link>,
         model: &mut DataModel,
     ) {
-        let n = self.len();
-        self.transforms.resize(n, None);
+        self.awake.clear();
+        self.awake
+            .extend(self.handles.iter().enumerate().filter_map(|(i, &h)| {
+                let rb = &bodies[h];
+                (rb.is_enabled() && !rb.is_sleeping() && !rb.is_fixed()).then_some(i)
+            }));
+        let active = &self.awake;
+        let n = active.len();
+        self.transforms.resize(n, [[0.; 3]; 2]);
         self.velocities.resize(n, [[0.; 3]; 2]);
         let transforms = &mut self.transforms;
         let velocities = &mut self.velocities;
         let handles = &self.handles;
         let pose = |h: RigidBodyHandle| {
             let rb = &bodies[h];
-            if rb.is_fixed() || rb.is_sleeping() || !rb.is_enabled() {
-                return None;
-            }
             let (x, y, z) = rb.rotation().to_euler(EulerRot::XYZ);
-            Some([rb.translation().to_array(), [x, y, z].map(f32::to_degrees)])
+            [rb.translation().to_array(), [x, y, z].map(f32::to_degrees)]
         };
         let velocity = |h: RigidBodyHandle| {
             let rb = &bodies[h];
@@ -136,30 +143,27 @@ impl Motion {
                 &mut || {
                     transforms
                         .par_iter_mut()
-                        .zip(handles)
+                        .zip(active)
                         .with_min_len(256)
-                        .for_each(|(dst, &h)| *dst = pose(h))
+                        .for_each(|(dst, &h)| *dst = pose(handles[h]))
                 },
                 &mut || {
                     velocities
                         .par_iter_mut()
-                        .zip(handles)
+                        .zip(active)
                         .with_min_len(256)
-                        .for_each(|(dst, &h)| *dst = velocity(h))
+                        .for_each(|(dst, &h)| *dst = velocity(handles[h]))
                 },
             ]);
         } else {
-            for (i, &h) in handles.iter().enumerate() {
-                transforms[i] = pose(h);
-                if transforms[i].is_some() {
-                    velocities[i] = velocity(h);
-                }
+            for (i, &row) in active.iter().enumerate() {
+                transforms[i] = pose(handles[row]);
+                velocities[i] = velocity(handles[row]);
             }
         }
-        for (i, &id) in self.ids.iter().enumerate() {
-            let Some([position, rotation]) = transforms[i] else {
-                continue;
-            };
+        for (i, &row) in active.iter().enumerate() {
+            let id = self.ids[row];
+            let [position, rotation] = transforms[i];
             let [linear, angular] = velocities[i];
             let state = [position, rotation, linear, angular];
             let link = links.get_mut(&id).expect("mobile entity has a body");
@@ -169,4 +173,21 @@ impl Motion {
             }
         }
     }
+}
+
+#[test]
+fn sleeping_rows_leave_both_jobs_and_rejoin_on_wake() {
+    let mut d = DataModel::new();
+    let id = d.create(C::Part, d.service(C::Workspace)).unwrap();
+    d.set_property(id, "Anchored", Value::Bool(false)).unwrap();
+    let mut w = World::default();
+    w.sync(&d);
+    let h = w.links[&id].body;
+    w.sim.bodies[h].sleep();
+    w.mobile.snapshot(&w.sim.bodies);
+    w.mobile.publish(&w.sim.bodies, &mut w.links, &mut d);
+    assert!(!w.mobile.awake.iter().any(|&i| w.mobile.ids[i] == id));
+    w.sim.bodies[h].set_translation(Vector::new(5., 6., 7.), true);
+    w.mobile.publish(&w.sim.bodies, &mut w.links, &mut d);
+    assert_eq!(vector(&d, id, "Position"), [5., 6., 7.]);
 }

@@ -750,3 +750,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Studio FPS uses frame counts over four 250 ms buckets. Cache the HUD between publications, keep raw history/trace and expose physics stages in Frame history. Count Workspace Part appends without rescanning the tree. Added timing, spike, reset and nested-marker regressions. CI build, local RTX spawn replay against 76bdd07.
 
 - File / Project Settings: Workspace.PhysicsHz supports 60/120/240 Hz. New Studio scenes and templates start at 60, legacy files at 240. Script cadence stays 120 Hz. Windows --bench --spawn [Hz] checks physics steps and C++ part count. GitHub builds only.
+
+- 60/120/240 Hz spawn baseline (4b2b09a, Windows RTX 3050 Ti Laptop offscreen, last 80 frames) 19.40/17.95/17.17 FPS. Compact awake motion jobs, reuse ray tree for distant block appends, cache gameplay/effect membership. Verify via GitHub CI and rerun spawn benchmark.

@@ -683,7 +683,12 @@ impl Api {
             }
         }
         // A post-step callback may change the scene between two casts.
-        let world = if self.post_world.queries_current(&self.d) {
+        let world = if self.post_world.queries_current(&self.d)
+            || (vol.is_none()
+                && self
+                    .post_world
+                    .ray_tree_valid(&self.d, x.vec()?, y.vec()?, &s))
+        {
             self.post_world.as_ref()
         } else {
             if !self.world.queries_current(&self.d) {
@@ -735,5 +740,23 @@ fn post_rays_reuse_live_broad_phase_until_scene_changes() -> ApiResult<()> {
         .set_property(id, "Position", Value::Vector3([70., 8., 0.]))?;
     assert!(matches!(api.query("Raycast", &ray)?, ScriptValue::Nil));
     assert!(api.world.queries_current(&api.d));
+    Ok(())
+}
+
+#[test]
+fn post_ray_checks_new_blocks_between_solver_ticks() -> ApiResult<()> {
+    let mut api = Api::default();
+    let ws = api.d.service(C::Workspace);
+    api.post_world.refresh_queries(&api.d);
+    let ray = [
+        ScriptValue::Vector([80., 10., 0.]),
+        ScriptValue::Vector([0., -4., 0.]),
+    ];
+    let id = api.d.create(C::Part, ws)?;
+    assert!(matches!(api.query("Raycast", &ray)?, ScriptValue::Nil));
+    assert!(!api.world.queries_current(&api.d));
+    api.d
+        .set_property(id, "Position", Value::Vector3([80., 8., 0.]))?;
+    assert!(matches!(api.query("Raycast", &ray)?, ScriptValue::Map(_)));
     Ok(())
 }
