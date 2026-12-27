@@ -906,3 +906,31 @@ fn water_flow_outside_source_draws_and_drains() {
     m.water.flow_revision += 1;
     assert_eq!(dry, render(&g, &mut r, &m, camera, [96, 64]));
 }
+
+#[test]
+fn indirect_side_bounce_responds_to_range_and_emitter_motion() {
+    let Some(g) = gpu() else { return };
+    let mut m = empty_scene();
+    let light = m.service(C::Lighting);
+    m.set_property(light, "IndirectLighting", Value::Bool(true))
+        .unwrap();
+    m.set_property(light, "IndirectSamples", Value::Number(5.))
+        .unwrap();
+    let wall = red_part(&mut m, C::Part, [0., 0., 6.], [8., 8., 1.]);
+    m.set_property(wall, "Color", Value::Color3([0.6; 3]))
+        .unwrap();
+    let glow = red_part(&mut m, C::Part, [6., 0., -0.5], [2., 5., 2.]);
+    m.set_property(glow, "Material", Value::Enum(6)).unwrap();
+    let mut r = Renderer::new(&g.d);
+    let mut pixel = |m: &DataModel| render(&g, &mut r, m, test_camera(), [96, 64])[32 * 96 + 48][0];
+    let near = pixel(&m);
+    m.set_property(light, "IndirectRadius", Value::Number(2.))
+        .unwrap();
+    let short = pixel(&m);
+    assert!(near > short, "near {near} short {short}");
+    m.set_property(light, "IndirectRadius", Value::Number(32.))
+        .unwrap();
+    m.set_property(glow, "Position", Value::Vector3([80., 0., -0.5]))
+        .unwrap();
+    assert_eq!(pixel(&m), short);
+}

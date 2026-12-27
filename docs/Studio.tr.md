@@ -173,3 +173,6 @@ Yüksek basamaklarda su alt yüzeye düşene kadar havadaki hacim ayrıca tutulu
 - Varlıklar panelinde proje klasörünün alt klasörleri arka planda taranır. Modeller, Dokular veya Ses dosyaları filtresiyle göreli yolda ara. Dışarıdan dosya eklediğinde Yenile'ye bas.
 
 - FPS / GPU → Kare süresi geçmişi son 120 karenin aktif süresini gösterir. P95 karelerin %95’inin aşmadığı süre, Max en uzun süredir. Boşta bekleme dahil değildir.
+
+### Dolaylı ışık
+Lighting → Yüksek ayarı 5 yönden ışık toplar. Açık renkli bir duvarın yanına kırmızı Neon parça koy ve Play sırasında taşı. Dolaylı ışık menzili (1–256 stud), gücü (0–4) ve örnek sayısı (1–9) Özellikler üzerinden ayarlanır. C++ tarafında Lighting üzerinde `IndirectRadius`, `IndirectIntensity`, `IndirectSamples` kullan. Yüksek örnek sayısı GPU maliyetini artırır. Sistem en yakın 32 nesnenin yaklaşık şekillerini kullanır.

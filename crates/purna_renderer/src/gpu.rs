@@ -669,7 +669,7 @@ impl Renderer {
             min_filter: FilterMode::Linear,
             ..Default::default()
         });
-        let uniform = cache.buffer(d, "camera", 912 + 16 + 32 * 80, BufferUsages::UNIFORM);
+        let uniform = cache.buffer(d, "camera", 912 + 32 + 32 * 80, BufferUsages::UNIFORM);
         let light_matrix = ["near", "mid", "far", "horizon"]
             .map(|key| cache.buffer(d, key, 64, BufferUsages::UNIFORM));
         let light_group = std::array::from_fn(|i| {
@@ -1089,7 +1089,11 @@ impl Renderer {
                         .copied()
                         .flatten()
                         .map_or(world.transforms[i], |pose| pose.0);
-                    let dist = transform.w_axis.truncate().distance_squared(camera.eye);
+                    // Rank by the closest point on the oriented bounds, including off-screen walls.
+                    let local = transform.inverse().transform_point3(camera.eye);
+                    let half = world.local_half(i);
+                    let closest = transform.transform_point3(local.clamp(-half, half));
+                    let dist = closest.distance_squared(camera.eye);
                     candidates.push((dist, i, transform));
                 }
                 if candidates.len() > 32 {
@@ -1105,6 +1109,13 @@ impl Renderer {
             let flags =
                 u32::from(shadow_quality == 1) | (u32::from(lighting_on("IndirectLighting")) << 1);
             params.extend([candidates.len() as f32, specular, samples, flags as f32]);
+            let indirect = |key, default| purna_core::gui::number(model, lighting, key, default);
+            params.extend([
+                indirect("IndirectSamples", 1.).round().clamp(1., 9.),
+                indirect("IndirectRadius", 32.).clamp(1., 256.),
+                indirect("IndirectIntensity", 1.).clamp(0., 4.),
+                0.,
+            ]);
             for (_, i, m) in candidates {
                 let bounds =
                     m * Mat4::from_scale((world.local_half(i) * 2.).max(Vec3::splat(0.001)));

@@ -232,6 +232,7 @@ impl Editor {
             ("ReflectionsEnabled", Value::Bool(level > 0)),
             ("AmbientOcclusion", Value::Bool(level == 2)),
             ("IndirectLighting", Value::Bool(level == 2)),
+            ("IndirectSamples", Value::Number([1., 1., 5.][level])),
             ("LevelOfDetail", Value::Bool(true)),
             ("ReflectionSamples", Value::Number([1., 3., 7.][level])),
         ] {
@@ -1354,6 +1355,10 @@ fn lighting_presets_round_trip_and_undo() -> Result<()> {
     e.model.begin_edit();
     e.quality(lighting, 2)?;
     let saved = DataModel::from_purna(&e.model.to_purna()?)?;
+    assert_eq!(
+        saved.property(saved.service(C::Lighting), "IndirectSamples"),
+        Some(&Value::Number(5.))
+    );
     assert_eq!(
         saved.property(saved.service(C::Lighting), "ReflectionSamples"),
         Some(&Value::Number(7.))

@@ -4,7 +4,7 @@
 struct Light { pos:vec4f, tint:vec4f, cone:vec4f }
 @group(0) @binding(3) var<uniform> cascade:mat4x4f;
 struct Reflector { inverse_model:mat4x4f, tint_shape:vec4f }
-struct Scene { vp:mat4x4f, inv:mat4x4f, eye:vec4f, light:vec4f, light_vp:array<mat4x4f,4>, lights:array<Light,8>, ambient:vec4f, fog_color:vec4f, fog:vec4f, horizon:vec4f, zenith:vec4f, cloud_color:vec4f, cloud:vec4f, reflection:vec4f, reflectors:array<Reflector,32> }
+struct Scene { vp:mat4x4f, inv:mat4x4f, eye:vec4f, light:vec4f, light_vp:array<mat4x4f,4>, lights:array<Light,8>, ambient:vec4f, fog_color:vec4f, fog:vec4f, horizon:vec4f, zenith:vec4f, cloud_color:vec4f, cloud:vec4f, reflection:vec4f, indirect:vec4f, reflectors:array<Reflector,32> }
 @group(0) @binding(0) var<uniform> s:Scene;
 @group(0) @binding(1) var shadow_map:texture_depth_2d_array;
 @group(0) @binding(2) var shadow_sampler:sampler_comparison;
@@ -109,7 +109,7 @@ fn trace_light(pos:vec3f,dir:vec3f,blur:f32,bounce:bool)->vec3f {
     let environment=mix(s.ambient.rgb*0.42,sky,smoothstep(-0.35,0.05,dir.y));
     var best=32u;
     var normal=vec3f(0.);
-    var nearest=select(1e6,32.,bounce);
+    var nearest=select(1e6,s.indirect.y,bounce);
     for(var j=0u;j<u32(s.reflection.x);j++){
         let item=s.reflectors[j];
         let origin=(item.inverse_model*vec4f(pos,1.)).xyz;
@@ -165,7 +165,7 @@ fn trace_light(pos:vec3f,dir:vec3f,blur:f32,bounce:bool)->vec3f {
     let light=s.ambient.rgb+vec3f(0.12+0.07*n.y+0.64*diffuse)+lamps_at(pos+dir*nearest,n);
     let surface=linear(obj.tint_shape.rgb)*select(light,vec3f(2.5),obj.tint_shape.w>=4.);
     if bounce {
-        return surface*(0.24*max(dot(n,-dir),0.)*(1.-smoothstep(0.,32.,nearest)));
+        return surface*(0.24*max(dot(n,-dir),0.)*(1.-smoothstep(0.,s.indirect.y,nearest)));
     }
     return mix(mix(surface,linear(s.fog_color.rgb),fog_amount(nearest)),environment,blur*blur);
 }
@@ -299,8 +299,21 @@ fn reflected_light(pos:vec3f,dir:vec3f,blur:f32)->vec3f {
         let above=linear(s.zenith.rgb)*0.3;
         let below=linear(s.horizon.rgb)*vec3f(0.22,0.17,0.11)*s.light.w;
         // Short diffuse ray includes off-screen emissive and sunlit neighbours.
-        let bounce=trace_light(v.world+face*0.003,face,0.,true);
-        c+=albedo*surface.b*(1.-metallic)*(mix(below,above,n.y*0.5+0.5)+bounce);
+        let origin=v.world+face*0.003;
+        var bounce=trace_light(origin,face,0.,true);
+        let samples=u32(s.indirect.x);
+        if samples>1u {
+            let up=select(vec3f(0.,1.,0.),vec3f(1.,0.,0.),abs(face.y)>0.95);
+            let tangent=normalize(cross(face,up));
+            let bitangent=cross(face,tangent);
+            for(var j=0u;j<samples-1u;j++){
+                let theta=6.2831853*f32(j)/f32(samples-1u);
+                let ray=normalize(face+tangent*cos(theta)+bitangent*sin(theta));
+                bounce+=trace_light(origin,ray,0.,true);
+            }
+            bounce/=f32(samples);
+        }
+        c+=albedo*surface.b*(1.-metallic)*(mix(below,above,n.y*0.5+0.5)+bounce)*s.indirect.z;
     }
     switch select(u32(v.material),0u,own) {
         case 1u: { c*=0.94+0.06*sin(25.*v.world.z+noise(v.world.xz)*8.); }

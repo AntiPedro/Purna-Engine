@@ -450,6 +450,18 @@ fn edit_value(ui: &mut Ui, name: &str, kind: &PropKind, value: &mut Value) -> bo
     match (kind, value) {
         (PropKind::Bool(_), Value::Bool(b)) => kit::switch(ui, b).changed(),
         (PropKind::Number(_), Value::Number(n))
+            if matches!(name, "IndirectSamples" | "ReflectionSamples") =>
+        {
+            ui.add(egui::DragValue::new(n).range(1.0..=9.).max_decimals(0))
+                .changed()
+        }
+        (PropKind::Number(_), Value::Number(n)) if name == "IndirectRadius" => ui
+            .add(egui::DragValue::new(n).range(1.0..=256.).suffix(" stud"))
+            .changed(),
+        (PropKind::Number(_), Value::Number(n)) if name == "IndirectIntensity" => ui
+            .add(egui::DragValue::new(n).range(0.0..=4.).speed(0.02))
+            .changed(),
+        (PropKind::Number(_), Value::Number(n))
             if matches!(
                 name,
                 "Reflectance" | "ReflectionRoughness" | "EnvironmentSpecularScale" | "Transparency"

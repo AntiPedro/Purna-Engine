@@ -1297,3 +1297,15 @@ fn cpp_terrain_water_switch() {
     );
     assert_eq!(play(src, 0.), ["40"]);
 }
+
+#[test]
+fn cpp_indirect_light_controls() {
+    let src = cpp!(
+        r#"
+ auto l=service("Lighting");
+ l["IndirectSamples"]=5;l["IndirectRadius"]=48;l["IndirectIntensity"]=2;
+ P(num(l,"IndirectSamples"),num(l,"IndirectRadius"),num(l,"IndirectIntensity"));
+ "#
+    );
+    assert_eq!(play(src, 0.), ["5 48 2"]);
+}
