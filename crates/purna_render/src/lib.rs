@@ -80,3 +80,24 @@ fn mesh_counts() {
     assert_eq!(wedge(false).count_vertices(), 24);
     assert_eq!(wedge(true).count_vertices(), 18);
 }
+
+/// Keep small models sequential and preserve vertex order for indexed meshes.
+fn map_vertices<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync + Send) -> Vec<R> {
+    use rayon::prelude::*;
+    if items.len() < 8192 {
+        items.iter().map(f).collect()
+    } else {
+        items.par_iter().with_min_len(4096).map(f).collect()
+    }
+}
+
+#[test]
+fn vertex_mapping_preserves_indices_across_chunk_boundaries() {
+    for n in [0usize, 8191, 8192, 32769] {
+        let input: Vec<_> = (0..n).collect();
+        assert_eq!(
+            map_vertices(&input, |&i| i * 3),
+            (0..n).map(|i| i * 3).collect::<Vec<_>>()
+        );
+    }
+}

@@ -99,18 +99,15 @@ fn joint_matrices(rig: &Rig, clip: Option<&Clip>, seconds: f32, normalize: Mat4)
 }
 
 fn skin(rig: &Rig, palette: &[Mat4]) -> Vec<Vec3> {
-    rig.corners
-        .iter()
-        .map(|c| {
-            let p = Vec3::from(c.position);
-            (0..4).fold(Vec3::ZERO, |sum, i| {
-                if c.weights[i] == 0. {
-                    return sum;
-                }
-                sum + palette[usize::from(c.joints[i])].transform_point3(p) * c.weights[i]
-            })
+    crate::map_vertices(&rig.corners, |c| {
+        let p = Vec3::from(c.position);
+        (0..4).fold(Vec3::ZERO, |sum, i| {
+            if c.weights[i] == 0. {
+                return sum;
+            }
+            sum + palette[usize::from(c.joints[i])].transform_point3(p) * c.weights[i]
         })
-        .collect()
+    })
 }
 
 /// Skins every corner on the CPU.

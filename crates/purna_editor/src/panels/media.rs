@@ -184,6 +184,10 @@ impl Editor {
         let (name, bytes) = decode_image(path)?;
         self.set_image(id, &name, Some(bytes.into()))
     }
+    pub(super) fn queue_asset(&mut self, path: PathBuf, target: Option<InstanceId>, model: bool) {
+        self.begin_media(target, model, move || Ok(Some(path)));
+    }
+
     fn begin_media(
         &mut self,
         target: Option<InstanceId>,

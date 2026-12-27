@@ -36,10 +36,13 @@ impl Cluster {
                 |i: usize| point(i * 3)[axis] + point(i * 3 + 1)[axis] + point(i * 3 + 2)[axis];
             ids.select_nth_unstable_by(mid, |&a, &b| coord(a).total_cmp(&coord(b)).then(a.cmp(&b)));
             let right = ids.split_off(mid);
-            Some(Box::new([
-                Self::build(mesh, std::mem::take(&mut ids)),
-                Self::build(mesh, right),
-            ]))
+            let left = std::mem::take(&mut ids);
+            let (a, b) = if mid >= 8192 {
+                rayon::join(|| Self::build(mesh, left), || Self::build(mesh, right))
+            } else {
+                (Self::build(mesh, left), Self::build(mesh, right))
+            };
+            Some(Box::new([a, b]))
         } else {
             None
         };

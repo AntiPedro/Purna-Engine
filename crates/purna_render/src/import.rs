@@ -458,10 +458,8 @@ fn gltf_soup(bytes: &[u8], root: &Path) -> Result<Soup, String> {
                     .collect(),
                 _ => return Err("Unsupported position component type".into()),
             };
-            let positions: Vec<_> = raw
-                .iter()
-                .map(|&p| transform.transform_point3(Vec3::from_array(p)))
-                .collect();
+            let positions: Vec<_> =
+                crate::map_vertices(&raw, |&p| transform.transform_point3(Vec3::from_array(p)));
             let skin_data = match binding {
                 Some((first, count)) if count > 0 => {
                     let joints: Vec<[u16; 4]> = reader

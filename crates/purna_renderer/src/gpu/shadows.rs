@@ -46,3 +46,31 @@ fn cascade_motion_only_redraws_changed_maps() {
     next.levels[0] = 1;
     assert_eq!(next.dirty(Some(&before), false), [true; 4]);
 }
+
+/// Visibility jobs are independent. Buffer writes still follow cascade order.
+pub(super) fn visibility(
+    count: usize,
+    dirty: [bool; 4],
+    collect: impl Fn(usize) -> Vec<usize> + Sync,
+) -> [Option<Vec<usize>>; 4] {
+    let job = |i: usize| dirty[i].then(|| collect(i));
+    if count < 1024 || dirty.iter().filter(|&&v| v).count() < 2 {
+        return std::array::from_fn(job);
+    }
+    let ((a, b), (c, d)) = rayon::join(
+        || rayon::join(|| job(0), || job(1)),
+        || rayon::join(|| job(2), || job(3)),
+    );
+    [a, b, c, d]
+}
+
+#[test]
+fn reused_shadow_maps_skip_clean_jobs_in_both_paths() {
+    for n in [3, 2048] {
+        let lists = visibility(n, [true, false, false, true], |i| {
+            assert!(i == 0 || i == 3);
+            vec![i]
+        });
+        assert_eq!(lists, [Some(vec![0]), None, None, Some(vec![3])]);
+    }
+}

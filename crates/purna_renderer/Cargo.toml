@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+rayon = "1.10"
 purna_core = {path="../purna_core"}
 purna_render = {path="../purna_render"}
 purna_gfx = {path="../purna_gfx"}

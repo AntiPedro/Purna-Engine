@@ -4,6 +4,7 @@ version.workspace=true
 edition.workspace=true
 license.workspace=true
 [dependencies]
+rayon = "1.10"
 glam="=0.33.12"
 purna_core={path="../purna_core"}
 base64="0.21"

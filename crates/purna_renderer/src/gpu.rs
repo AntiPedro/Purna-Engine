@@ -1550,22 +1550,27 @@ impl Renderer {
             };
             let posed = !self.display.is_empty() || self.skin.is_some();
             let shadows_dirty = shadow_key.dirty(self.shadow_key.as_ref(), posed);
-            let mut cascade_index = 0;
-            let shadow_ranges = cascades.map(|matrix| {
-                cascade_index += 1;
-                if !shadows || !shadows_dirty[cascade_index - 1] {
-                    return 0..0;
-                }
-                // The hierarchy's world boxes are tight enough for casters.
-                let mut list = world.tree.visible(matrix);
-                list.retain(|&i| {
-                    world.enabled[i]
-                        && world.colors[i][3] > 0.
-                        && world.casts[i]
-                        && on_screen(i).is_some()
-                });
-                list.sort_unstable_by_key(|&i| batch_key(i));
-                append(list, false, matrix, cascade_index)
+            let mut lists = shadows::visibility(
+                world.enabled.len(),
+                shadows_dirty.map(|dirty| shadows && dirty),
+                |i| {
+                    let matrix = cascades[i];
+                    // The hierarchy's world boxes are tight enough for casters.
+                    let mut list = world.tree.visible(matrix);
+                    list.retain(|&i| {
+                        world.enabled[i]
+                            && world.colors[i][3] > 0.
+                            && world.casts[i]
+                            && on_screen(i).is_some()
+                    });
+                    list.sort_unstable_by_key(|&i| batch_key(i));
+                    list
+                },
+            );
+            let shadow_ranges = std::array::from_fn(|i| {
+                lists[i]
+                    .take()
+                    .map_or(0..0, |list| append(list, false, cascades[i], i + 1))
             });
             self.cpu_ms[2] = start.elapsed().as_secs_f64() * 1000.;
             let same_mesh = matching.is_some();

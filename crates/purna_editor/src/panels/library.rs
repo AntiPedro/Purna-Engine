@@ -168,7 +168,8 @@ impl Editor {
                 }
             }
         });
-        let editing = self.play.is_none() && self.compiling.is_none();
+        let editing =
+            self.play.is_none() && self.compiling.is_none() && self.panes.media_job.is_none();
         ScrollArea::vertical()
             .id_salt("project-assets")
             .show(ui, |ui| {
@@ -243,8 +244,7 @@ impl Editor {
                     .clicked()
                 {
                     let path = PathBuf::from(self.panes.mesh_path.trim().trim_matches('"'));
-                    let result = self.import_model(&path).map(|_| ());
-                    self.result(result);
+                    self.queue_asset(path, None, true);
                 }
                 ui.weak(root.display().to_string());
                 ui.add(
@@ -279,18 +279,14 @@ impl Editor {
                                     && !self.model.locked(id)
                             }) {
                                 if ui.small_button(tr("Assign model")).clicked() {
-                                    let result = self
-                                        .load_model_into(&root.join(&name), Some(id))
-                                        .map(|_| ());
-                                    self.result(result);
+                                    self.queue_asset(root.join(&name), Some(id), true);
                                 }
                             }
                             if ui
                                 .add_enabled(editing, egui::Button::new("Import"))
                                 .clicked()
                             {
-                                let result = self.import_model(&root.join(&name)).map(|_| ());
-                                self.result(result);
+                                self.queue_asset(root.join(&name), None, true);
                             }
                         } else if let Some(id) = self
                             .selection
@@ -300,8 +296,7 @@ impl Editor {
                                 && media::texture_key(&self.model, id).is_some()
                             {
                                 if ui.small_button(tr("Apply texture")).clicked() {
-                                    let result = self.assign_image(&root.join(&name), id);
-                                    self.result(result);
+                                    self.queue_asset(root.join(&name), Some(id), false);
                                 }
                                 return;
                             }

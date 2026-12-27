@@ -2902,6 +2902,7 @@ dependencies = [
  "glam 0.33.12",
  "gltf",
  "purna_core",
+ "rayon",
  "serde_json",
 ]
 
@@ -2916,6 +2917,7 @@ dependencies = [
  "purna_core",
  "purna_gfx",
  "purna_render",
+ "rayon",
 ]
 
 [[package]]
