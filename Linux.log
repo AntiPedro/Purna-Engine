@@ -1,5 +1,3 @@
-test net::tests::join_replicate_predict_and_leave ... ok
-test net::tests::server_ignores_cheating_input ... ok
 test net::tests::track_interpolates_and_holds_still_objects ... ok
 test example_tests::relay_run_visits_beacons_in_order ... ok
 test paused_play_clears_frame_timings ... ok
@@ -12,11 +10,12 @@ test example_tests::editor_starters_play_without_errors ... ok
 test network::emulation_delays_reliable_and_drops_only_unreliable ... ok
 test remote_events_and_prompts_cross_the_server_client_boundary ... ok
 
-test result: ok. 24 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 17.12s
+test result: ok. 24 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 11.87s
 
-     Running unittests src/lib.rs (target/debug/build/purna_script/bc5a100494beb261/out/purna_script-bc5a100494beb261)
+     Running unittests src/lib.rs (target/debug/build/purna_script/dde47dc049addbf1/out/purna_script-dde47dc049addbf1)
 
-running 123 tests
+running 125 tests
+test api::post_ray_checks_new_blocks_between_solver_ticks ... ok
 test api::post_rays_reuse_live_broad_phase_until_scene_changes ... ok
 test class_tests::body_controls_survive_cpp_round_trip ... ok
 test class_tests::blast_hits_once_and_thrusters_persist ... ok
@@ -32,19 +31,19 @@ test class_tests::cpp_curves_animate_after_save_and_emit_markers ... ok
 test class_tests::cpp_indirect_light_controls ... ok
 test class_tests::cpp_mesh_cluster_control ... ok
 test class_tests::cpp_mounts_legacy_and_axis_joints ... ok
-test class_tests::cpp_part_break_impulse ... ok
 test class_tests::cpp_scripts_control_fog_and_atmosphere ... ok
+test class_tests::cpp_part_break_impulse ... ok
 test class_tests::cpp_terrain_water_switch ... ok
 test class_tests::cpp_texture_mapping_controls ... ok
 test class_tests::cpp_vehicle_tuning_survives_reload ... ok
 test class_tests::cpp_water_optics_and_direction ... ok
+test class_tests::effect_and_decal_classes_hold_roblox_properties_and_references ... ok
 test class_tests::gradient_and_world_guis_are_scriptable ... ok
 test class_tests::effects_surface_light_and_animation_controller_are_scriptable ... ok
-test class_tests::effect_and_decal_classes_hold_roblox_properties_and_references ... ok
 test class_tests::gui_classes_are_scriptable_and_report_absolute_geometry ... ok
 test class_tests::host_gui_signals_reach_cpp_listeners ... ok
-test class_tests::http_service_json_guid_and_url_encoding ... ok
 test class_tests::mirror_properties_are_saved_from_cpp ... ok
+test class_tests::http_service_json_guid_and_url_encoding ... ok
 test class_tests::network_controls_and_grade_round_trip_from_cpp ... ok
 test class_tests::part_markers_persist_from_cpp ... ok
 test class_tests::particle_emitter_counts_emitted_and_rated_particles ... ok
@@ -88,6 +87,7 @@ test error_text::tests::callback_errors_show_their_cause ... ok
 test error_text::tests::prefix_and_traceback_are_removed ... ok
 test number_format::tests::f32_noise_is_hidden ... ok
 test number_format::tests::matches_c_printf_g ... ok
+test query::cached_domains_follow_reparent_delete_and_append ... ok
 test sdk::tests::checksum_and_unpack ... ok
 test sdk::tests::download_is_off_by_default ... ok
 test sdk::tests::refuses_traversal ... ok
@@ -141,7 +141,7 @@ test tests::vehicle_seats_report_throttle_and_steer ... ok
 test tests::weld_parts_read_back_as_instances_and_survive_renames ... ok
 test tests::workspace_queries_observe_script_writes ... ok
 
-test result: ok. 121 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 146.81s
+test result: ok. 123 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 103.34s
 
    Doc-tests purna_ai
 
