@@ -8,6 +8,6 @@ rayon = "1.10"
 glam="=0.33.12"
 purna_core={path="../purna_core"}
 base64="0.21"
-gltf = {version="1.4", default-features=false,features=["utils","names","KHR_texture_transform"]}
+gltf = {version="1.4", default-features=false,features=["utils","names","extensions","KHR_texture_transform","KHR_materials_emissive_strength"]}
 
 serde_json="1"
