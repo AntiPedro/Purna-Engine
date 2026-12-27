@@ -1049,6 +1049,7 @@ fn mesh_clusters_dense_camera_cost() {
         }
         assert!(red(frame[160 * 480 + 240]));
     }
+    assert!(r.submitted[1] < 150_000, "dense mesh did not simplify");
     times.sort_by(f64::total_cmp);
     prep.sort_by(f64::total_cmp);
     eprintln!(

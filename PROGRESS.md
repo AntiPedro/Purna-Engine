@@ -709,3 +709,7 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - GLB — KHR_texture_transform on base color UVs, removed 300k geometry caps, added project Textures copies and embedded material count. Dense cluster scan, delayed redraw scheduling and frame timing breakdown. CI only, actual user GPU unmeasured.
 
 - Performance baseline — CI moving camera, 850,208 input triangles, 480×320 with shadows and software GPU readback. Compare DENSE_REPORT before and after.
+
+- Dense static meshes — screen-size LOD tiers with bounded alternate-level cache, full-view index reuse and independent cascade invalidation. Isolated cluster and shadow logic in gpu/. See DENSE_REPORT in CI for software Vulkan measurements, no local GPU benchmark.
+
+- Baseline CI 52100628402: median 177.032 ms with readback, 850209 submitted including sky. Original prep counter excluded scene assembly, compare end-to-end time only.

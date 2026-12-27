@@ -29,68 +29,9 @@ struct Packed {
     vertices: Vec<Vertex>,
     indices: Vec<u32>,
 }
-/// Object-space hierarchy over triangle IDs. Leaves reference the original
-/// packed vertices so seams, UV sets and material boundaries stay intact.
-struct Cluster {
-    center: Vec3,
-    half: Vec3,
-    children: Option<Box<[Cluster; 2]>>,
-    triangles: Vec<usize>,
-}
-impl Cluster {
-    fn build(mesh: &Packed, mut ids: Vec<usize>) -> Self {
-        let point = |i: usize| Vec3::from(mesh.vertices[mesh.indices[i] as usize].p);
-        let mut lo = Vec3::splat(f32::INFINITY);
-        let mut hi = -lo;
-        for &id in &ids {
-            for j in 0..3 {
-                let p = point(3 * id + j);
-                lo = lo.min(p);
-                hi = hi.max(p);
-            }
-        }
-        let center = (lo + hi) * 0.5;
-        let half = (hi - lo) * 0.5 + Vec3::splat(0.0001);
-        let children = if ids.len() > 128 {
-            let axis = if half.x >= half.y && half.x >= half.z {
-                0
-            } else if half.y >= half.z {
-                1
-            } else {
-                2
-            };
-            let mid = ids.len() / 2;
-            let coord =
-                |i: usize| point(i * 3)[axis] + point(i * 3 + 1)[axis] + point(i * 3 + 2)[axis];
-            ids.select_nth_unstable_by(mid, |&a, &b| coord(a).total_cmp(&coord(b)).then(a.cmp(&b)));
-            let right = ids.split_off(mid);
-            Some(Box::new([
-                Self::build(mesh, std::mem::take(&mut ids)),
-                Self::build(mesh, right),
-            ]))
-        } else {
-            None
-        };
-        Self {
-            center,
-            half,
-            children,
-            triangles: ids,
-        }
-    }
-    fn gather(&self, clip: Mat4, out: &mut Vec<usize>) {
-        if !visible(clip * Mat4::from_translation(self.center), self.half) {
-            return;
-        }
-        if let Some(pair) = &self.children {
-            for node in pair.iter() {
-                node.gather(clip, out);
-            }
-        } else {
-            out.extend_from_slice(&self.triangles);
-        }
-    }
-}
+mod clusters;
+mod shadows;
+use clusters::Cluster;
 /// Planar coordinates for triangles that have none, chosen by the face normal.
 fn box_uv(p: [f32; 3], n: [f32; 3]) -> [f32; 2] {
     let [x, y, z] = n.map(f32::abs);
@@ -103,52 +44,6 @@ fn box_uv(p: [f32; 3], n: [f32; 3]) -> [f32; 2] {
     }
 }
 impl Packed {
-    /// Cluster dense static meshes in object space. Shared seams move together,
-    /// while corners retain their own material, normal and texture coordinates.
-    fn coarse(self, level: u8) -> Self {
-        if level == 0 || self.indices.len() < 1536 {
-            return self;
-        }
-        let mut min = Vec3::splat(f32::INFINITY);
-        let mut max = Vec3::splat(f32::NEG_INFINITY);
-        for v in &self.vertices {
-            min = min.min(Vec3::from(v.p));
-            max = max.max(Vec3::from(v.p));
-        }
-        let extent = (max - min).max_element();
-        if !extent.is_finite() || extent <= 1e-6 {
-            return self;
-        }
-        let cells = if level == 1 { 32. } else { 12. };
-        let mut representatives = std::collections::HashMap::new();
-        let moved: Vec<_> = self
-            .vertices
-            .iter()
-            .map(|v| {
-                let k = ((Vec3::from(v.p) - min) * (cells / extent))
-                    .round()
-                    .as_ivec3();
-                *representatives.entry(k).or_insert(v.p)
-            })
-            .collect();
-        let mut corners = Vec::new();
-        for triangle in self.indices.as_chunks::<3>().0 {
-            let [a, b, c] = (*triangle).map(|i| moved[i as usize]);
-            if a == b || b == c || a == c {
-                continue;
-            }
-            for &i in triangle {
-                let mut vertex = self.vertices[i as usize];
-                vertex.p = moved[i as usize];
-                corners.push(vertex);
-            }
-        }
-        if corners.is_empty() || corners.len() >= self.indices.len() {
-            return self;
-        }
-        Self::build(corners.into_iter())
-    }
-
     fn from_mesh(mesh: &purna_render::Mesh) -> Self {
         Self::build(
             mesh.positions
@@ -510,7 +405,7 @@ struct Prepared {
     shadow_ranges: [std::ops::Range<usize>; 4],
     scene_end: usize,
     /// The shadow maps must be redrawn for this preparation.
-    shadows_dirty: bool,
+    shadows_dirty: [bool; 4],
     transparent: Option<usize>,
 }
 /// GPU scene and persistent draw input cache.
@@ -556,7 +451,7 @@ pub struct Renderer {
     pub cpu_ms: [f64; 4],
     display: Vec<Option<(Mat4, Mat4)>>,
     /// Model revision, cascades and shadow toggle that the shadow maps currently hold.
-    shadow_key: Option<(u64, [Mat4; 4], bool, bool)>,
+    shadow_key: Option<shadows::State>,
     /// Packed imported meshes, keyed by geometry pointer. Packing hashes every vertex.
     clusters: std::collections::HashMap<PackedKey, Cluster>,
     pub cluster_triangles: [usize; 2],
@@ -1300,11 +1195,9 @@ impl Renderer {
                             .as_ref()
                             .is_some_and(|a| a.rig.is_some())
                     {
-                        return match on_screen(i) {
-                            Some(p) if p < 12. => 2,
-                            Some(p) if p < 40. => 1,
-                            _ => 0,
-                        };
+                        return on_screen(i).map_or(0, |radius| {
+                            lod::mesh_level(world.geometry[i].as_ref().unwrap().len() / 3, radius)
+                        });
                     }
                     let round = matches!(world.shapes[i], 1 | 2);
                     if !detail
@@ -1349,7 +1242,17 @@ impl Renderer {
                         world.geometry[i]
                             .as_ref()
                             .map_or(0, |g| std::sync::Arc::as_ptr(g) as usize),
-                        clustered(i).then_some(i),
+                        (clustered(i)
+                            && !lod::inside_view(
+                                vp * self
+                                    .display
+                                    .get(i)
+                                    .copied()
+                                    .flatten()
+                                    .map_or(world.transforms[i], |p| p.0),
+                                world.local_half(i),
+                            ))
+                        .then_some(i),
                     )
                 })
                 .collect();
@@ -1591,15 +1494,22 @@ impl Renderer {
                 begin..batches.len()
             };
             let scene_end = append(order, true, vp, 0).end;
+            self.cpu_ms[1] = start.elapsed().as_secs_f64() * 1000.;
             let start = Instant::now();
             // Interpolated and skinned poses change without a new model revision.
-            let shadow_key = (model.revision(), cascades, shadows, self.streaming);
+            let shadow_key = shadows::State {
+                revision: model.revision(),
+                cascades,
+                enabled: shadows,
+                streaming: self.streaming,
+                levels,
+            };
             let posed = !self.display.is_empty() || self.skin.is_some();
-            let shadows_dirty = posed || self.shadow_key != Some(shadow_key);
+            let shadows_dirty = shadow_key.dirty(self.shadow_key.as_ref(), posed);
             let mut cascade_index = 0;
             let shadow_ranges = cascades.map(|matrix| {
                 cascade_index += 1;
-                if !shadows || !shadows_dirty {
+                if !shadows || !shadows_dirty[cascade_index - 1] {
                     return 0..0;
                 }
                 // The hierarchy's world boxes are tight enough for casters.
@@ -1689,7 +1599,9 @@ impl Renderer {
             });
             // A map drawn from a transient pose must not be reused once the pose is gone.
             self.shadow_key = (!posed).then_some(shadow_key);
-            // Retain only packed versions used by this frame when streaming.
+            // Retain active versions plus a bounded allowance for alternate mesh
+            // detail levels. Crossing a distance threshold should not rebuild
+            // the same high-poly asset on every return trip.
             // The original geometry stays in the project, including for collision.
             let resident: std::collections::HashSet<_> = mesh_spans
                 .keys()
@@ -1698,8 +1610,23 @@ impl Renderer {
                 })
                 .collect();
             self.clusters.retain(|key, _| resident.contains(key));
-            self.packed.retain(|key, (g, _)| {
-                (streaming.is_none() && g.is_none()) || resident.contains(key)
+            let active: std::collections::HashSet<_> =
+                resident.iter().map(|&(ptr, look, _)| (ptr, look)).collect();
+            let mut spare = 64_usize << 20;
+            self.packed.retain(|key, (g, mesh)| {
+                if (streaming.is_none() && g.is_none()) || resident.contains(key) {
+                    return true;
+                }
+                if g.is_none() || !active.contains(&(key.0, key.1)) {
+                    return false;
+                }
+                let bytes = mesh.vertices.capacity() * std::mem::size_of::<Vertex>()
+                    + mesh.indices.capacity() * std::mem::size_of::<u32>();
+                if bytes > spare {
+                    return false;
+                }
+                spare -= bytes;
+                true
             });
             let previous = self
                 .prepared
@@ -1776,10 +1703,10 @@ impl Renderer {
                 c.encode(&mut enc, cmd);
             }
         }
-        let mut reuse_shadows = reuse || !prepared.shadows_dirty;
+        let mut redraw = prepared.shadows_dirty.map(|dirty| dirty && !reuse);
         if let (Some(s), Some(offset)) = (&self.skin, prepared.skin_offset) {
             s.encode(&mut enc, buffer, offset);
-            reuse_shadows = false;
+            redraw = [true; 4];
         }
         if let Some(ms) = self.timer.as_mut().and_then(|t| t.poll(q)) {
             self.passes = Some(ms);
@@ -1790,17 +1717,23 @@ impl Renderer {
             .as_mut()
             .filter(|t| measure && t.pending.is_none());
         let start = Instant::now();
-        let layers = if reuse_shadows { 1 } else { 4 };
-        for layer in 0..layers {
+        // Keep one empty timing pass when every cascade is cached.
+        let first = redraw.iter().position(|&v| v).unwrap_or(0);
+        let last = redraw.iter().rposition(|&v| v).unwrap_or(0);
+        for (layer, &dirty) in redraw.iter().enumerate() {
+            if !dirty && layer != first {
+                continue;
+            }
+            let reuse_shadows = !dirty;
             let mut pass = enc.begin_render_pass(&RenderPassDescriptor {
                 label: Some("sun depth"),
                 timestamp_writes: timer
                     .as_ref()
-                    .filter(|_| layer == 0 || layer + 1 == layers)
+                    .filter(|_| layer == first || layer == last)
                     .map(|t| RenderPassTimestampWrites {
                         query_set: &t.set,
-                        beginning_of_pass_write_index: (layer == 0).then_some(0),
-                        end_of_pass_write_index: (layer + 1 == layers).then_some(1),
+                        beginning_of_pass_write_index: (layer == first).then_some(0),
+                        end_of_pass_write_index: (layer == last).then_some(1),
                     }),
                 color_attachments: &[],
                 depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {

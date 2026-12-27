@@ -33,3 +33,50 @@ fn coarser_meshes_for_smaller_parts() {
         assert!(counts[0] > counts[1] && counts[1] > counts[2], "{counts:?}");
     }
 }
+
+/// Dense static mesh levels keep the cell width near one to two screen pixels.
+/// Preserve existing small-mesh thresholds, including the two legacy levels.
+pub(super) fn mesh_level(triangles: usize, radius: f32) -> u8 {
+    if radius < 12. {
+        2
+    } else if radius < 40. {
+        1
+    } else if triangles >= 80_000 && radius < 80. {
+        3
+    } else if triangles >= 160_000 && radius < 160. {
+        4
+    } else if triangles >= 500_000 && radius < 320. {
+        5
+    } else {
+        0
+    }
+}
+pub(super) fn mesh_cells(level: u8) -> f32 {
+    match level {
+        1 => 32.,
+        2 => 12.,
+        3 => 80.,
+        4 => 160.,
+        5 => 320.,
+        _ => unreachable!(),
+    }
+}
+/// A fully contained box needs no per-triangle remap. Its original index
+/// range can be instanced and reused by every shadow pass.
+pub(super) fn inside_view(m: glam::Mat4, half: glam::Vec3) -> bool {
+    let [x, y, z, w] = [0, 1, 2, 3].map(|i| m.row(i));
+    [w + x, w - x, w + y, w - y, z, w - z]
+        .iter()
+        .all(|p| p.w >= p.truncate().abs().dot(half))
+}
+#[test]
+fn dense_screen_budget_and_frustum_edges() {
+    assert_eq!(
+        [60., 120., 240., 500.].map(|p| mesh_level(850_286, p)),
+        [3, 4, 5, 0]
+    );
+    assert_eq!(mesh_level(30_000, 120.), 0);
+    let m = glam::Mat4::from_translation(glam::Vec3::Z * 0.5);
+    assert!(inside_view(m, glam::Vec3::splat(0.2)));
+    assert!(!inside_view(m, glam::Vec3::splat(1.2)));
+}
