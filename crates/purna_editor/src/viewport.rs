@@ -291,6 +291,12 @@ impl Editor {
             } else {
                 text
             };
+            let [drawn, total] = scene.cluster_triangles;
+            let text = if total > 0 {
+                format!("{text}\nMesh triangles {drawn} / {total}")
+            } else {
+                text
+            };
             let graph = v.profile && !v.samples.is_empty();
             let text = if graph {
                 let (p95, peak) = summary_ms(&v.samples);

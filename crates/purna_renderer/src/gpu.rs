@@ -29,6 +29,68 @@ struct Packed {
     vertices: Vec<Vertex>,
     indices: Vec<u32>,
 }
+/// Object-space hierarchy over triangle IDs. Leaves reference the original
+/// packed vertices so seams, UV sets and material boundaries stay intact.
+struct Cluster {
+    center: Vec3,
+    half: Vec3,
+    children: Option<Box<[Cluster; 2]>>,
+    triangles: Vec<usize>,
+}
+impl Cluster {
+    fn build(mesh: &Packed, mut ids: Vec<usize>) -> Self {
+        let point = |i: usize| Vec3::from(mesh.vertices[mesh.indices[i] as usize].p);
+        let mut lo = Vec3::splat(f32::INFINITY);
+        let mut hi = -lo;
+        for &id in &ids {
+            for j in 0..3 {
+                let p = point(3 * id + j);
+                lo = lo.min(p);
+                hi = hi.max(p);
+            }
+        }
+        let center = (lo + hi) * 0.5;
+        let half = (hi - lo) * 0.5 + Vec3::splat(0.0001);
+        let children = if ids.len() > 128 {
+            let axis = if half.x >= half.y && half.x >= half.z {
+                0
+            } else if half.y >= half.z {
+                1
+            } else {
+                2
+            };
+            let mid = ids.len() / 2;
+            let coord =
+                |i: usize| point(i * 3)[axis] + point(i * 3 + 1)[axis] + point(i * 3 + 2)[axis];
+            ids.select_nth_unstable_by(mid, |&a, &b| coord(a).total_cmp(&coord(b)).then(a.cmp(&b)));
+            let right = ids.split_off(mid);
+            Some(Box::new([
+                Self::build(mesh, std::mem::take(&mut ids)),
+                Self::build(mesh, right),
+            ]))
+        } else {
+            None
+        };
+        Self {
+            center,
+            half,
+            children,
+            triangles: ids,
+        }
+    }
+    fn gather(&self, clip: Mat4, out: &mut Vec<usize>) {
+        if !visible(clip * Mat4::from_translation(self.center), self.half) {
+            return;
+        }
+        if let Some(pair) = &self.children {
+            for node in pair.iter() {
+                node.gather(clip, out);
+            }
+        } else {
+            out.extend_from_slice(&self.triangles);
+        }
+    }
+}
 /// Planar coordinates for triangles that have none, chosen by the face normal.
 fn box_uv(p: [f32; 3], n: [f32; 3]) -> [f32; 2] {
     let [x, y, z] = n.map(f32::abs);
@@ -482,6 +544,8 @@ pub struct Renderer {
     /// Model revision, cascades and shadow toggle that the shadow maps currently hold.
     shadow_key: Option<(u64, [Mat4; 4], bool, bool)>,
     /// Packed imported meshes, keyed by geometry pointer. Packing hashes every vertex.
+    clusters: std::collections::HashMap<PackedKey, Cluster>,
+    pub cluster_triangles: [usize; 2],
     packed: std::collections::HashMap<PackedKey, PackedEntry>,
     textures: textures::Textures,
     prepared: Option<Prepared>,
@@ -770,6 +834,8 @@ impl Renderer {
             cpu_ms: [0.; 4],
             display: Vec::new(),
             shadow_key: None,
+            clusters: Default::default(),
+            cluster_triangles: [0; 2],
             packed: Default::default(),
             textures,
             sea: None,
@@ -942,6 +1008,7 @@ impl Renderer {
         if self.textures.set_root(root) {
             self.prepared = None;
             self.packed.clear();
+            self.clusters.clear();
         }
     }
     pub fn draw(
@@ -1235,6 +1302,23 @@ impl Renderer {
                     on_screen(i).map_or(0, |size| lod::level(world.shapes[i], size))
                 })
                 .collect();
+            let enabled = purna_core::gui::flag(model, lighting_node, "ClusterCulling", true);
+            let clustered = |i: usize| {
+                enabled
+                    && world.colors[i][3] >= 1.
+                    && world.geometry[i].as_ref().is_some_and(|g| {
+                        g.len() >= 1536
+                            && !self
+                                .skin
+                                .as_ref()
+                                .is_some_and(|s| std::sync::Arc::ptr_eq(g, &s.geometry))
+                    })
+                    && model.class(world.ids[i]) == Some(C::MeshPart)
+                    && !world.looks[i]
+                        .asset
+                        .as_ref()
+                        .is_some_and(|a| a.rig.is_some())
+            };
             let batch_key = |i: usize| {
                 (
                     if model.water.flows.contains_key(&world.ids[i]) {
@@ -1249,6 +1333,7 @@ impl Renderer {
                     world.geometry[i]
                         .as_ref()
                         .map_or(0, |g| std::sync::Arc::as_ptr(g) as usize),
+                    clustered(i).then_some(i),
                 )
             };
             let distance = |i: usize| {
@@ -1275,7 +1360,10 @@ impl Renderer {
             let mut indices = vec![0u32, 1, 2];
             let mut skin_offset = None;
             let mut mesh_spans = std::collections::HashMap::new();
-            let mut append = |list: Vec<usize>, scene: bool| {
+            let mut remaps = std::collections::HashMap::new();
+            let mut selected = Vec::new();
+            self.cluster_triangles = [0; 2];
+            let mut append = |list: Vec<usize>, scene: bool, clip: Mat4, pass: usize| {
                 let begin = batches.len();
                 let mut previous = None;
 
@@ -1292,107 +1380,140 @@ impl Renderer {
                         previous = None;
                     }
                     if previous != Some(current) {
-                        let verts = mesh_spans.entry(current).or_insert_with(|| {
-                            let geometry = world.geometry[i].as_ref();
-                            let look = &world.looks[i];
-                            let key = (
-                                geometry.map_or(world.shapes[i], |g| {
-                                    std::sync::Arc::as_ptr(g) as usize
-                                }),
-                                look.key(),
-                                current.1,
-                            );
-                            let cached = self.packed.get(&key).map(|e| e.1.clone());
-                            let custom;
-                            let packed: &Packed = if let Some(flow) =
-                                model.water.flows.get(&world.ids[i])
-                            {
-                                custom = std::sync::Arc::new(flow_mesh(
-                                    flow,
-                                    world.transforms[i].inverse(),
-                                    model,
-                                    world.ids[i],
-                                ));
-                                &custom
-                            } else if world.materials[i] == 100. {
-                                &PREVIEW_WATER
-                            } else if let Some(found) = cached {
-                                custom = found;
-                                &custom
-                            } else if look.is_plain() {
-                                match geometry {
-                                    Some(g) => {
-                                        let mesh = mesh::flat(g.to_vec());
-                                        custom = std::sync::Arc::new(
-                                            Packed::from_mesh(&mesh).coarse(current.1),
-                                        );
-                                        self.packed.insert(key, (Some(g.clone()), custom.clone()));
-                                        &custom
+                        let verts = mesh_spans
+                            .entry((current, if current.4.is_some() { pass } else { 0 }))
+                            .or_insert_with(|| {
+                                let geometry = world.geometry[i].as_ref();
+                                let look = &world.looks[i];
+                                let key = (
+                                    geometry.map_or(world.shapes[i], |g| {
+                                        std::sync::Arc::as_ptr(g) as usize
+                                    }),
+                                    look.key(),
+                                    current.1,
+                                );
+                                let cached = self.packed.get(&key).map(|e| e.1.clone());
+                                let custom;
+                                let packed: &Packed = if let Some(flow) =
+                                    model.water.flows.get(&world.ids[i])
+                                {
+                                    custom = std::sync::Arc::new(flow_mesh(
+                                        flow,
+                                        world.transforms[i].inverse(),
+                                        model,
+                                        world.ids[i],
+                                    ));
+                                    &custom
+                                } else if world.materials[i] == 100. {
+                                    &PREVIEW_WATER
+                                } else if let Some(found) = cached {
+                                    custom = found;
+                                    &custom
+                                } else if look.is_plain() {
+                                    match geometry {
+                                        Some(g) => {
+                                            let mesh = mesh::flat(g.to_vec());
+                                            custom = std::sync::Arc::new(
+                                                Packed::from_mesh(&mesh).coarse(current.1),
+                                            );
+                                            self.packed
+                                                .insert(key, (Some(g.clone()), custom.clone()));
+                                            &custom
+                                        }
+                                        None if current.1 == 0 => &PACKED[world.shapes[i]],
+                                        None => {
+                                            &PACKED_COARSE[world.shapes[i] - 1]
+                                                [usize::from(current.1) - 1]
+                                        }
                                     }
-                                    None if current.1 == 0 => &PACKED[world.shapes[i]],
-                                    None => {
-                                        &PACKED_COARSE[world.shapes[i] - 1]
-                                            [usize::from(current.1) - 1]
+                                } else {
+                                    let layers: Vec<u8> = look
+                                        .asset
+                                        .iter()
+                                        .flat_map(|a| &a.textures)
+                                        .map(|t| self.textures.layer(d, q, t))
+                                        .collect();
+                                    let maps: Vec<_> = look
+                                        .maps
+                                        .iter()
+                                        .map(|map| {
+                                            let image = map
+                                                .image
+                                                .clone()
+                                                .or_else(|| self.textures.file(&map.file));
+                                            let layer = image.map_or(0, |bytes| {
+                                                self.textures.layer(d, q, &bytes)
+                                            });
+                                            (map, layer)
+                                        })
+                                        .collect();
+                                    let flat;
+                                    let mesh = match geometry {
+                                        Some(g) => {
+                                            flat = mesh::flat(g.to_vec());
+                                            &flat
+                                        }
+                                        None => &mesh::PRIMITIVES[world.shapes[i]],
+                                    };
+                                    custom = std::sync::Arc::new(
+                                        Packed::styled(mesh, look.asset.as_deref(), &layers, &maps)
+                                            .coarse(current.1),
+                                    );
+                                    self.packed.insert(key, (geometry.cloned(), custom.clone()));
+                                    &custom
+                                };
+                                let start = indices.len() as u32;
+                                let base = self.vertices.len() as u32;
+                                if let (Some(g), Some(s)) = (geometry, &self.skin) {
+                                    if std::sync::Arc::ptr_eq(g, &s.geometry) {
+                                        // Unindexed, in the compute shader's corner order.
+                                        skin_offset = Some(
+                                            u64::from(base) * std::mem::size_of::<Vertex>() as u64,
+                                        );
+                                        let corners: Vec<Vertex> = packed
+                                            .indices
+                                            .iter()
+                                            .map(|&index| packed.vertices[index as usize])
+                                            .collect();
+                                        s.prime(q, bytemuck::cast_slice(&corners));
+                                        indices.extend(base..base + corners.len() as u32);
+                                        self.vertices.extend(corners);
+                                        return start..indices.len() as u32;
                                     }
                                 }
-                            } else {
-                                let layers: Vec<u8> = look
-                                    .asset
-                                    .iter()
-                                    .flat_map(|a| &a.textures)
-                                    .map(|t| self.textures.layer(d, q, t))
-                                    .collect();
-                                let maps: Vec<_> = look
-                                    .maps
-                                    .iter()
-                                    .map(|map| {
-                                        let image = map
-                                            .image
-                                            .clone()
-                                            .or_else(|| self.textures.file(&map.file));
-                                        let layer = image
-                                            .map_or(0, |bytes| self.textures.layer(d, q, &bytes));
-                                        (map, layer)
-                                    })
-                                    .collect();
-                                let flat;
-                                let mesh = match geometry {
-                                    Some(g) => {
-                                        flat = mesh::flat(g.to_vec());
-                                        &flat
+                                if current.4.is_some() && packed.indices.len() >= 1536 {
+                                    let count = packed.indices.len() / 3;
+                                    let tree = self.clusters.entry(key).or_insert_with(|| {
+                                        Cluster::build(packed, (0..count).collect())
+                                    });
+                                    selected.clear();
+                                    tree.gather(clip * m, &mut selected);
+                                    if scene {
+                                        self.cluster_triangles[0] += selected.len();
+                                        self.cluster_triangles[1] += count;
                                     }
-                                    None => &mesh::PRIMITIVES[world.shapes[i]],
-                                };
-                                custom = std::sync::Arc::new(
-                                    Packed::styled(mesh, look.asset.as_deref(), &layers, &maps)
-                                        .coarse(current.1),
-                                );
-                                self.packed.insert(key, (geometry.cloned(), custom.clone()));
-                                &custom
-                            };
-                            let start = indices.len() as u32;
-                            let base = self.vertices.len() as u32;
-                            if let (Some(g), Some(s)) = (geometry, &self.skin) {
-                                if std::sync::Arc::ptr_eq(g, &s.geometry) {
-                                    // Unindexed, in the compute shader's corner order.
-                                    skin_offset = Some(
-                                        u64::from(base) * std::mem::size_of::<Vertex>() as u64,
-                                    );
-                                    let corners: Vec<Vertex> = packed
-                                        .indices
-                                        .iter()
-                                        .map(|&index| packed.vertices[index as usize])
-                                        .collect();
-                                    s.prime(q, bytemuck::cast_slice(&corners));
-                                    indices.extend(base..base + corners.len() as u32);
-                                    self.vertices.extend(corners);
+                                    // Restore source order for coplanar faces. Upload each used vertex
+                                    // only once across the camera and all four shadow cascades.
+                                    selected.sort_unstable();
+                                    let remap = remaps
+                                        .entry(key)
+                                        .or_insert_with(|| vec![u32::MAX; packed.vertices.len()]);
+                                    for &tri in &selected {
+                                        for &idx in &packed.indices[tri * 3..tri * 3 + 3] {
+                                            let slot = &mut remap[idx as usize];
+                                            if *slot == u32::MAX {
+                                                *slot = self.vertices.len() as u32;
+                                                self.vertices.push(packed.vertices[idx as usize]);
+                                            }
+                                            indices.push(*slot);
+                                        }
+                                    }
                                     return start..indices.len() as u32;
                                 }
-                            }
-                            self.vertices.extend_from_slice(&packed.vertices);
-                            indices.extend(packed.indices.iter().map(|index| base + index));
-                            start..indices.len() as u32
-                        });
+                                self.vertices.extend_from_slice(&packed.vertices);
+                                indices.extend(packed.indices.iter().map(|index| base + index));
+                                start..indices.len() as u32
+                            });
                         let at = instances.len() as u32;
                         batches.push((verts.clone(), at..at));
                         previous = Some(current);
@@ -1431,13 +1552,15 @@ impl Renderer {
                 }
                 begin..batches.len()
             };
-            let scene_end = append(order, true).end;
+            let scene_end = append(order, true, vp, 0).end;
             let start = Instant::now();
             // Interpolated and skinned poses change without a new model revision.
             let shadow_key = (model.revision(), cascades, shadows, self.streaming);
             let posed = !self.display.is_empty() || self.skin.is_some();
             let shadows_dirty = posed || self.shadow_key != Some(shadow_key);
+            let mut cascade_index = 0;
             let shadow_ranges = cascades.map(|matrix| {
+                cascade_index += 1;
                 if !shadows || !shadows_dirty {
                     return 0..0;
                 }
@@ -1450,7 +1573,7 @@ impl Renderer {
                         && on_screen(i).is_some()
                 });
                 list.sort_unstable_by_key(|&i| batch_key(i));
-                append(list, false)
+                append(list, false, matrix, cascade_index)
             });
             self.cpu_ms[2] = start.elapsed().as_secs_f64() * 1000.;
             let data = bytemuck::cast_slice(&self.vertices);
@@ -1532,10 +1655,11 @@ impl Renderer {
             // The original geometry stays in the project, including for collision.
             let resident: std::collections::HashSet<_> = mesh_spans
                 .keys()
-                .map(|&(shape, level, look, geometry)| {
+                .map(|&((shape, level, look, geometry, _), _)| {
                     (if geometry == 0 { shape } else { geometry }, look, level)
                 })
                 .collect();
+            self.clusters.retain(|key, _| resident.contains(key));
             self.packed.retain(|key, (g, _)| {
                 (streaming.is_none() && g.is_none()) || resident.contains(key)
             });

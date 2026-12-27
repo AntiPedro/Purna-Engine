@@ -934,3 +934,40 @@ fn indirect_side_bounce_responds_to_range_and_emitter_motion() {
         .unwrap();
     assert_eq!(pixel(&m), short);
 }
+
+#[test]
+fn mesh_clusters_keep_pixels_and_reduce_visible_triangles() {
+    let Some(g) = gpu() else { return };
+    let mut m = empty_scene();
+    let id = red_part(&mut m, C::MeshPart, [0., 0., 8.], [1.; 3]);
+    let mut corners = Vec::new();
+    for i in -256..256 {
+        let x = i as f32 * 0.2;
+        let t = [[x, -1., 0.], [x + 0.19, -1., 0.], [x, 1., 0.]];
+        corners.extend(t);
+        corners.extend(t.into_iter().rev());
+    }
+    m.set_geometry(id, corners.into()).unwrap();
+    let l = m.service(C::Lighting);
+    let mut r = Renderer::new(&g.d);
+    for x in [0., 30., -30.] {
+        let camera = Camera {
+            eye: Vec3::new(x, 0., 0.),
+            ..test_camera()
+        };
+        m.set_property(l, "ClusterCulling", Value::Bool(false))
+            .unwrap();
+        let full = render(&g, &mut r, &m, camera, [128, 96]);
+        let total = r.submitted[1];
+        assert!(full.iter().any(|&p| red(p)));
+        m.set_property(l, "ClusterCulling", Value::Bool(true))
+            .unwrap();
+        let compact = render(&g, &mut r, &m, camera, [128, 96]);
+        assert_eq!(
+            full.iter().filter(|&&p| red(p)).count(),
+            compact.iter().filter(|&&p| red(p)).count()
+        );
+        assert!(full == compact);
+        assert!(r.submitted[1] < total, "{} / {}", r.submitted[1], total);
+    }
+}

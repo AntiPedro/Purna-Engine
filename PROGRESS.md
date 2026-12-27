@@ -697,3 +697,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - FPS / GPU → Kare süresi geçmişi son 120 karenin aktif süresini gösterir. P95 karelerin %95’inin aşmadığı süre, Max en uzun süredir. Boşta bekleme dahil değildir.
 
 - Graphics 1 — configurable multi-direction single bounce and nearest oriented bounds for reflection candidates. GPU side-light, C++ and project tests. Still 32 proxy shapes, no multi-bounce GI. Next geometry streaming. CI only.
+
+- Geometry — CPU triangle hierarchy for dense opaque static MeshParts. Compacts visible vertices across camera and cascades, CI pixel comparison and C++ switch. No disk paging or GPU-driven LOD yet.

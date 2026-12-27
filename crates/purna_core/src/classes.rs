@@ -2126,6 +2126,7 @@ const LIGHTING_PROPS: &[PropDef] = &[
     num("IndirectRadius", "Graphics", 32.),
     num("IndirectIntensity", "Graphics", 1.),
     p("LevelOfDetail", "Graphics", PropKind::Bool(true)),
+    p("ClusterCulling", "Graphics", PropKind::Bool(true)),
     num("ReflectionSamples", "Appearance", 1.),
     num("EnvironmentSpecularScale", "Appearance", 1.),
     p("ShadowSoftness", "Appearance", PropKind::Number(0.6)),

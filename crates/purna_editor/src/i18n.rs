@@ -188,6 +188,7 @@ pub fn tr(key: &str) -> &str {
         "IndirectSamples" => "Dolaylı ışık örnekleri",
         "IndirectRadius" => "Dolaylı ışık menzili",
         "IndirectIntensity" => "Dolaylı ışık gücü",
+        "ClusterCulling" => "Geometri kümelerini ele",
         "IndirectLighting" => "Dolaylı ışık",
         "ReflectionsEnabled" => "Yansımalar",
         "Project files" => "Proje dosyaları",

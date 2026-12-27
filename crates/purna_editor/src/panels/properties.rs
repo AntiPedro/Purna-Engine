@@ -1360,6 +1360,10 @@ fn lighting_presets_round_trip_and_undo() -> Result<()> {
         Some(&Value::Number(5.))
     );
     assert_eq!(
+        saved.property(saved.service(C::Lighting), "ClusterCulling"),
+        Some(&Value::Bool(true))
+    );
+    assert_eq!(
         saved.property(saved.service(C::Lighting), "ReflectionSamples"),
         Some(&Value::Number(7.))
     );

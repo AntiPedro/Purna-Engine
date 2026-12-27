@@ -1309,3 +1309,17 @@ fn cpp_indirect_light_controls() {
     );
     assert_eq!(play(src, 0.), ["5 48 2"]);
 }
+
+#[test]
+fn cpp_mesh_cluster_control() {
+    let src = cpp!(
+        r#"
+ auto l=service("Lighting");
+ check(flag(l,"ClusterCulling"));
+ l["ClusterCulling"]=false;
+ check(!flag(l,"ClusterCulling"));
+ P("ok");
+ "#
+    );
+    assert_eq!(play(src, 0.), ["ok"]);
+}
