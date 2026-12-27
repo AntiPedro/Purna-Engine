@@ -162,4 +162,6 @@ Su yatağını araziden otomatik çıkarmaz.
 
 C++20 içinde mevcut Su nesnesinde `water["TerrainFlow"] = true;`, `water["SpreadDistance"] = 28;` ve `water["SpreadSpeed"] = 6;` ayarlanabilir. Ayarlar projeyle kaydolur. Hücreler yalnızca Play sırasında yaşar.
 
-Her kaynakta en çok 64 × 64 hücre kullanılır. Çok ince engeller örnekler arasına düşebilir. Sabit çarpışma yüzeyleri yarım saniyede bir örneklenir. Her konumda tek zemin yüksekliği vardır. Köprü altları, zeminsiz boşluklar, serbest düşen şelaleler ve ayrı kaynakların birleşmesi modellenmez.
+Her kaynakta en çok 64 × 64 hücre kullanılır. Çok ince engeller örnekler arasına düşebilir. Sabit çarpışma yüzeyleri yarım saniyede bir örneklenir. Her konumda tek zemin yüksekliği vardır. Köprü altları, zeminsiz boşluklar,  ayrı kaynakların birleşmesi modellenmez.
+
+Yüksek basamaklarda su alt yüzeye düşene kadar havadaki hacim ayrıca tutulur. Düşüşü görmek için kaynağın altına yüksek bir platform ve bitişiğine daha alçak bir zemin koy. Yükseklik farkı iki hücre genişliğini geçsin. Özellikler → Akış yönlerini göster ile Play sırasında sarı yön oklarını açabilirsin. İstatistiklerde ıslak hücre sayısı, havadaki su dahil toplam hacim ve hesap süresi görünür.

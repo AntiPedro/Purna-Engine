@@ -685,3 +685,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Water — bounded underwater absorption and lighting, directional swells, foam from compression and impacts, currents for swimming and buoyancy, River preset. CI captures surface/interior images. No local build or tests per request. Check shoreline and camera transitions on Windows.
 
 - TerrainFlow / Yamaç — opt-in Play height grid over fixed colliders, conservative downhill transfer, barriers, local drag/swimming/immersion and dynamic surface. Tests cover ramp, bypass, dam, deletion, off-source drawing and C++ properties. CI only. Limits and manual scene in docs/Studio.tr.md.
+
+- Terrain flow follow-up — timed waterfall sheets, landing foam, swell and wakes, editor arrows and flow timing/volume. Added flight-time and mass regression. CI only, no local build.

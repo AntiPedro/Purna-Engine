@@ -6,6 +6,7 @@ pub(super) struct Viewport {
     pub stats: bool,
     pub x4: bool,
     pub ocean_preview: bool,
+    pub flow_overlay: bool,
     pub bloom: bool,
     pub grade: bool,
     pub no_shadows: bool,
@@ -165,6 +166,43 @@ impl Editor {
                 painter.circle_stroke(center, 3., stroke);
             }
         }
+        if v.flow_overlay && !self.full_play {
+            let project = |point: Vec3| {
+                let ndc = vp.project_point3(point);
+                (ndc.is_finite() && (0.0..=1.).contains(&ndc.z)).then(|| {
+                    rect.center() + egui::vec2(ndc.x * rect.width(), -ndc.y * rect.height()) * 0.5
+                })
+            };
+            for g in self.model.water.flows.values() {
+                let stride = g.width.div_ceil(16);
+                for z in (0..g.depth.len() / g.width).step_by(stride) {
+                    for x in (0..g.width).step_by(stride) {
+                        let i = z * g.width + x;
+                        let [vx, vz] = g.velocity[i];
+                        if g.depth[i] < 0.002 || vx.hypot(vz) < 0.03 {
+                            continue;
+                        }
+                        let point = Vec3::new(
+                            g.origin[0] + (x as f32 + 0.5) * g.step[0],
+                            g.bed[i] + g.depth[i],
+                            g.origin[1] + (z as f32 + 0.5) * g.step[1],
+                        );
+                        if let (Some(a), Some(b)) =
+                            (project(point), project(point + Vec3::new(vx, 0., vz)))
+                        {
+                            let dir = b - a;
+                            if rect.contains(a) && dir.length() > 0.1 {
+                                painter.arrow(
+                                    a,
+                                    dir.normalized() * (10. + vx.hypot(vz).min(7.) * 2.),
+                                    egui::Stroke::new(1.6, Color32::from_rgb(255, 219, 95)),
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
         if scene.water_visible() {
             if self.play.is_none() {
                 ui.ctx()
@@ -208,6 +246,31 @@ impl Editor {
             let text = if let Some(play) = &self.play {
                 let [physics, other] = play.sim.frame_ms;
                 format!("{text}\nPhysics {physics:.2} ms  Other sim {other:.2} ms")
+            } else {
+                text
+            };
+            let text = if !self.model.water.flows.is_empty() {
+                let cells = self
+                    .model
+                    .water
+                    .flows
+                    .values()
+                    .map(|g| g.depth.iter().filter(|&&d| d > 0.002).count())
+                    .sum::<usize>();
+                let volume = self
+                    .model
+                    .water
+                    .flows
+                    .values()
+                    .map(|g| g.volume())
+                    .sum::<f32>();
+                format!(
+                    "{text}\n{} {:.2} ms  {} {cells}  {} {volume:.1} stud³",
+                    tr("TerrainFlow"),
+                    self.model.water.flow_ms,
+                    tr("Wet cells"),
+                    tr("Water volume")
+                )
             } else {
                 text
             };

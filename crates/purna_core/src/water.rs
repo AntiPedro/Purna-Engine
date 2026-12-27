@@ -5,6 +5,7 @@ pub struct SurfaceEvents {
     pub waves: Vec<Impact>,
     pub flows: std::collections::BTreeMap<InstanceId, FlowGrid>,
     pub flow_revision: u64,
+    pub flow_ms: f64,
     serial: u64,
     pub seconds: f64,
 }
@@ -114,6 +115,8 @@ pub fn current(m: &crate::DataModel, id: InstanceId) -> [f32; 3] {
 /// Play-only columns, row-major along X. Each holds a depth in studs above the sampled bed.
 #[derive(Clone, Debug)]
 pub struct FlowGrid {
+    pub falls: Vec<Fall>,
+    pub foam: Vec<f32>,
     pub origin: [f32; 2],
     pub step: [f32; 2],
     pub width: usize,
@@ -125,7 +128,25 @@ pub struct FlowGrid {
     pub elapsed: f32,
     pub refresh: f32,
 }
+#[derive(Clone, Debug)]
+pub struct Fall {
+    pub from: usize,
+    pub to: usize,
+    pub depth: f32,
+    pub start: f32,
+    pub age: f32,
+}
+impl Fall {
+    pub fn y(&self, age: f32) -> f32 {
+        self.start - 45. * age * age
+    }
+}
 impl FlowGrid {
+    pub fn volume(&self) -> f32 {
+        (self.depth.iter().sum::<f32>() + self.falls.iter().map(|f| f.depth).sum::<f32>())
+            * self.step[0]
+            * self.step[1]
+    }
     pub fn sample(&self, x: f32, z: f32) -> Option<(f32, f32, [f32; 2])> {
         let a = ((x - self.origin[0]) / self.step[0]).floor();
         let b = ((z - self.origin[1]) / self.step[1]).floor();

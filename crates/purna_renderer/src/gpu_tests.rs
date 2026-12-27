@@ -885,6 +885,8 @@ fn water_flow_outside_source_draws_and_drains() {
     m.water.flows.insert(
         lake,
         purna_core::water::FlowGrid {
+            falls: vec![],
+            foam: vec![0.; 4],
             origin: [-4., 6.],
             step: [4.; 2],
             width: 2,

@@ -8,6 +8,7 @@ pub(super) struct Pool {
 }
 impl World {
     pub(super) fn spread_water(&mut self, d: &mut DataModel, dt: f32) -> bool {
+        let start = std::time::Instant::now();
         let mut changed = false;
         let mut flows = std::mem::take(&mut d.water.flows);
         let before = flows.len();
@@ -47,7 +48,10 @@ impl World {
                     let step = 1. / 30.;
                     while grid.elapsed >= step {
                         grid.elapsed -= step;
-                        if rate > 0. {
+                        if rate > 0.
+                            || !grid.falls.is_empty()
+                            || grid.foam.iter().any(|v| *v > 0.001)
+                        {
                             transport(grid, rate * step);
                             dirty = true;
                         }
@@ -149,6 +153,7 @@ impl World {
             }
         }
         d.water.flows = flows;
+        d.water.flow_ms = start.elapsed().as_secs_f64() * 1000.;
         if dirty {
             d.water.flow_revision = d.water.flow_revision.wrapping_add(1);
         }
@@ -228,6 +233,8 @@ fn new_grid(source: ([f32; 3], [f32; 3], f32)) -> FlowGrid {
         *d = h * overlap(i % width, 0, w) * overlap(i / width, 1, l);
     }
     FlowGrid {
+        falls: vec![],
+        foam: vec![0.; count],
         source,
         origin,
         width,
@@ -244,6 +251,18 @@ fn new_grid(source: ([f32; 3], [f32; 3], f32)) -> FlowGrid {
 /// face, including when all four neighbours are dry and lower.
 fn transport(g: &mut FlowGrid, distance: f32) {
     let mut delta = vec![0.; g.depth.len()];
+    for foam in &mut g.foam {
+        *foam *= 0.91;
+    }
+    g.falls.retain_mut(|f| {
+        f.age += 1. / 30.;
+        if f.y(f.age) > g.bed[f.to] + g.depth[f.to] {
+            return true;
+        }
+        delta[f.to] += f.depth;
+        g.foam[f.to] = (g.foam[f.to] + f.depth * f.age * 15.).min(1.);
+        false
+    });
     for v in &mut g.velocity {
         for a in v {
             *a *= 0.7;
@@ -272,7 +291,17 @@ fn transport(g: &mut FlowGrid, distance: f32) {
             }
             let amount = head.min(g.depth[a]) * (distance / g.step[axis]).min(0.25);
             delta[a] -= amount;
-            delta[b] += amount;
+            if g.bed[a] - level(b) > 2. * g.step[axis] && amount > 0.00001 {
+                g.falls.push(purna_core::water::Fall {
+                    from: a,
+                    to: b,
+                    start: level(a),
+                    depth: amount,
+                    age: 0.,
+                });
+            } else {
+                delta[b] += amount;
+            }
             let speed = sign * amount * 30. * g.step[axis] / g.depth[a].max(0.03);
             for k in [a, b] {
                 g.velocity[k][axis] += 0.15 * speed;
@@ -282,4 +311,22 @@ fn transport(g: &mut FlowGrid, distance: f32) {
     for (d, v) in g.depth.iter_mut().zip(delta) {
         *d = (*d + v).max(0.);
     }
+}
+
+#[test]
+fn waterfall_takes_time_to_land_and_conserves_airborne_volume() {
+    let mut g = new_grid(([0., 7., 0.], [2., 2., 2.], 1.));
+    g.depth.fill(0.);
+    g.bed.fill(0.);
+    g.depth[0] = 1.;
+    g.bed[0] = 6.;
+    g.sill[0] = [6., 10.];
+    transport(&mut g, 0.25);
+    assert_eq!(g.depth[1], 0.);
+    assert_eq!(g.falls.len(), 1);
+    for _ in 0..14 {
+        transport(&mut g, 0.25);
+        assert!((g.volume() - 1.).abs() < 0.0001);
+    }
+    assert!(g.depth[1] > 0. && g.foam[1] > 0.);
 }

@@ -827,6 +827,15 @@ impl Editor {
                 {
                     self.media_controls(ui, id, class, multiple);
                 }
+                if tools && class == C::Water && !multiple {
+                    ui.checkbox(&mut self.viewport.flow_overlay, tr("Show flow arrows"));
+                    if purna_core::gui::flag(&self.model, id, "TerrainFlow", false)
+                        && (!purna_core::gui::flag(&self.model, id, "Anchored", false)
+                            || purna_core::gui::vector(&self.model, id, "Rotation") != [0.; 3])
+                    {
+                        ui.weak(tr("Flow needs a horizontal anchored source"));
+                    }
+                }
                 if tools
                     && class == C::Water
                     && !multiple
@@ -845,6 +854,7 @@ impl Editor {
                         if ui.button(tr("Downhill")).clicked() {
                             for (name, value) in [
                                 ("TerrainFlow", Value::Bool(true)),
+                                ("Anchored", Value::Bool(true)),
                                 ("SpreadSpeed", Value::Number(6.)),
                                 ("SpreadDistance", Value::Number(28.)),
                                 ("WaveHeight", Value::Number(0.18)),

@@ -218,7 +218,16 @@ static PREVIEW_WATER: std::sync::LazyLock<Packed> = std::sync::LazyLock::new(|| 
     Packed::build(corners.into_iter())
 });
 /// Share shoreline heights across adjoining wet cells. Dry columns have no lid.
-fn flow_mesh(g: &purna_core::water::FlowGrid, inv: Mat4) -> Packed {
+fn flow_mesh(
+    g: &purna_core::water::FlowGrid,
+    inv: Mat4,
+    model: &purna_core::DataModel,
+    id: purna_core::InstanceId,
+) -> Packed {
+    let waves = purna_core::water::swell(model, id, model.water.seconds);
+    let speed = purna_core::gui::number(model, id, "RippleSpeed", 12.).clamp(0., 60.);
+    let decay = purna_core::gui::number(model, id, "RippleDamping", 1.5).clamp(0., 10.);
+    let [vx, _, vz] = purna_core::water::current(model, id);
     let mut vertices = Vec::new();
     let mut indices = Vec::new();
     let rows = g.depth.len() / g.width;
@@ -227,18 +236,24 @@ fn flow_mesh(g: &purna_core::water::FlowGrid, inv: Mat4) -> Packed {
     let mut heights = vec![0.; (g.width + 1) * (rows + 1)];
     for z in 0..=rows {
         for x in 0..=g.width {
-            let (mut sum, mut count) = (0., 0.);
+            let (mut sum, mut count, mut water_depth) = (0., 0., 0.);
             for a in [x.wrapping_sub(1), x] {
                 for b in [z.wrapping_sub(1), z] {
                     if wet(a, b) {
                         let k = b * g.width + a;
                         sum += g.bed[k] + g.depth[k];
+                        water_depth += g.depth[k];
                         count += 1.;
                     }
                 }
             }
             if count > 0. {
-                heights[z * (g.width + 1) + x] = sum / count;
+                let wx = g.origin[0] + x as f32 * dx;
+                let wz = g.origin[1] + z as f32 * dz;
+                let limit = 0.42 * water_depth / count;
+                let offset = purna_core::water::sample_swell(waves, wx, wz)
+                    + model.water.height(id, [wx, wz], speed, decay);
+                heights[z * (g.width + 1) + x] = sum / count + offset.clamp(-limit, limit);
             }
         }
     }
@@ -259,7 +274,8 @@ fn flow_mesh(g: &purna_core::water::FlowGrid, inv: Mat4) -> Packed {
             vertices.extend(points.map(|p| Vertex {
                 p: inv.transform_point3(p).to_array(),
                 n: normal.to_array(),
-                uv: g.velocity[i],
+                uv: [g.velocity[i][0] + vx, g.velocity[i][1] + vz],
+                color: [(g.foam[i] * 255.) as u8, 0, 0, 0],
                 extra: [1, 0, 0, 0],
                 ..Default::default()
             }));
@@ -294,6 +310,40 @@ fn flow_mesh(g: &purna_core::water::FlowGrid, inv: Mat4) -> Packed {
                 n,
             );
         }
+    }
+    for f in &g.falls {
+        let center = |i: usize| {
+            Vec3::new(
+                g.origin[0] + (i % g.width) as f32 * dx,
+                0.,
+                g.origin[1] + (i / g.width) as f32 * dz,
+            )
+        };
+        let travel = center(f.to) - center(f.from);
+        let n = travel.normalize();
+        let across = Vec3::Y.cross(n) * 0.5 * (n.x.abs() * dz + n.z.abs() * dx);
+        let point = |age: f32| {
+            center(f.from) + travel * (0.5 + 0.4 * (age * 3.).min(1.)) + Vec3::Y * f.y(age)
+        };
+        let upper = point(f.age);
+        let lower = point(f.age + 1. / 30.);
+        let start = vertices.len() as u32;
+        vertices.extend(
+            [
+                upper - across,
+                upper + across,
+                lower + across,
+                lower - across,
+            ]
+            .map(|p| Vertex {
+                p: inv.transform_point3(p).to_array(),
+                n: n.to_array(),
+                uv: [n.x * 3., n.z * 3.],
+                extra: [1, 0, 0, 0],
+                color: [150, 0, 0, 0],
+            }),
+        );
+        indices.extend([start, start + 1, start + 2, start, start + 2, start + 3]);
     }
     Packed { vertices, indices }
 }
@@ -1250,6 +1300,8 @@ impl Renderer {
                                 custom = std::sync::Arc::new(flow_mesh(
                                     flow,
                                     world.transforms[i].inverse(),
+                                    model,
+                                    world.ids[i],
                                 ));
                                 &custom
                             } else if world.materials[i] == 100. {
@@ -1602,7 +1654,7 @@ impl Renderer {
                 self.submitted[1] += (v.len() / 3) as u64 * i.len() as u64;
             }
         }
-        if !self.volumes.is_empty() {
+        if !self.volumes.is_empty() || !model.water.flows.is_empty() {
             let seconds = if model.water.seconds > 0. {
                 model.water.seconds
             } else {
