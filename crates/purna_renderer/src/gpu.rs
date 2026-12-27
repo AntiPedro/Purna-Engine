@@ -60,7 +60,7 @@ impl Packed {
     fn styled(
         mesh: &purna_render::Mesh,
         asset: Option<&purna_core::asset::MeshAsset>,
-        layers: &[[u8; 3]],
+        layers: &[([u8; 3], Option<u32>)],
         maps: &[(&SurfaceMap, u8)],
     ) -> Self {
         let byte = |v: f32| (v.clamp(0., 1.) * 255.).round() as u8;
@@ -79,10 +79,15 @@ impl Packed {
                 extra: [0; 4],
             })
             .collect();
-        for (section, &[layer, normal, mr]) in asset.iter().flat_map(|a| &a.sections).zip(layers) {
+        for (section, &([layer, normal, mr], record)) in
+            asset.iter().flat_map(|a| &a.sections).zip(layers)
+        {
             // Three 7-bit texture indices and two 5-bit factors fit alongside the
             // high marker bit without changing the static or skinned vertex stride.
-            let extra = if normal == 0 && mr == 0 {
+            // Bit 30 without bit 31 names a material record; flags never reach it.
+            let extra = if let Some(index) = record {
+                (0x4000_0000u32 | index).to_le_bytes()
+            } else if normal == 0 && mr == 0 {
                 [layer, byte(section.metallic), byte(section.roughness), 1]
             } else {
                 let factor = |v: f32| (v.clamp(0., 1.) * 31.).round() as u32;
@@ -1398,17 +1403,13 @@ impl Renderer {
                                 } else {
                                     let mut layers = Vec::new();
                                     if let Some(asset) = look.asset.as_deref() {
-                                        let mut load = |index: Option<u32>, data| {
-                                            index
-                                                .and_then(|i| asset.textures.get(i as usize))
-                                                .map_or(0, |t| self.textures.upload(d, q, t, data))
-                                        };
                                         for section in &asset.sections {
-                                            layers.push([
-                                                load(section.texture, false),
-                                                load(section.normal_texture, true),
-                                                load(section.metallic_roughness_texture, true),
-                                            ]);
+                                            layers.push(self.textures.section(
+                                                d,
+                                                q,
+                                                &asset.textures,
+                                                section,
+                                            ));
                                         }
                                     }
                                     let maps: Vec<_> = look

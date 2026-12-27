@@ -13,6 +13,20 @@ struct ObjectData { model:mat4x4f, normal:mat4x4f, tint:vec4f, material:vec4f }
 struct Input { @location(0) p:vec3f,@location(1) n:vec3f,@location(2) uv:vec2f,@location(3) color:vec4f,@location(4) extra:vec4u,@builtin(instance_index) slot:u32 }
 @group(2) @binding(0) var user_maps:texture_2d_array<f32>;
 @group(2) @binding(1) var user_sampler:sampler;
+// Materials whose maps do not fit in the vertex data; mirrors `Record` in textures.rs.
+struct MaterialRecord { layers:vec4u, factors:vec4f, emissive:vec4f, uv:array<vec4f,10> }
+@group(2) @binding(2) var<storage,read> records:array<MaterialRecord>;
+struct Coords { at:vec2f, du:vec2f, dv:vec2f }
+fn record_coords(id:u32,map:u32,c:Coords)->Coords {
+    let a=records[id].uv[map*2u];
+    let b=records[id].uv[map*2u+1u];
+    return Coords(vec2f(dot(a.xy,c.at),dot(b.xy,c.at))+vec2f(a.z,b.z),
+                  vec2f(dot(a.xy,c.du),dot(b.xy,c.du)),
+                  vec2f(dot(a.xy,c.dv),dot(b.xy,c.dv)));
+}
+fn user_sample(layer:u32,c:Coords)->vec4f {
+    return textureSampleGrad(user_maps,user_sampler,c.at,i32(layer)-1,c.du,c.dv);
+}
 @vertex fn shadow_vertex(i:Input)->@builtin(position) vec4f {return cascade*(objects[i.slot].model*vec4f(i.p,1.));}
 struct Out { @builtin(position) pos:vec4f, @location(0) world:vec3f, @location(1) normal:vec3f, @location(2) tint:vec4f, @location(3) @interpolate(flat) material:f32, @location(4) uv:vec2f, @location(5) color:vec4f, @location(6) @interpolate(flat) extra:vec4u, @location(7) @interpolate(flat) mirror:vec2f }
 @vertex fn vertex(i:Input)->Out {
@@ -254,8 +268,14 @@ fn reflected_light(pos:vec3f,dir:vec3f,blur:f32)->vec3f {
     }
     let bits=v.extra.x|(v.extra.y<<8u)|(v.extra.z<<16u)|(v.extra.w<<24u);
     let mapped=(bits&0x80000000u)!=0u;
-    let flags=select(v.extra.w,1u,mapped);
-    let color_layer=select(v.extra.x,bits&127u,mapped);
+    let recorded=(bits&0xc0000000u)==0x40000000u;
+    let id=bits&0x3fffffffu;
+    let flags=select(v.extra.w,1u,mapped||recorded);
+    var color_layer=select(v.extra.x,bits&127u,mapped);
+    let stored=Coords(v.uv,du,dv);
+    var color_at=stored;
+    var ambient_occlusion=1.;
+    var emission=vec3f(0.);
     var shading_normal=face;
     let own=(flags&1u)!=0u;
     var alpha=v.tint.a;
@@ -263,22 +283,50 @@ fn reflected_light(pos:vec3f,dir:vec3f,blur:f32)->vec3f {
     if own {
         base=vec4f(1.,1.,1.,f32(v.extra.z)/255.);
         surface=vec4f(0.5,0.5,1.,f32(v.extra.y)/255.);
-        if mapped {
-            let normal_layer=(bits>>7u)&127u;
-            let mr_layer=(bits>>14u)&127u;
-            base.a=f32((bits>>26u)&31u)/31.;
-            surface.a=f32((bits>>21u)&31u)/31.;
+        if mapped || recorded {
+            var normal_layer=(bits>>7u)&127u;
+            var mr_layer=(bits>>14u)&127u;
+            var normal_scale=1.;
+            var normal_at=stored;
+            var mr_at=stored;
+            if recorded {
+                let layers=records[id].layers;
+                let factors=records[id].factors;
+                color_layer=layers.x;
+                normal_layer=layers.y;
+                mr_layer=layers.z;
+                surface.a=factors.x;
+                base.a=factors.y;
+                normal_scale=factors.z;
+                color_at=record_coords(id,0u,stored);
+                normal_at=record_coords(id,1u,stored);
+                mr_at=record_coords(id,2u,stored);
+                emission=records[id].emissive.rgb;
+                let glow_layer=u32(records[id].emissive.w);
+                if glow_layer>0u { emission*=user_sample(glow_layer,record_coords(id,3u,stored)).rgb; }
+                if layers.w>0u {
+                    let shade=user_sample(layers.w,record_coords(id,4u,stored)).r;
+                    ambient_occlusion=mix(1.,shade,factors.w);
+                }
+            } else {
+                base.a=f32((bits>>26u)&31u)/31.;
+                surface.a=f32((bits>>21u)&31u)/31.;
+            }
             if mr_layer>0u {
-                let mr=textureSampleGrad(user_maps,user_sampler,v.uv,i32(mr_layer)-1,du,dv);
+                let mr=user_sample(mr_layer,mr_at);
                 base.a*=mr.g;
                 surface.a*=mr.b;
             }
-            let det=du.x*dv.y-du.y*dv.x;
+            // The tangent frame follows the coordinates the normal map is read with.
+            let nu=normal_at.du;
+            let nv=normal_at.dv;
+            let det=nu.x*nv.y-nu.y*nv.x;
             if normal_layer>0u && abs(det)>1e-12 {
-                let tn=textureSampleGrad(user_maps,user_sampler,v.uv,i32(normal_layer)-1,du,dv).xyz*2.-1.;
-                let raw=(dx*dv.y-dy*du.y)*sign(det);
+                var tn=user_sample(normal_layer,normal_at).xyz*2.-1.;
+                tn=vec3f(tn.xy*normal_scale,tn.z);
+                let raw=(dx*nv.y-dy*nu.y)*sign(det);
                 let t=raw-face*dot(face,raw);
-                let b=(dy*du.x-dx*dv.x)*sign(det);
+                let b=(dy*nu.x-dx*nv.x)*sign(det);
                 if dot(t,t)>1e-18 {
                     let axis=normalize(t);
                     let other=cross(face,axis);
@@ -287,7 +335,7 @@ fn reflected_light(pos:vec3f,dir:vec3f,blur:f32)->vec3f {
             }
         }
         if color_layer>0u {
-            let sampled=textureSampleGrad(user_maps,user_sampler,v.uv,i32(color_layer)-1,du,dv);
+            let sampled=user_sample(color_layer,color_at);
             if (flags&2u)!=0u {
                 let decal=(flags&4u)!=0u;
                 texel=mix(vec3f(1.),sampled.rgb*select(vec3f(1.),linear(v.color.rgb),decal),sampled.a*select(1.,v.color.a,decal));
@@ -324,7 +372,7 @@ fn reflected_light(pos:vec3f,dir:vec3f,blur:f32)->vec3f {
     let g=0.25/((ndv*(1.-k)+k)*(ndl*(1.-k)+k));
     let f0=mix(vec3f(0.04),albedo,metallic);
     let f=f0+(1.-f0)*pow(1.-saturate(dot(view_dir,normalize(view_dir+sun))),5.);
-    var c=albedo*surface.b*(s.ambient.xyz+0.12+0.07*n.y)+((1.-f)*(1.-metallic)*albedo*0.64+d*g*f)*diffuse;
+    var c=albedo*surface.b*ambient_occlusion*(s.ambient.xyz+0.12+0.07*n.y)+((1.-f)*(1.-metallic)*albedo*0.64+d*g*f)*diffuse;
     if (u32(s.reflection.w)&2u)!=0u {
         // One bounce, approximated: blue light from the sky above, warm light off the ground.
         let above=linear(s.zenith.rgb)*0.3;
@@ -344,7 +392,7 @@ fn reflected_light(pos:vec3f,dir:vec3f,blur:f32)->vec3f {
             }
             bounce/=f32(samples);
         }
-        c+=albedo*surface.b*(1.-metallic)*(mix(below,above,n.y*0.5+0.5)+bounce)*s.indirect.z;
+        c+=albedo*surface.b*ambient_occlusion*(1.-metallic)*(mix(below,above,n.y*0.5+0.5)+bounce)*s.indirect.z;
     }
     switch select(u32(v.material),0u,own) {
         case 1u: { c*=0.94+0.06*sin(25.*v.world.z+noise(v.world.xz)*8.); }
@@ -385,6 +433,7 @@ fn reflected_light(pos:vec3f,dir:vec3f,blur:f32)->vec3f {
         // Conductors tint the reflected environment with their base colour.
         c=mix(c,env*mix(vec3f(1.),albedo,metallic),amount);
     }
+    c+=emission;
     let grid=mask*select(0.,1.,n.y>0.99 && abs(v.world.y)<0.002);
     return vec4f(mix(tone_map(c*0.79)*(1.-0.018*grid),linear(s.fog_color.rgb),fog_amount(dist)),alpha);
 }

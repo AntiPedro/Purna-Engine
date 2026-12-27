@@ -1129,3 +1129,173 @@ fn project_texture_normal_map_changes_lighting_after_reopen() {
     );
     assert_ne!(flat[32 * 96 + 48], mapped[32 * 96 + 48]);
 }
+
+/// A white, rough triangle facing the camera, drawn with the given material and images.
+/// Returns the centre pixel after a save and reload, using a new renderer.
+fn material_pixel(
+    g: &Gpu,
+    images: &[image::RgbaImage],
+    section: purna_core::asset::Section,
+) -> [u8; 4] {
+    use purna_core::asset::{MeshAsset, Section};
+    let mut m = empty_scene();
+    let id = red_part(&mut m, C::MeshPart, [0., 0., 6.], [1.; 3]);
+    m.set_property(id, "Color", Value::Color3([1.; 3])).unwrap();
+    let tri = [[-3., -3., 0.], [3., -3., 0.], [0., 3., 0.]];
+    let vertices: Vec<_> = tri.iter().chain(tri.iter().rev()).copied().collect();
+    let uvs = vertices
+        .iter()
+        .map(|[x, y, _]| [x / 6. + 0.5, y / 6. + 0.5])
+        .collect();
+    m.set_geometry(id, vertices.into()).unwrap();
+    let textures = images
+        .iter()
+        .map(|image| {
+            let mut bytes = std::io::Cursor::new(Vec::new());
+            image.write_to(&mut bytes, image::ImageFormat::Png).unwrap();
+            bytes.into_inner().into()
+        })
+        .collect();
+    let asset = MeshAsset {
+        uvs,
+        sections: vec![Section {
+            count: 6,
+            roughness: 1.,
+            ..section
+        }],
+        textures,
+        rig: None,
+    };
+    m.set_asset(id, asset).unwrap();
+    let reopened = DataModel::from_purna(&m.to_purna().unwrap()).unwrap();
+    render(
+        g,
+        &mut Renderer::new(&g.d),
+        &reopened,
+        test_camera(),
+        [96, 64],
+    )[32 * 96 + 48]
+}
+
+fn solid(pixel: [u8; 4]) -> image::RgbaImage {
+    image::RgbaImage::from_pixel(4, 4, image::Rgba(pixel))
+}
+
+#[test]
+fn material_emissive_factor_and_map_add_their_own_light() {
+    use purna_core::asset::Section;
+    let Some(g) = gpu() else { return };
+    let dark = Section {
+        color: [0., 0., 0., 1.],
+        ..Default::default()
+    };
+    let off = material_pixel(&g, &[], dark.clone());
+    let green = Section {
+        emissive: [0., 1., 0.],
+        ..dark.clone()
+    };
+    let lit = material_pixel(&g, &[], green);
+    assert!(lit[1] > off[1].saturating_add(60), "{off:?} {lit:?}");
+    // The map filters the factor; its alpha does not matter.
+    let mapped = material_pixel(
+        &g,
+        &[solid([0, 0, 255, 0])],
+        Section {
+            emissive: [1.; 3],
+            emissive_texture: Some(0),
+            ..dark
+        },
+    );
+    assert!(mapped[2] > off[2].saturating_add(60), "{off:?} {mapped:?}");
+    assert!(mapped[2] > mapped[1].saturating_add(60), "{mapped:?}");
+}
+
+#[test]
+fn material_occlusion_dims_indirect_light_by_its_strength() {
+    use purna_core::asset::Section;
+    let Some(g) = gpu() else { return };
+    let black = [solid([0, 0, 0, 255])];
+    let shaded = |strength| {
+        material_pixel(
+            &g,
+            &black,
+            Section {
+                occlusion_texture: Some(0),
+                occlusion_strength: strength,
+                ..Default::default()
+            },
+        )
+    };
+    let open = material_pixel(&g, &black, Section::default());
+    let full = shaded(1.);
+    let half = shaded(0.5);
+    assert_eq!(shaded(0.), open);
+    assert!(
+        full[0] < half[0] && half[0] < open[0],
+        "{full:?} {half:?} {open:?}"
+    );
+}
+
+#[test]
+fn material_normal_scale_weakens_the_normal_map() {
+    use purna_core::asset::Section;
+    let Some(g) = gpu() else { return };
+    let bent = [solid([128, 250, 160, 255])];
+    let scaled = |normal_scale| {
+        material_pixel(
+            &g,
+            &bent,
+            Section {
+                normal_texture: Some(0),
+                normal_scale,
+                ..Default::default()
+            },
+        )
+    };
+    let flat = material_pixel(&g, &bent, Section::default());
+    assert_eq!(scaled(0.), flat);
+    assert_ne!(scaled(1.), flat);
+    assert_ne!(scaled(0.25), scaled(1.));
+}
+
+#[test]
+fn material_maps_follow_their_own_uv_transforms() {
+    use purna_core::asset::{Section, UvTransforms};
+    let Some(g) = gpu() else { return };
+    // Left half red, right half blue; the centre of the triangle has u = 0.5.
+    let halves = image::RgbaImage::from_fn(8, 8, |x, _| {
+        image::Rgba(if x < 4 {
+            [255, 0, 0, 255]
+        } else {
+            [0, 0, 255, 255]
+        })
+    });
+    let images = [halves];
+    let pixel = |color: f32, emissive: f32| {
+        // Zero scale pins a map to one texel column, chosen by the offset.
+        let column = |u| [[0., 0., u], [0., 1., 0.]];
+        material_pixel(
+            &g,
+            &images,
+            Section {
+                texture: Some(0),
+                emissive: [0.5; 3],
+                emissive_texture: Some(0),
+                uv_transforms: Some(UvTransforms {
+                    color: column(color),
+                    emissive: column(emissive),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+        )
+    };
+    let red = pixel(0.25, 0.25);
+    let blue = pixel(0.75, 0.75);
+    let mixed = pixel(0.25, 0.75);
+    assert!(red[0] > red[2].saturating_add(60), "{red:?}");
+    assert!(blue[2] > blue[0].saturating_add(60), "{blue:?}");
+    // Albedo keeps the red column while the glow reads the blue one.
+    assert!(mixed[2] > red[2].saturating_add(30), "{red:?} {mixed:?}");
+    assert!(mixed[0] > blue[0].saturating_add(30), "{blue:?} {mixed:?}");
+}

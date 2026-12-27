@@ -1,5 +1,7 @@
 //! Images of imported models and `SurfaceAppearance`, resized into one texture array so that
-//! batching does not depend on which texture a vertex uses.
+//! batching does not depend on which texture a vertex uses. Materials with more maps than a
+//! vertex can name are listed in a storage buffer.
+use purna_core::asset::Section;
 use purna_gfx::wgpu::*;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -11,13 +13,51 @@ const MAX_LAYERS: u32 = 64;
 /// Encoded image bytes.
 pub(super) type Image = Arc<Vec<u8>>;
 
+/// Most distinct materials that need more than the data packed into their vertices.
+const MAX_MATERIALS: usize = 1024;
+
+/// How an image's channels are read.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum Kind {
+    /// sRGB colour with coverage in alpha.
+    Color,
+    /// sRGB colour whose alpha is ignored.
+    Opaque,
+    /// Linear values.
+    Data,
+}
+
+/// Mirrors `MaterialRecord` in `scene.wgsl`.
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct Record {
+    /// Colour, normal, metallic-roughness and occlusion layers (0: none).
+    layers: [u32; 4],
+    /// Metallic, roughness, normal scale, occlusion strength.
+    factors: [f32; 4],
+    /// Linear emissive RGB and its layer.
+    emissive: [f32; 4],
+    /// Two rows per map, in the order of `UvTransforms::maps`.
+    uv: [[f32; 4]; 10],
+}
+
+/// Whether a section uses anything the packed vertex data cannot express.
+fn needs_record(s: &Section) -> bool {
+    s.emissive != [0.; 3]
+        || (s.occlusion_texture.is_some() && s.occlusion_strength > 0.)
+        || (s.normal_texture.is_some() && s.normal_scale != 1.)
+        || s.uv_transforms.is_some()
+}
+
 pub(super) struct Textures {
     layout: BindGroupLayout,
     sampler: Sampler,
     texture: Texture,
     pub group: BindGroup,
     /// Byte buffer address to layer (1-based; 0 means untextured). The Arc keeps the key unique.
-    layers: HashMap<(usize, bool), (Image, u8)>,
+    layers: HashMap<(usize, Kind), (Image, u8)>,
+    materials: Buffer,
+    records: HashMap<[u8; std::mem::size_of::<Record>()], u32>,
     used: u32,
     /// Project files referenced by `SurfaceAppearance.ColorMap`.
     root: std::path::PathBuf,
@@ -90,7 +130,13 @@ fn level_of(texture: &Texture, mip: u32) -> TexelCopyTextureInfo<'_> {
     }
 }
 
-fn bind(d: &Device, layout: &BindGroupLayout, texture: &Texture, sampler: &Sampler) -> BindGroup {
+fn bind(
+    d: &Device,
+    layout: &BindGroupLayout,
+    texture: &Texture,
+    sampler: &Sampler,
+    materials: &Buffer,
+) -> BindGroup {
     let view = texture.create_view(&TextureViewDescriptor {
         dimension: Some(TextureViewDimension::D2Array),
         ..Default::default()
@@ -106,6 +152,10 @@ fn bind(d: &Device, layout: &BindGroupLayout, texture: &Texture, sampler: &Sampl
             BindGroupEntry {
                 binding: 1,
                 resource: BindingResource::Sampler(sampler),
+            },
+            BindGroupEntry {
+                binding: 2,
+                resource: materials.as_entire_binding(),
             },
         ],
     })
@@ -124,8 +174,16 @@ impl Textures {
             ..Default::default()
         });
         let texture = array(d, 1);
-        let group = bind(d, &layout, &texture, &sampler);
+        let materials = d.create_buffer(&BufferDescriptor {
+            label: Some("materials"),
+            size: (MAX_MATERIALS * std::mem::size_of::<Record>()) as u64,
+            usage: BufferUsages::STORAGE | BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let group = bind(d, &layout, &texture, &sampler, &materials);
         Self {
+            materials,
+            records: HashMap::new(),
             layout,
             sampler,
             texture,
@@ -166,11 +224,76 @@ impl Textures {
     /// Layer of an image, uploading it on first use. 0 when it cannot be decoded or the array
     /// is full.
     pub fn layer(&mut self, d: &Device, q: &Queue, bytes: &Image) -> u8 {
-        self.upload(d, q, bytes, false)
+        self.upload(d, q, bytes, Kind::Color)
     }
 
-    pub fn upload(&mut self, d: &Device, q: &Queue, bytes: &Image, data: bool) -> u8 {
-        let key = (Arc::as_ptr(bytes) as usize, data);
+    /// Uploads the maps of an imported section. Returns its colour, normal and
+    /// metallic-roughness layers, and a material record when those are not enough.
+    pub fn section(
+        &mut self,
+        d: &Device,
+        q: &Queue,
+        images: &[Image],
+        section: &Section,
+    ) -> ([u8; 3], Option<u32>) {
+        let mut load = |index: Option<u32>, kind| {
+            index
+                .and_then(|i| images.get(i as usize))
+                .map_or(0, |t| self.upload(d, q, t, kind))
+        };
+        let layers = [
+            load(section.texture, Kind::Color),
+            load(section.normal_texture, Kind::Data),
+            load(section.metallic_roughness_texture, Kind::Data),
+        ];
+        if !needs_record(section) {
+            return (layers, None);
+        }
+        let glow = load(section.emissive_texture, Kind::Opaque);
+        let occlusion = load(section.occlusion_texture, Kind::Data);
+        // A glow map that could not be uploaded must not light the whole surface.
+        let emissive = if section.emissive_texture.is_some() && glow == 0 {
+            [0.; 3]
+        } else {
+            section.emissive
+        };
+        let [r, g, b] = emissive;
+        let transforms = section.uv_transforms.unwrap_or_default().maps();
+        let record = Record {
+            layers: [layers[0], layers[1], layers[2], occlusion].map(u32::from),
+            factors: [
+                section.metallic.clamp(0., 1.),
+                section.roughness.clamp(0., 1.),
+                section.normal_scale,
+                section.occlusion_strength.clamp(0., 1.),
+            ],
+            emissive: [r, g, b, f32::from(glow)],
+            uv: std::array::from_fn(|i| {
+                let [x, y, z] = transforms[i / 2][i % 2];
+                [x, y, z, 0.]
+            }),
+        };
+        (layers, self.material(q, &record))
+    }
+
+    /// Index of a record, writing it on first use. `None` when the table is full.
+    fn material(&mut self, q: &Queue, record: &Record) -> Option<u32> {
+        let key = bytemuck::cast(*record);
+        if let Some(&index) = self.records.get(&key) {
+            return Some(index);
+        }
+        let index = self.records.len();
+        if index >= MAX_MATERIALS {
+            return None;
+        }
+        let offset = (index * std::mem::size_of::<Record>()) as u64;
+        q.write_buffer(&self.materials, offset, bytemuck::bytes_of(record));
+        self.records.insert(key, index as u32);
+        Some(index as u32)
+    }
+
+    pub fn upload(&mut self, d: &Device, q: &Queue, bytes: &Image, kind: Kind) -> u8 {
+        let key = (Arc::as_ptr(bytes) as usize, kind);
         if let Some((_, layer)) = self.layers.get(&key) {
             return *layer;
         }
@@ -190,7 +313,12 @@ impl Textures {
             SIDE,
             image::imageops::FilterType::Triangle,
         );
-        if data {
+        if kind == Kind::Opaque {
+            for pixel in level.pixels_mut() {
+                pixel.0[3] = 255;
+            }
+        }
+        if kind == Kind::Data {
             // Encode linear channels for the shared sRGB array before mip filtering.
             static ENCODE: std::sync::LazyLock<[u8; 256]> = std::sync::LazyLock::new(|| {
                 std::array::from_fn(|i| {
@@ -262,7 +390,13 @@ impl Textures {
         }
         q.submit([encoder.finish()]);
         self.texture = next;
-        self.group = bind(d, &self.layout, &self.texture, &self.sampler);
+        self.group = bind(
+            d,
+            &self.layout,
+            &self.texture,
+            &self.sampler,
+            &self.materials,
+        );
     }
 }
 

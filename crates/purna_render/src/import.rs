@@ -1,7 +1,8 @@
 use glam::{Mat4, Vec3};
 use purna_core::asset::{
     Channel, Clip, Influence, Interpolation, Joint, MeshAsset, Morph, MorphTrack,
-    Path as AnimationPath, Rig, RigNode, Section, MAX_JOINTS, MAX_TEXTURES, MAX_TEXTURE_BYTES,
+    Path as AnimationPath, Rig, RigNode, Section, UvTransform, UvTransforms, MAX_JOINTS,
+    MAX_TEXTURES, MAX_TEXTURE_BYTES, UV_IDENTITY,
 };
 use std::collections::HashMap;
 use std::path::Path;
@@ -35,12 +36,12 @@ impl Soup {
         let start = (self.positions.len() - vertices) as u32;
         match self.sections.last_mut() {
             Some(last)
-                if last.color == material.color
-                    && last.texture == material.texture
-                    && last.normal_texture == material.normal_texture
-                    && last.metallic_roughness_texture == material.metallic_roughness_texture
-                    && last.metallic == material.metallic
-                    && last.roughness == material.roughness =>
+                if *last
+                    == (Section {
+                        start: last.start,
+                        count: last.count,
+                        ..material.clone()
+                    }) =>
             {
                 last.count += vertices as u32
             }
@@ -72,12 +73,12 @@ impl Soup {
     fn asset(self) -> MeshAsset {
         let plain = Section::default();
         let styled = self.sections.iter().any(|s| {
-            s.color != plain.color
-                || s.texture.is_some()
-                || s.normal_texture.is_some()
-                || s.metallic_roughness_texture.is_some()
-                || s.roughness != plain.roughness
-                || s.metallic != plain.metallic
+            let look = Section {
+                start: plain.start,
+                count: plain.count,
+                ..s.clone()
+            };
+            look != plain
         });
         MeshAsset {
             uvs: if self.has_uv { self.uvs } else { vec![] },
@@ -258,7 +259,7 @@ fn obj_soup(text: &str, root: Option<&Path>) -> Result<Soup, String> {
 fn obj(text: &str) -> Result<Vec<Vec3>, String> {
     obj_soup(text, None).map(|s| s.positions)
 }
-// Resolve the two supported extensions before normal glTF schema validation.
+// Resolve the supported extensions before normal glTF schema validation.
 fn read_document(bytes: &[u8]) -> Result<gltf::Gltf, String> {
     let glb = if bytes.starts_with(b"glTF") {
         Some(gltf::binary::Glb::from_slice(bytes).map_err(|e| e.to_string())?)
@@ -274,7 +275,12 @@ fn read_document(bytes: &[u8]) -> Result<gltf::Gltf, String> {
         required.retain(|v| {
             !matches!(
                 v.as_str(),
-                Some("KHR_mesh_quantization" | "EXT_texture_webp" | "KHR_texture_transform")
+                Some(
+                    "KHR_mesh_quantization"
+                        | "EXT_texture_webp"
+                        | "KHR_texture_transform"
+                        | "KHR_materials_emissive_strength"
+                )
             )
         });
     }
@@ -348,6 +354,65 @@ fn image_bytes(image: gltf::Image<'_>, buffers: &[Vec<u8>], root: &Path) -> Opti
                 .ok(),
             None => local(root, uri, &["png", "jpg", "jpeg", "webp"]),
         },
+    }
+}
+const MAX_EMISSIVE: f32 = 1000.;
+/// One texture reference of a material.
+struct Map<'a> {
+    texture: gltf::Texture<'a>,
+    set: u32,
+    transform: UvTransform,
+}
+/// `KHR_texture_transform`: scale, then rotate, then offset.
+fn uv_transform(offset: [f32; 2], rotation: f32, scale: [f32; 2]) -> UvTransform {
+    let (s, c) = rotation.sin_cos();
+    let t = [
+        [c * scale[0], -s * scale[1], offset[0]],
+        [s * scale[0], c * scale[1], offset[1]],
+    ];
+    if t.iter().flatten().all(|v| v.is_finite()) {
+        t
+    } else {
+        UV_IDENTITY
+    }
+}
+fn info_map(info: gltf::texture::Info<'_>) -> Map<'_> {
+    let t = info.texture_transform();
+    Map {
+        texture: info.texture(),
+        set: t
+            .as_ref()
+            .and_then(|t| t.tex_coord())
+            .unwrap_or_else(|| info.tex_coord()),
+        transform: t.map_or(UV_IDENTITY, |t| {
+            uv_transform(t.offset(), t.rotation(), t.scale())
+        }),
+    }
+}
+/// Normal and occlusion references only expose the transform as raw extension JSON.
+fn extension_map<'a>(
+    texture: gltf::Texture<'a>,
+    set: u32,
+    extension: Option<&serde_json::Value>,
+) -> Map<'a> {
+    let pair = |key: &str, default: [f32; 2]| {
+        extension
+            .and_then(|e| e.get(key)?.as_array())
+            .and_then(|a| match a.as_slice() {
+                [x, y] => Some([x.as_f64()? as f32, y.as_f64()? as f32]),
+                _ => None,
+            })
+            .unwrap_or(default)
+    };
+    let rotation = extension
+        .and_then(|e| e.get("rotation")?.as_f64())
+        .unwrap_or(0.) as f32;
+    Map {
+        texture,
+        set: extension
+            .and_then(|e| e.get("texCoord")?.as_u64())
+            .map_or(set, |v| v as u32),
+        transform: uv_transform(pair("offset", [0.; 2]), rotation, pair("scale", [1.; 2])),
     }
 }
 fn gltf_soup(bytes: &[u8], root: &Path) -> Result<Soup, String> {
@@ -538,23 +603,6 @@ fn gltf_soup(bytes: &[u8], root: &Path) -> Result<Soup, String> {
             };
             let source = prim.material();
             let material = source.pbr_metallic_roughness();
-            let info = material.base_color_texture();
-            let mapping = info.as_ref().and_then(|i| i.texture_transform());
-            let set = mapping
-                .as_ref()
-                .and_then(|t| t.tex_coord())
-                .unwrap_or_else(|| info.as_ref().map_or(0, |i| i.tex_coord()));
-            let mut coords: Option<Vec<[f32; 2]>> =
-                reader.read_tex_coords(set).map(|c| c.into_f32().collect());
-            if let (Some(t), Some(uvs)) = (mapping, &mut coords) {
-                let [sx, sy] = t.scale();
-                let [ox, oy] = t.offset();
-                let (s, c) = t.rotation().sin_cos();
-                for uv in uvs {
-                    let [x, y] = *uv;
-                    *uv = [ox + c * sx * x - s * sy * y, oy + s * sx * x + c * sy * y];
-                }
-            }
             let mut section = Section::default();
             // Primitives without a material keep the plain defaults, not glTF's metallic ones.
             if source.index().is_some() {
@@ -563,29 +611,100 @@ fn gltf_soup(bytes: &[u8], root: &Path) -> Result<Soup, String> {
                 section.color = [srgb(r), srgb(g), srgb(b), if opaque { 1. } else { a }];
                 section.metallic = material.metallic_factor().clamp(0., 1.);
                 section.roughness = material.roughness_factor().clamp(0., 1.);
-            }
-            if let Some(info) = info {
-                let image = info.texture().source();
-                section.texture = soup.texture(image.index().to_string(), || {
-                    image_bytes(image, &buffers, root)
+                let strength = source.emissive_strength().unwrap_or(1.);
+                section.emissive = source.emissive_factor().map(|v| {
+                    let v = v * strength;
+                    if v.is_finite() {
+                        v.clamp(0., MAX_EMISSIVE)
+                    } else {
+                        0.
+                    }
                 });
             }
-            // The mesh stores one UV stream. Only bind maps sharing that stream.
-            if let Some(map) = source.normal_texture().filter(|m| m.tex_coord() == set) {
-                let image = map.texture().source();
-                section.normal_texture = soup.texture(image.index().to_string(), || {
+            let normal = source.normal_texture();
+            let occlusion = source.occlusion_texture().filter(|m| m.strength() > 0.);
+            let glows = section.emissive != [0.; 3];
+            // In the order of `UvTransforms::maps`.
+            let maps = [
+                material.base_color_texture().map(info_map),
+                normal.as_ref().map(|m| {
+                    let ext = m.extension_value("KHR_texture_transform");
+                    extension_map(m.texture(), m.tex_coord(), ext)
+                }),
+                material.metallic_roughness_texture().map(info_map),
+                source.emissive_texture().filter(|_| glows).map(info_map),
+                occlusion.as_ref().map(|m| {
+                    let ext = m.extension_value("KHR_texture_transform");
+                    extension_map(m.texture(), m.tex_coord(), ext)
+                }),
+            ];
+            // The mesh stores one UV stream: the base colour's, else set 0 when any map uses it.
+            // Only maps sharing that stream are bound.
+            let set = match &maps[0] {
+                Some(color) => color.set,
+                None if maps.iter().flatten().any(|m| m.set == 0) => 0,
+                None => maps.iter().flatten().next().map_or(0, |m| m.set),
+            };
+            let mut transforms = [None; 5];
+            let mut textures = [None; 5];
+            for (i, map) in maps.into_iter().enumerate() {
+                let Some(map) = map.filter(|m| m.set == set) else {
+                    continue;
+                };
+                let image = map.texture.source();
+                textures[i] = soup.texture(image.index().to_string(), || {
                     image_bytes(image, &buffers, root)
                 });
+                transforms[i] = Some(map.transform);
             }
-            if let Some(map) = material
-                .metallic_roughness_texture()
-                .filter(|m| m.tex_coord() == set)
-            {
-                let image = map.texture().source();
-                section.metallic_roughness_texture = soup
-                    .texture(image.index().to_string(), || {
-                        image_bytes(image, &buffers, root)
-                    });
+            [
+                section.texture,
+                section.normal_texture,
+                section.metallic_roughness_texture,
+                section.emissive_texture,
+                section.occlusion_texture,
+            ] = textures;
+            if let Some(map) = normal.filter(|m| m.scale().is_finite()) {
+                if section.normal_texture.is_some() {
+                    section.normal_scale = map.scale();
+                }
+            }
+            if let Some(map) = occlusion {
+                if section.occlusion_texture.is_some() {
+                    section.occlusion_strength = map.strength().clamp(0., 1.);
+                }
+            }
+            // One transform shared by all maps is baked into the coordinates. Differing ones
+            // are kept per map and applied by the renderer.
+            // Maps whose image could not be read have no say unless none could be.
+            let mut used = transforms
+                .iter()
+                .zip(&textures)
+                .filter_map(|(t, texture)| texture.and(*t));
+            let first = used
+                .next()
+                .or_else(|| transforms.iter().flatten().next().copied())
+                .unwrap_or(UV_IDENTITY);
+            let shared = used.all(|t| t == first);
+            if !shared {
+                let [color, normal, metallic_roughness, emissive, occlusion] =
+                    transforms.map(|t| t.unwrap_or(UV_IDENTITY));
+                section.uv_transforms = Some(UvTransforms {
+                    color,
+                    normal,
+                    metallic_roughness,
+                    emissive,
+                    occlusion,
+                });
+            }
+            let mut coords: Option<Vec<[f32; 2]>> =
+                reader.read_tex_coords(set).map(|c| c.into_f32().collect());
+            if let Some(uvs) = coords.as_mut().filter(|_| shared && first != UV_IDENTITY) {
+                let [[a, b, c], [d, e, f]] = first;
+                for uv in uvs {
+                    let [x, y] = *uv;
+                    *uv = [a * x + b * y + c, d * x + e * y + f];
+                }
             }
             let indices: Vec<u32> = match reader.read_indices() {
                 Some(indices) => indices.into_u32().collect(),
@@ -1073,4 +1192,96 @@ fn morph_weight_animation_moves_vertices_and_survives_saving() {
     let blended = |w| max_x(crate::blend::pose_blended(&rig, &[layer(w)], &[]).unwrap());
     assert!((blended(1.) - 2.).abs() < 1e-5);
     assert!((blended(0.25) - 1.25).abs() < 1e-5);
+}
+
+/// One textured triangle with UVs (0,0) (1,0) (0,1) and the given material and images.
+#[cfg(test)]
+fn material_triangle(material: serde_json::Value) -> Soup {
+    use base64::Engine;
+    let engine = base64::engine::general_purpose::STANDARD;
+    let mut data = Vec::new();
+    for v in [0f32, 0., 0., 1., 0., 0., 0., 1., 0., 0., 0., 1., 0., 0., 1.] {
+        data.extend(v.to_le_bytes());
+    }
+    let uri = |data: &[u8], kind: &str| format!("data:{kind};base64,{}", engine.encode(data));
+    // Only the signature is checked at import time.
+    let images: Vec<_> = (0..5u8)
+        .map(|i| {
+            let png = [0x89, b'P', b'N', b'G', i];
+            serde_json::json!({"uri": uri(&png, "image/png")})
+        })
+        .collect();
+    let doc = serde_json::json!({
+        "asset":{"version":"2.0"},
+        "extensionsRequired":["KHR_texture_transform","KHR_materials_emissive_strength"],
+        "extensionsUsed":["KHR_texture_transform","KHR_materials_emissive_strength"],
+        "buffers":[{"byteLength":60,"uri":uri(&data, "application/octet-stream")}],
+        "bufferViews":[{"buffer":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":24}],
+        "accessors":[
+            {"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]},
+            {"bufferView":1,"componentType":5126,"count":3,"type":"VEC2"}],
+        "images":images,
+        "textures":[{"source":0},{"source":1},{"source":2},{"source":3},{"source":4}],
+        "materials":[material],
+        "meshes":[{"primitives":[{"attributes":{"POSITION":0,"TEXCOORD_0":1},"material":0}]}],
+        "nodes":[{"mesh":0}],"scenes":[{"nodes":[0]}],"scene":0
+    });
+    gltf_soup(doc.to_string().as_bytes(), Path::new(".")).unwrap()
+}
+
+#[test]
+fn emissive_occlusion_normal_scale_and_per_map_transforms_are_imported() {
+    let transform = |t: serde_json::Value| serde_json::json!({"KHR_texture_transform": t});
+    let soup = material_triangle(serde_json::json!({
+        "pbrMetallicRoughness":{"baseColorTexture":{"index":0}},
+        "normalTexture":{"index":1,"scale":0.5,
+            "extensions":transform(serde_json::json!({"scale":[4,2]}))},
+        "occlusionTexture":{"index":2,"strength":0.25,
+            "extensions":transform(serde_json::json!({"offset":[0.5,0.25]}))},
+        "emissiveTexture":{"index":3,
+            "extensions":transform(serde_json::json!({"rotation":std::f32::consts::FRAC_PI_2}))},
+        "emissiveFactor":[1.0,0.5,0.0],
+        "extensions":{"KHR_materials_emissive_strength":{"emissiveStrength":4.0}}
+    }));
+    let section = &soup.sections[0];
+    assert_eq!(section.emissive, [4., 2., 0.]);
+    assert_eq!(section.normal_scale, 0.5);
+    assert_eq!(section.occlusion_strength, 0.25);
+    assert!(section.emissive_texture.is_some() && section.occlusion_texture.is_some());
+    // Stored coordinates stay raw when maps disagree.
+    assert_eq!(soup.uvs, [[0., 0.], [1., 0.], [0., 1.]]);
+    let t = section.uv_transforms.unwrap();
+    assert_eq!(t.color, UV_IDENTITY);
+    assert_eq!(t.metallic_roughness, UV_IDENTITY);
+    assert_eq!(t.normal, [[4., 0., 0.], [0., 2., 0.]]);
+    assert_eq!(t.occlusion, [[1., 0., 0.5], [0., 1., 0.25]]);
+    assert!(t.emissive[0][1] < -0.999 && t.emissive[1][0] > 0.999);
+}
+
+#[test]
+fn a_transform_shared_by_all_maps_is_baked_into_the_coordinates() {
+    let scaled = serde_json::json!({"KHR_texture_transform":{"scale":[2,3]}});
+    let soup = material_triangle(serde_json::json!({
+        "pbrMetallicRoughness":{"baseColorTexture":{"index":0,"extensions":scaled}},
+        "normalTexture":{"index":1,"extensions":scaled},
+        // On a second UV set, which the mesh does not carry.
+        "occlusionTexture":{"index":2,"texCoord":1}
+    }));
+    assert_eq!(soup.uvs, [[0., 0.], [2., 0.], [0., 3.]]);
+    let section = &soup.sections[0];
+    assert_eq!(section.uv_transforms, None);
+    assert_eq!(section.occlusion_texture, None);
+    assert_eq!(section.emissive, [0.; 3]);
+    assert!(section.normal_texture.is_some());
+}
+
+#[test]
+fn without_a_base_colour_the_first_uv_set_wins() {
+    let soup = material_triangle(serde_json::json!({
+        "normalTexture":{"index":1,"texCoord":1},
+        "occlusionTexture":{"index":2}
+    }));
+    assert_eq!(soup.uvs, [[0., 0.], [1., 0.], [0., 1.]]);
+    assert_eq!(soup.sections[0].normal_texture, None);
+    assert!(soup.sections[0].occlusion_texture.is_some());
 }
