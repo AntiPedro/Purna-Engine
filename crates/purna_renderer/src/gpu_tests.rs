@@ -1049,6 +1049,10 @@ fn mesh_clusters_dense_camera_cost() {
         }
         assert!(red(frame[160 * 480 + 240]));
     }
+    assert!(
+        r.reused_static_geometry,
+        "camera motion rebuilt unchanged geometry"
+    );
     assert!(r.submitted[1] < 150_000, "dense mesh did not simplify");
     times.sort_by(f64::total_cmp);
     prep.sort_by(f64::total_cmp);
@@ -1058,4 +1062,27 @@ fn mesh_clusters_dense_camera_cost() {
         (prep[2] + prep[3]) * 0.5,
         (times[2] + times[3]) * 0.5
     );
+}
+
+#[test]
+fn mesh_clusters_cached_ranges_match_fresh_after_visibility_changes() {
+    let Some(g) = gpu() else { return };
+    let mut m = empty_scene();
+    red_part(&mut m, C::Part, [0., 0., 9.], [2.; 3]);
+    let mesh = red_part(&mut m, C::MeshPart, [8., 0., 9.], [2.; 3]);
+    m.set_geometry(
+        mesh,
+        vec![[-1., -1., 0.], [0., 1., 0.], [1., -1., 0.]].into(),
+    )
+    .unwrap();
+    let mut kept = Renderer::new(&g.d);
+    for x in [0., 0.1, 7., 25., 7., 0.] {
+        let camera = Camera {
+            eye: Vec3::new(x, 0., 0.),
+            ..test_camera()
+        };
+        let frame = render(&g, &mut kept, &m, camera, [96, 64]);
+        let expected = render(&g, &mut Renderer::new(&g.d), &m, camera, [96, 64]);
+        assert!(frame == expected, "camera x={x}");
+    }
 }

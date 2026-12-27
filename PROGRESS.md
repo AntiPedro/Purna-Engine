@@ -715,3 +715,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Baseline CI 52100628402: median 177.032 ms with readback, 850209 submitted including sky. Original prep counter excluded scene assembly, compare end-to-end time only.
 
 - Windows file chooser and model parsing run off the UI thread. Added direct MeshPart path entry, selection guards, async drop and worker tests. CI only. Dialog interaction and shell delays need manual verification.
+
+- Static draw ranges — reuse unchanged vertex and index buffers on camera movement. Rebuild on order/visibility changes, skip dynamic geometry. Baseline CI 52103230714 dense mesh prep 0.284 ms, readback 24.103 ms. Added fresh renderer comparison and reuse assertion. CI only.

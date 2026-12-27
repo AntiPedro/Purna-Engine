@@ -391,7 +391,14 @@ impl Timer {
     }
 }
 /// One independently resizable offscreen viewport per device.
+#[derive(Clone, Copy)]
+struct StaticSpan {
+    key: PackedKey,
+    vertices: usize,
+    indices: usize,
+}
 struct Prepared {
+    static_spans: Vec<StaticSpan>,
     skin_offset: Option<u64>,
     indirect: Option<cull::Commands>,
     key: (u64, Mat4, bool, bool, bool, u64),
@@ -454,6 +461,8 @@ pub struct Renderer {
     shadow_key: Option<shadows::State>,
     /// Packed imported meshes, keyed by geometry pointer. Packing hashes every vertex.
     clusters: std::collections::HashMap<PackedKey, Cluster>,
+    #[cfg(test)]
+    pub(super) reused_static_geometry: bool,
     pub cluster_triangles: [usize; 2],
     packed: std::collections::HashMap<PackedKey, PackedEntry>,
     textures: textures::Textures,
@@ -745,6 +754,8 @@ impl Renderer {
             display: Vec::new(),
             shadow_key: None,
             clusters: Default::default(),
+            #[cfg(test)]
+            reused_static_geometry: false,
             cluster_triangles: [0; 2],
             packed: Default::default(),
             textures,
@@ -1281,6 +1292,14 @@ impl Renderer {
             let mut indices = vec![0u32, 1, 2];
             let mut skin_offset = None;
             let mut mesh_spans = std::collections::HashMap::new();
+            // While draw order matches the previous static prefix, reference existing
+            // GPU ranges directly. Materialize on the first changed or dynamic batch.
+            let mut static_spans = Vec::new();
+            let mut matching = self.prepared.as_ref().filter(|p| {
+                p.key.0 == key.0 && self.skin.is_none() && model.water.flows.is_empty()
+            });
+            let (mut vertex_end, mut index_end) = (3usize, 3usize);
+            let mut fixed = self.skin.is_none() && model.water.flows.is_empty();
             let mut remaps = std::collections::HashMap::new();
             let mut selected = Vec::new();
             let mut mask = Vec::new();
@@ -1314,6 +1333,24 @@ impl Renderer {
                                     current.2,
                                     current.1,
                                 );
+                                fixed &= current.4.is_none() && world.materials[i] != 100.;
+                                if let Some(old) = matching {
+                                    if let Some(&span) = old
+                                        .static_spans
+                                        .get(static_spans.len())
+                                        .filter(|span| fixed && span.key == key)
+                                    {
+                                        let start = index_end;
+                                        vertex_end = span.vertices;
+                                        index_end = span.indices;
+                                        static_spans.push(span);
+                                        return start as u32..index_end as u32;
+                                    }
+                                    self.vertices
+                                        .extend_from_slice(&old.mesh_vertices[3..vertex_end]);
+                                    indices.extend_from_slice(&old.index_data[3..index_end]);
+                                    matching = None;
+                                }
                                 let cached = self.packed.get(&key).map(|e| e.1.clone());
                                 let custom;
                                 let packed: &Packed = if let Some(flow) =
@@ -1453,6 +1490,13 @@ impl Renderer {
                                 }
                                 self.vertices.extend_from_slice(&packed.vertices);
                                 indices.extend(packed.indices.iter().map(|index| base + index));
+                                if fixed {
+                                    static_spans.push(StaticSpan {
+                                        key,
+                                        vertices: self.vertices.len(),
+                                        indices: indices.len(),
+                                    });
+                                }
                                 start..indices.len() as u32
                             });
                         let at = instances.len() as u32;
@@ -1524,6 +1568,18 @@ impl Renderer {
                 append(list, false, matrix, cascade_index)
             });
             self.cpu_ms[2] = start.elapsed().as_secs_f64() * 1000.;
+            let same_mesh = matching.is_some();
+            #[cfg(test)]
+            {
+                self.reused_static_geometry = same_mesh && !static_spans.is_empty();
+            }
+            if same_mesh {
+                let old = self.prepared.as_mut().expect("matched prepared frame");
+                std::mem::swap(&mut old.mesh_vertices, &mut self.vertices);
+                std::mem::swap(&mut old.index_data, &mut indices);
+                self.vertices.truncate(vertex_end);
+                indices.truncate(index_end);
+            }
             let data = bytemuck::cast_slice(&self.vertices);
             let inst = bytemuck::cast_slice(&instances);
             if data.len().max(inst.len()) as u64 > d.limits().max_buffer_size {
@@ -1547,7 +1603,7 @@ impl Renderer {
                 self.cache
                     .buffer(d, "instances", inst.len() as u64, BufferUsages::STORAGE);
             let old = self.prepared.as_ref();
-            if old.is_none_or(|p| p.index_data != indices) {
+            if !same_mesh && old.is_none_or(|p| p.index_data != indices) {
                 q.write_buffer(&index_buffer, 0, bytemuck::cast_slice(&indices));
             }
             let object_groups = if let Some(p) = old.filter(|p| p.bytes.len() == inst.len()) {
@@ -1564,7 +1620,9 @@ impl Renderer {
                     })
                 })
             };
-            if old.is_none_or(|p| bytemuck::cast_slice::<Vertex, u8>(&p.mesh_vertices) != data) {
+            if !same_mesh
+                && old.is_none_or(|p| bytemuck::cast_slice::<Vertex, u8>(&p.mesh_vertices) != data)
+            {
                 q.write_buffer(&buffer, 0, data);
             }
             if let Some(p) = old.filter(|p| p.bytes.len() == inst.len()) {
@@ -1635,6 +1693,7 @@ impl Renderer {
                 .unwrap_or_default();
             let mesh_vertices = std::mem::replace(&mut self.vertices, previous);
             self.prepared = Some(Prepared {
+                static_spans,
                 skin_offset,
                 indirect,
                 key,
