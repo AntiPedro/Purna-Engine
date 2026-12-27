@@ -725,3 +725,8 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Bake glTF position morph defaults before joint and node transforms, including node overrides. Animated weights still pending. Added a two-instance regression and normal-map readback after project reopen. CI only.
 
 - Animated glTF morph weights — CPU path (`pose`, `pose_blended`), saved in the project, older projects load unchanged. Linux: workspace `cargo check --all-targets`, `purna_core` + `purna_render` tests and `purna_render` clippy passed. Other tests, workspace clippy and visual check not run. `Animation` GPU skinning ignores morphs, normals follow the existing path, culling bounds are not widened for morphs.
+
+- PBR haritaları (dal `feat/pbr-maps`): glTF emissive (+emissive_strength), occlusion (+strength), normal scale ve harita başına KHR_texture_transform içe aktarılıyor, kaydediliyor, gölgeleniyor. Yeni alanlar varsayılanken dosyaya yazılmaz; eski projeler aynı kalır, eski modeller bu haritalar için yeniden içe aktarılmalı. Bunları kullanan malzemeler GPU'da 1024 kayıtlık tabloya girer (`textures.rs`), diğerleri eski vertex paketlemesinde. Linux, llvmpipe: her commit'te fmt, clippy ve workspace testleri geçti.
+  - Test edilmedi: gerçek GPU, Windows/macOS yerelde, GL arka ucu, editörde gözle bakış, Blender vb. çıktısı gerçek bir GLB, dolu tablo/dolu doku dizisi yolları.
+  - Sınırlar: tek UV seti (ör. UV1'deki AO atlanır); 64 doku katmanı artık daha çabuk dolar ve sığmayan harita sessizce çizilmez; emissive diğer yüzeyleri ve yansımaları aydınlatmaz; occlusion yansımaları kısmaz; haritaları farklı dönüşümlü modelde SurfaceAppearance ham UV görür.
+  - Sıradaki madde: 2, asenkron doku yükleme. Decode hâlâ `Textures::upload` içinde, çizim iş parçacığında.
