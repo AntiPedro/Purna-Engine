@@ -744,3 +744,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Dynamic physics ECS stores sorted entity, body, interpolation, transform and velocity columns. Access-based scheduler runs independent post-step systems in parallel from 512 bodies. Publish changed vectors in one reversible DataModel edit per entity. Added scheduler hazard, reactivation and undo tests. Limited to physics motion. CI builds only.
 
 - RTX 3050 Ti spawn trace d7ee9d6, ticks 1401–1560: 56.94 ms Rapier, 36.40 ms post callbacks (median, 1440x810 offscreen). Reuse synchronized Play spatial index for script casts, fall back after edits. Enable bounded parallel solver for 512+ mobile entities. Preserve 240 Hz, solver iterations, collision and C++ cadence. Recheck using GitHub Windows artifact.
+
+- Collider slot index now stores entity, touch and impulse fields with a generation check. Stale slot regression added. Before this change 74be650 measured 18.90 FPS and 8.48 ms contact median at ticks 1401–1560 (RTX 3050 Ti, Studio offscreen). Compare the same C++ probe on the Windows artifact.

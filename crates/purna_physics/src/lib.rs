@@ -7,6 +7,7 @@ use rapier3d::control::{
 };
 use rapier3d::{glamx::EulerRot, prelude::*};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+mod colliders;
 mod motion;
 mod nav;
 mod policy;
@@ -188,8 +189,6 @@ struct Link {
     col: ColliderHandle,
     key: ShapeKey,
     last: Option<State>,
-    touch: bool,
-    break_impulse: f32,
 }
 /// Linear difference of two sorted, unique contact lists.
 fn new_pairs<'a>(current: &'a [Pair], mut previous: &'a [Pair]) -> impl Iterator<Item = Pair> + 'a {
@@ -214,7 +213,7 @@ pub struct World {
     bindings: bindings::Bindings,
     sim: PhysicsWorld,
     links: BTreeMap<InstanceId, Link>,
-    ids: HashMap<ColliderHandle, InstanceId>,
+    ids: colliders::Colliders,
     contacts: Vec<Pair>,
     contact_scratch: Vec<Pair>,
     events: Vec<Touch>,
@@ -264,7 +263,7 @@ impl Default for World {
             frozen: Default::default(),
             bindings: Default::default(),
             links: BTreeMap::new(),
-            ids: HashMap::new(),
+            ids: Default::default(),
             contacts: Vec::new(),
             contact_scratch: Vec::new(),
             events: vec![],
@@ -782,7 +781,7 @@ impl World {
                     RigidBodyBuilder::dynamic().ccd_enabled(true),
                     ColliderBuilder::new(key.build()),
                 );
-                self.ids.insert(col, id);
+
                 Link {
                     body,
                     col,
@@ -794,8 +793,7 @@ impl World {
                     },
                     query: true,
                     density: 1.,
-                    touch: true,
-                    break_impulse: 0.,
+
                     last: None,
                 }
             });
@@ -803,16 +801,20 @@ impl World {
                 self.mobile.insert(id, link.body);
             }
             link.query = flag("CanQuery", true);
-            link.touch = flag("CanTouch", true);
-            link.break_impulse = if d.class(id) == Some(C::Part)
-                && link.key.kind == 0
-                && link.key.mesh.is_none()
-                && !me
-            {
-                purna_core::gui::number(d, id, "BreakImpulse", 0.)
-            } else {
-                0.
-            };
+            let break_impulse =
+                if d.class(id) == Some(C::Part) && key.kind == 0 && key.mesh.is_none() && !me {
+                    purna_core::gui::number(d, id, "BreakImpulse", 0.)
+                } else {
+                    0.
+                };
+            self.ids.set(
+                link.col,
+                colliders::Contact {
+                    id,
+                    touch: flag("CanTouch", true),
+                    break_impulse,
+                },
+            );
             let c = &mut self.sim.colliders[link.col];
             if link.key != key {
                 c.set_shape(key.build());
@@ -960,21 +962,23 @@ impl World {
         let current = &mut self.contact_scratch;
         current.clear();
         let mut record = |x, y| {
-            let a = self.ids[&x];
-            let b = self.ids[&y];
-            let left = &self.links[&a];
-            let right = &self.links[&b];
+            let left = self.ids.contact(x)?;
+            let right = self.ids.contact(y)?;
+            let (a, b) = (left.id, right.id);
             if left.touch && right.touch {
                 current.push((a.min(b), a.max(b)));
             }
-            [(a, left.break_impulse), (b, right.break_impulse)]
+            Some([(a, left.break_impulse), (b, right.break_impulse)])
         };
         for pair in self
             .sim
             .contact_pairs()
             .filter(|p| p.has_any_active_contact())
         {
-            for (id, threshold) in record(pair.collider1, pair.collider2) {
+            let Some(pair_data) = record(pair.collider1, pair.collider2) else {
+                continue;
+            };
+            for (id, threshold) in pair_data {
                 if threshold > 0. && pair.total_impulse_magnitude() >= threshold {
                     fractures.insert(id);
                 }
@@ -982,7 +986,7 @@ impl World {
         }
         for (a, _, b, _, hit) in self.sim.intersection_pairs() {
             if hit {
-                record(a, b);
+                let _ = record(a, b);
             }
         }
         current.sort_unstable();
