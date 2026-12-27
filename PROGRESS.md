@@ -707,3 +707,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Windows native open dialog for MeshPart and textures. Removed 16 MiB file and buffer gates, added WebP source mapping and integer glTF positions. CI fixture >16 MiB. Existing pixel, triangle and aggregate texture budgets retained. User model not uploaded.
 
 - GLB — KHR_texture_transform on base color UVs, removed 300k geometry caps, added project Textures copies and embedded material count. Dense cluster scan, delayed redraw scheduling and frame timing breakdown. CI only, actual user GPU unmeasured.
+
+- Performance baseline — CI moving camera, 850,208 input triangles, 480×320 with shadows and software GPU readback. Compare DENSE_REPORT before and after.

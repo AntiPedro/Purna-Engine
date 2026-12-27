@@ -1009,3 +1009,52 @@ fn project_texture_rotation_and_offset_refresh_cached_mesh() {
     let saved = DataModel::from_purna(&m.to_purna().unwrap()).unwrap();
     assert!(changes(&rotated, &frame(&saved)) > 300);
 }
+
+/// Moving camera, dense planar mesh with a single material. Includes GPU readback.
+/// Timings are diagnostic only; shared CI runners have no stable time budget.
+#[test]
+fn mesh_clusters_dense_camera_cost() {
+    let Some(g) = gpu() else { return };
+    let mut m = empty_scene();
+    let id = red_part(&mut m, C::MeshPart, [0., 0., 8.], [6., 6., 1.]);
+    m.set_property(id, "CastShadow", Value::Bool(true)).unwrap();
+    let mut data = Vec::with_capacity(2550864);
+    let point = |x: usize, y: usize| [x as f32 / 652. - 0.5, y as f32 / 652. - 0.5, 0.];
+    for y in 0..652 {
+        for x in 0..652 {
+            let (a, b, c, d) = (
+                point(x, y),
+                point(x + 1, y),
+                point(x, y + 1),
+                point(x + 1, y + 1),
+            );
+            data.extend([a, c, b, b, c, d]);
+        }
+    }
+    m.set_geometry(id, data.into()).unwrap();
+    let mut r = Renderer::new(&g.d);
+    let mut times = vec![];
+    let mut prep = vec![];
+    for i in 0..8 {
+        let camera = Camera {
+            eye: Vec3::new(i as f32 * 0.01, 0., 0.),
+            ..test_camera()
+        };
+        let start = std::time::Instant::now();
+        let frame = render(&g, &mut r, &m, camera, [480, 320]);
+        let ms = start.elapsed().as_secs_f64() * 1000.;
+        if i > 1 {
+            times.push(ms);
+            prep.push(r.cpu_ms.iter().sum::<f64>());
+        }
+        assert!(red(frame[160 * 480 + 240]));
+    }
+    times.sort_by(f64::total_cmp);
+    prep.sort_by(f64::total_cmp);
+    eprintln!(
+        "DENSE_REPORT triangles={} prep_ms={:.3} readback_frame_ms={:.3}",
+        r.submitted[1],
+        (prep[2] + prep[3]) * 0.5,
+        (times[2] + times[3]) * 0.5
+    );
+}
