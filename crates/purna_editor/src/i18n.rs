@@ -206,6 +206,7 @@ pub fn tr(key: &str) -> &str {
         "Lake" => "Göl",
         "Ocean" => "Okyanus",
         "WaveHeight" => "Dalga yüksekliği",
+        "Water" => "Su",
         "WaveSpeed" => "Dalga hızı",
         "FoamAmount" => "Köpük miktarı",
         "ImpactStrength" => "Darbe şiddeti",

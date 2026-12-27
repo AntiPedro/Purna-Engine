@@ -22,6 +22,28 @@ fn search_hit(query: &str, key: &str) -> bool {
     }
     normalized(key).contains(&q) || normalized(tr(key)).contains(&q)
 }
+fn group_priority(class: C, group: &str) -> (u8, usize) {
+    let rank = match (class, group) {
+        (C::Water, "Water") => 0,
+        (c, "Transform") if c.is_base_part() => 1,
+        (c, "Appearance") if c.is_base_part() => 2,
+        (c, "Physics") if c.is_base_part() => 3,
+        _ => 4,
+    };
+    (
+        rank,
+        purna_core::schema::LAYOUT
+            .category_order
+            .iter()
+            .position(|name| name == group)
+            .unwrap_or(usize::MAX),
+    )
+}
+#[test]
+fn water_controls_come_before_generic_properties() {
+    assert!(group_priority(C::Water, "Water") < group_priority(C::Water, "Data"));
+    assert!(group_priority(C::Part, "Transform") < group_priority(C::Part, "Behavior"));
+}
 fn category_of(p: &purna_core::PropDef) -> &'static str {
     if matches!(
         p.name,
@@ -744,13 +766,7 @@ impl Editor {
                 groups.push((category, vec![p]));
             }
         }
-        groups.sort_by_key(|(name, _)| {
-            layout
-                .category_order
-                .iter()
-                .position(|s| s.as_str() == *name)
-                .unwrap_or(usize::MAX)
-        });
+        groups.sort_by_key(|(name, _)| group_priority(class, name));
         let tools = all && q.is_empty();
         if !multiple
             && script(class)
@@ -817,15 +833,19 @@ impl Editor {
                     && !self.model.locked(id)
                     && self.play.is_none()
                 {
+                    ui.checkbox(
+                        &mut self.viewport.ocean_preview,
+                        tr("Detailed water in Edit"),
+                    );
                     if ui.button(tr("Place on ground away from spawn")).clicked() {
                         let result = self.viewport.camera.place(&mut self.model, id, None);
                         self.changed(result);
                     }
                     ui.horizontal_wrapped(|ui| {
-                        for (label, height, foam, speed, drag) in [
-                            ("Pool", 0.08, 0.4, 7., 2.),
-                            ("Lake", 0.55, 0.8, 11., 1.),
-                            ("Ocean", 1.5, 1.8, 18., 0.85),
+                        for (label, height, foam, speed, drag, spread) in [
+                            ("Pool", 0.08, 0.4, 7., 2., 0.),
+                            ("Lake", 0.55, 0.8, 11., 1., 1.),
+                            ("Ocean", 1.5, 1.8, 18., 0.85, 2.),
                         ] {
                             if ui.button(tr(label)).clicked() {
                                 for (key, n) in [
@@ -833,6 +853,7 @@ impl Editor {
                                     ("FoamAmount", foam),
                                     ("RippleSpeed", speed),
                                     ("WaterDrag", drag),
+                                    ("SpreadSpeed", spread),
                                 ] {
                                     let r = self.edit_selection(id, key, Value::Number(n));
                                     self.changed(r);

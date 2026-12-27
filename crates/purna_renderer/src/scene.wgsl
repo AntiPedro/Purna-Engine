@@ -16,9 +16,29 @@ struct Input { @location(0) p:vec3f,@location(1) n:vec3f,@location(2) uv:vec2f,@
 @vertex fn shadow_vertex(i:Input)->@builtin(position) vec4f {return cascade*(objects[i.slot].model*vec4f(i.p,1.));}
 struct Out { @builtin(position) pos:vec4f, @location(0) world:vec3f, @location(1) normal:vec3f, @location(2) tint:vec4f, @location(3) @interpolate(flat) material:f32, @location(4) uv:vec2f, @location(5) color:vec4f, @location(6) @interpolate(flat) extra:vec4u, @location(7) @interpolate(flat) mirror:vec2f }
 @vertex fn vertex(i:Input)->Out {
- let obj=objects[i.slot];let p=obj.model*vec4f(i.p,1.);
+ let obj=objects[i.slot];var p=obj.model*vec4f(i.p,1.);
+ if obj.material.x>99. {
+    let params=obj.normal[3];
+    let clock=s.cloud_color.w;
+    let t=(abs(clock)-1.)*params.y;
+    var n=normalize((obj.normal*vec4f(i.n,0.)).xyz);
+    let detailed=clock<0. && params.w>0.5;
+    var crest=0.;
+    if i.n.y>0.9 && !detailed {
+        let a=dot(p.xz,vec2f(0.31,0.17))-t*2.65;
+        let b=dot(p.xz,vec2f(-0.13,0.48))-t*3.7;
+        let rim=0.5-max(abs(i.p.x),abs(i.p.z));
+        let gain=params.x*smoothstep(0.,0.06,rim);
+        let limit=length(obj.model[1].xyz)*0.42;
+        crest=clamp(gain*(0.42*sin(a)+0.19*sin(b)),-limit,limit);
+        p.y+=crest;
+        let slope=gain*(vec2f(0.31,0.17)*0.42*cos(a)+vec2f(-0.13,0.48)*0.19*cos(b));
+        n=normalize(n-vec3f(slope.x,0.,slope.y));
+    }
+    return Out(s.vp*p,p.xyz,n,obj.tint,select(100.,101.,detailed),vec2f(i.p.y+0.5,i.n.y),vec4f(crest,params.z,0.,0.),i.extra,params.xy);
+ }
  if obj.tint.a<0. {return Out(p,(s.inv*p).xyz,i.n,obj.tint,obj.material.x,i.uv,i.color,i.extra,vec2f(0.));}
- return Out(s.vp*p,p.xyz,normalize((obj.normal*vec4f(i.n,0.)).xyz),obj.tint,obj.material.x,select(i.uv,vec2f(i.p.y+0.5,i.n.y),obj.material.x>99.),i.color,i.extra,obj.normal[3].xy);
+ return Out(s.vp*p,p.xyz,normalize((obj.normal*vec4f(i.n,0.)).xyz),obj.tint,obj.material.x,i.uv,i.color,i.extra,obj.normal[3].xy);
 }
 fn occlusion(world:vec3f,n:vec3f,level:i32)->f32 {
  let light_pos=(s.light_vp[level]*vec4f(world+n*(0.018*exp2(f32(level))),1.)).xyz;
@@ -165,7 +185,7 @@ fn reflected_light(pos:vec3f,dir:vec3f,blur:f32)->vec3f {
     }
     // Instant edit preview, without FFT pipelines, depth copies or a generated foam map.
     if v.material>99. {
-        let t=s.cloud_color.w;
+        let t=(abs(s.cloud_color.w)-1.)*v.mirror.y;
         // FFT replaces only the lid. Keep the sides and bed at the same depth as the physics volume.
         let view=normalize(s.eye.xyz-v.world);
         if v.uv.y<0.9 {
@@ -179,14 +199,17 @@ fn reflected_light(pos:vec3f,dir:vec3f,blur:f32)->vec3f {
             let color=mix(shallow,deep,smoothstep(0.,1.,depth))+vec3f(band+0.12*edge);
             return vec4f(max(color,vec3f(0.)),saturate(v.tint.a*(0.65+0.55*depth)+0.15*edge));
         }
-        if t<0. { discard; }
+        if v.material>100.5 { discard; }
         let wave=vec2f(sin(dot(v.world.xz,vec2f(0.9,0.43))+t*1.6),
                        cos(dot(v.world.xz,vec2f(-0.58,1.28))-t*1.2));
-        let normal=normalize(v.normal+vec3f(wave.x,0.,wave.y)*0.065);
+        let normal=normalize(v.normal+vec3f(wave.x,0.,wave.y)*0.065*min(v.mirror.x,1.));
         let fresnel=pow(1.-saturate(dot(normal,view)),4.);
         let spec=pow(saturate(dot(normal,normalize(view+sun))),96.);
-        let tint=mix(linear(v.tint.rgb),vec3f(0.17,0.45,0.6),0.16+0.7*fresnel);
-        return vec4f(tint+vec3f(0.42*spec),v.tint.a);
+        let reflected=reflect(-view,normal);
+        let env=sky_light(normalize(vec3f(reflected.x,abs(reflected.y),reflected.z)));
+        let tint=mix(linear(v.tint.rgb),env,0.12+0.72*fresnel);
+        let foam=saturate((v.color.x-0.4)*v.color.y)*smoothstep(0.3,0.75,noise(v.world.xz*3.+t*0.2));
+        return vec4f(mix(tint+vec3f(0.68*spec),vec3f(0.8,0.95,1.),foam),saturate(v.tint.a+fresnel*0.3));
     }
     let face=normalize(v.normal);
     let axis=select(vec3f(0.,1.,0.),vec3f(0.,0.,1.),abs(face.y)>0.7);

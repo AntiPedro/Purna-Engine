@@ -679,3 +679,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Tekil Vulkan ve fizik kontrolleri geçti. Paralel renderer testlerindeki SIGSEGV için GPU test cihazı ömürleri seri hale getirildi. Testler ve doğrulamalar korunuyor.
 
 - Windows su beklemesi: Vulkan önceliği (PURNA_BACKEND=dx12 ile DX12 önceliği), sadeleştirilmiş FFT ve işlem içi spektrum/köpük önbelleği. Editörde ayrıntı açık, kapalıysa Play sonrası eski uyarı görünmez. Windows CI su geçişini de denetliyor.
+
+- Properties su/transform önceliği, birimler ve aralıklar. Bekleme sırasında 24×24 hareketli su yüzeyi, ayrıntılı suda renk, şeffaflık ve ekran alanı yansıması. Dört hacimden sonraki sular hızlı yüzeyle çizilir.

@@ -773,3 +773,28 @@ fn water_volume_has_a_visible_side_below_the_surface() {
         assert_ne!(wet[32 * 96 + 48], dry[32 * 96 + 48]);
     }
 }
+
+#[test]
+fn water_preview_moves_and_obeys_zero_wave_height() {
+    let Some(g) = gpu() else { return };
+    let mut m = empty_scene();
+    let id = m.create(C::Water, m.service(C::Workspace)).unwrap();
+    m.set_property(id, "Position", Value::Vector3([0., -6., 16.]))
+        .unwrap();
+    let camera = Camera {
+        pitch: -0.25,
+        ..test_camera()
+    };
+    let mut r = Renderer::new(&g.d);
+    r.interactive_water(false);
+    m.water.advance(0.2);
+    let a = render(&g, &mut r, &m, camera, [128, 96]);
+    m.water.advance(0.7);
+    assert_ne!(a, render(&g, &mut r, &m, camera, [128, 96]));
+    m.set_property(id, "WaveHeight", Value::Number(0.)).unwrap();
+    let flat = render(&g, &mut r, &m, camera, [128, 96]);
+    m.water.advance(0.5);
+    let still = render(&g, &mut r, &m, camera, [128, 96]);
+    // Compare the centre, away from the scrolling side-wall caustics.
+    assert_eq!(flat[48 * 128 + 64], still[48 * 128 + 64]);
+}

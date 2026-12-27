@@ -277,6 +277,8 @@ struct Surface {
     origin: [f32; 4],
     settings: [[f32; 4]; MAX_VOLUMES],
     swell: [[[f32; 4]; 2]; MAX_VOLUMES],
+    colors: [[f32; 4]; MAX_VOLUMES],
+    optics: [[f32; 4]; MAX_VOLUMES],
     rings: [[f32; 4]; 32],
     travel: [[f32; 4]; 32],
 }
@@ -568,7 +570,23 @@ impl Sea {
                 },
             );
         }
+        let mut colors = [[0.; 4]; MAX_VOLUMES];
+        let mut optics = [[0.; 4]; MAX_VOLUMES];
+        let lighting = model.service(purna_core::ClassName::Lighting);
+        let reflect = purna_core::gui::flag(model, lighting, "ReflectionsEnabled", true);
+        for (i, &(id, _)) in volumes.iter().take(MAX_VOLUMES).enumerate() {
+            let [r, g, b] = purna_core::gui::vector(model, id, "Color");
+            colors[i] = [r, g, b, 1. - value(id, "Transparency", 0.35).clamp(0., 1.)];
+            optics[i] = [
+                value(id, "Reflectance", 0.).clamp(0., 1.),
+                value(id, "ReflectionRoughness", 0.).clamp(0., 1.),
+                f32::from(u8::from(reflect)),
+                0.,
+            ];
+        }
         let surface = Surface {
+            colors,
+            optics,
             swell,
             origin: params.origin,
             settings,

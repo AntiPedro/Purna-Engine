@@ -459,6 +459,34 @@ fn edit_value(ui: &mut Ui, name: &str, kind: &PropKind, value: &mut Value) -> bo
                 .changed()
         }
         (PropKind::Number(_), Value::Number(n)) => {
+            let water_max = match name {
+                "WaveHeight" => Some(4.),
+                "WaveSpeed" => Some(5.),
+                "ImpactStrength" | "RippleDamping" => Some(10.),
+                "WaterDrag" | "WaterDensity" => Some(20.),
+                "SpreadSpeed" => Some(50.),
+                "SpreadDistance" => Some(256.),
+                "FoamAmount" => Some(6.),
+                "RippleSpeed" => Some(60.),
+                _ => None,
+            };
+            if let Some(max) = water_max {
+                let suffix = match name {
+                    "SpreadSpeed" | "RippleSpeed" => " stud/s",
+                    "SpreadDistance" => " stud",
+                    "WaveSpeed" => "×",
+                    _ => "",
+                };
+                return ui
+                    .add(
+                        egui::DragValue::new(n)
+                            .speed(if max > 10. { 0.1 } else { 0.02 })
+                            .range(0.0..=max)
+                            .suffix(suffix)
+                            .max_decimals(2),
+                    )
+                    .changed();
+            }
             if let Some(spec) = purna_core::schema::LAYOUT
                 .slider
                 .iter()

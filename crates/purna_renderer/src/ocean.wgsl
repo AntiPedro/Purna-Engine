@@ -1,5 +1,5 @@
 // Surface shading adapted from AntiPedro/water `water.wgsl`: same cascades, foam, scattering and glitter.
-struct Surface { vp: mat4x4f, eye: vec4f, sun: vec4f, models: array<mat4x4f, 4>, inv: mat4x4f, origin: vec4f, settings:array<vec4f,4>, swell:array<array<vec4f,2>,4>, rings:array<vec4f,32>, travel:array<vec4f,32> }
+struct Surface { vp: mat4x4f, eye: vec4f, sun: vec4f, models: array<mat4x4f, 4>, inv: mat4x4f, origin: vec4f, settings:array<vec4f,4>, swell:array<array<vec4f,2>,4>, colors:array<vec4f,4>, optics:array<vec4f,4>, rings:array<vec4f,32>, travel:array<vec4f,32> }
 @group(0) @binding(0) var<uniform> G: Surface;
 @group(0) @binding(1) var t_disp: texture_2d_array<f32>;
 @group(0) @binding(2) var t_deriv: texture_2d_array<f32>;
@@ -20,7 +20,7 @@ const CASCADE: vec3f = vec3f(260.0, 47.0, 9.5);
 const METRES: f32 = 0.28;
 const GRID: u32 = 192u;
 
-struct V { @builtin(position) pos: vec4f, @location(0) world: vec3f, @location(1) q: vec2f, @location(2) crest: f32, @location(3) @interpolate(flat) config: vec4f, @location(4) wake:f32 }
+struct V { @builtin(position) pos: vec4f, @location(0) world: vec3f, @location(1) q: vec2f, @location(2) crest: f32, @location(3) @interpolate(flat) config: vec4f, @location(4) wake:f32, @location(5) @interpolate(flat) volume:u32 }
 
 @vertex
 fn vs(@builtin(vertex_index) index: u32, @builtin(instance_index) volume: u32) -> V {
@@ -62,7 +62,7 @@ fn vs(@builtin(vertex_index) index: u32, @builtin(instance_index) volume: u32) -
   d.z=clamp(d.z,-rim*size.z*0.9,rim*size.z*0.9);
   w += d;
   let local_settings=vec4f(config.x*sqrt(gain),config.y*sqrt(gain),config.zw);
-  return V(G.vp * vec4f(w, 1.0), w, p, d.y * METRES, local_settings,(surface+wake)*smoothstep(0.,0.06,rim));
+  return V(G.vp * vec4f(w, 1.0), w, p, d.y * METRES, local_settings,(surface+wake)*smoothstep(0.,0.06,rim),volume);
 }
 
 fn sky(d: vec3f) -> vec3f {
@@ -121,7 +121,9 @@ fn fs(input:V,@builtin(front_facing) front:bool)->@location(0) vec4f{
  let sun_dir=normalize(G.sun.xyz);
  let sun_col=vec3f(1.0,0.93,0.8)*G.sun.w;
  let daylight=clamp(G.sun.w,0.12,1.25);
- let clarity=1.0;
+ let tint=G.colors[i.volume];
+ let optics=G.optics[i.volume];
+ let clarity=0.65/max(tint.a,0.04);
  let cam_pos=G.eye.xyz*METRES;
   let to_cam = cam_pos - i.world;
   let dist = length(to_cam);
@@ -182,12 +184,31 @@ fn fs(input:V,@builtin(front_facing) front:bool)->@location(0) vec4f{
 
   if (front) {
     let NdV = max(dot(N, V_), 0.0);
-    let rough = mix(0.06, 0.32, ss(10.0, 1500.0, dist));
+    let rough = mix(0.06, 0.32, ss(10.0, 1500.0, dist))+0.42*optics.y;
     let F = 0.02 + 0.98 * pow(1.0 - max(NdV, rough * 0.7), 5.0);
     var R = reflect(-V_, N);
     R.y = abs(R.y) * 0.95 + 0.02 + rough * 0.12;
     R = normalize(R);
-    let refl = sky_color(R, 0.0);
+    var refl = sky_color(R, 0.0);
+    // March in metres, using the opaque pass as the hit buffer. Fade out at the viewport edges.
+    if optics.z>0. && optics.y<0.8 && dist<70. {
+      for(var step=1;step<=10;step++){
+        let travel=0.12*f32(step*step);
+        let probe=i.world+R*travel;
+        let clip=G.vp*vec4f(probe/METRES,1.);
+        if clip.w<=0. {break;}
+        let uv=clip.xy/clip.w*vec2f(0.5,-0.5)+0.5;
+        let edge=min(uv,1.-uv);
+        if min(edge.x,edge.y)<0.0 {break;}
+        let surface_hit=behind_at(uv)*METRES;
+        let delta=distance(cam_pos,probe)-distance(cam_pos,surface_hit);
+        if delta>=0. && delta<0.1+0.22*travel && surface_hit.y>i.world.y+0.02 {
+          let fade=ss(0.,0.09,min(edge.x,edge.y))*(1.-optics.y);
+          refl=mix(refl,textureSampleLevel(t_scene,s_clamp,uv,0.).rgb,fade);
+          break;
+        }
+      }
+    }
 
     // refraction with absorption
     var ruv = suv + vec2f(N.x, -N.z) * 0.045 / max(1.0, dist * 0.12);
@@ -198,7 +219,7 @@ fn fs(input:V,@builtin(front_facing) front:bool)->@location(0) vec4f{
     let thick=min(distance(i.world,hit),80.0);
     let behind=textureSampleLevel(t_scene,s_clamp,ruv,0.0).rgb;
     let trans = exp(-thick * vec3f(0.38, 0.11, 0.075) / clarity);
-    let body = vec3f(0.004, 0.036, 0.058) * (0.5 + 0.9 * max(dot(N, sun_dir), 0.0) * sun_up + 0.3) * daylight;
+    let body = (0.32*tint.rgb*tint.rgb+vec3f(0.002,0.007,0.008)) * (0.5 + 0.9 * max(dot(N, sun_dir), 0.0) * sun_up + 0.3) * daylight;
     var refr = behind * trans + body * (1.0 - trans);
 
     // subsurface scattering in wave crests
@@ -209,7 +230,7 @@ fn fs(input:V,@builtin(front_facing) front:bool)->@location(0) vec4f{
     let sss = vec3f(0.015, 0.22, 0.17) * crest * (back * 1.3 * (0.3 + steep) + NdV * NdV * 0.12) * (sun_col * sun_up + 0.15);
     refr += sss * daylight;
 
-    var col = mix(refr, refl, F);
+    var col = mix(refr, refl, mix(F,1.,optics.x)*optics.z);
 
     // sun glitter (GGX)
     let H = normalize(V_ + sun_dir);
@@ -233,7 +254,7 @@ fn fs(input:V,@builtin(front_facing) front:bool)->@location(0) vec4f{
 
     let hz = normalize(vec3f(-V_.x, 0.008, -V_.z));
     col = mix(col, sky_color(hz, 0.0), 1.0 - exp(-dist * dist * 0.00000009));
-    return vec4f(col, 1.0);
+    return vec4f(mix(behind,col,saturate(tint.a*1.54)), 1.0);
   }
   // seen from below: Snell's window + total internal reflection
   let I = -V_;

@@ -190,6 +190,33 @@ impl Packed {
 }
 static PACKED: std::sync::LazyLock<[Packed; 5]> =
     std::sync::LazyLock::new(|| std::array::from_fn(|i| Packed::from_mesh(&mesh::PRIMITIVES[i])));
+/// Keep the fast water surface animated even if a driver is still compiling FFT.
+static PREVIEW_WATER: std::sync::LazyLock<Packed> = std::sync::LazyLock::new(|| {
+    let cube = &PACKED[0];
+    let mut corners: Vec<_> = cube
+        .indices
+        .iter()
+        .map(|&idx| cube.vertices[idx as usize])
+        .filter(|v| v.n[1] < 0.9)
+        .collect();
+    const N: u32 = 24;
+    for z in 0..N {
+        for x in 0..N {
+            for (dx, dz) in [(0, 0), (0, 1), (1, 0), (1, 0), (0, 1), (1, 1)] {
+                corners.push(Vertex {
+                    p: [
+                        (x + dx) as f32 / N as f32 - 0.5,
+                        0.5,
+                        (z + dz) as f32 / N as f32 - 0.5,
+                    ],
+                    n: [0., 1., 0.],
+                    ..Default::default()
+                });
+            }
+        }
+    }
+    Packed::build(corners.into_iter())
+});
 /// Coarser spheres and cylinders, indexed by `[shape - 1][level - 1]`.
 static PACKED_COARSE: std::sync::LazyLock<[[Packed; 2]; 2]> = std::sync::LazyLock::new(|| {
     std::array::from_fn(|shape| {
@@ -1048,7 +1075,11 @@ impl Renderer {
                 .collect();
             let batch_key = |i: usize| {
                 (
-                    world.shapes[i],
+                    if world.materials[i] == 100. {
+                        usize::MAX
+                    } else {
+                        world.shapes[i]
+                    },
                     levels[i],
                     world.looks[i].key(),
                     world.geometry[i]
@@ -1109,7 +1140,9 @@ impl Renderer {
                             );
                             let cached = self.packed.get(&key).map(|e| e.1.clone());
                             let custom;
-                            let packed: &Packed = if let Some(found) = cached {
+                            let packed: &Packed = if world.materials[i] == 100. {
+                                &PREVIEW_WATER
+                            } else if let Some(found) = cached {
                                 custom = found;
                                 &custom
                             } else if look.is_plain() {
@@ -1196,6 +1229,19 @@ impl Renderer {
                         normal: {
                             let mut cols = normal.to_cols_array();
                             cols[12..14].copy_from_slice(&world.reflection[i]);
+                            if world.materials[i] == 100. {
+                                let prop =
+                                    |name| purna_core::gui::number(model, world.ids[i], name, 1.);
+                                cols[12] = prop("WaveHeight").clamp(0., 4.);
+                                cols[13] = prop("WaveSpeed").clamp(0., 5.);
+                                cols[14] = prop("FoamAmount").clamp(0., 6.);
+                                cols[15] = f32::from(u8::from(
+                                    self.volumes
+                                        .iter()
+                                        .take(4)
+                                        .any(|(id, _)| *id == world.ids[i]),
+                                ));
+                            }
                             cols
                         },
                         color: world.colors[i],
@@ -1430,11 +1476,13 @@ impl Renderer {
             }
         }
         if !self.volumes.is_empty() {
-            let phase = if water {
-                -1.0
+            let seconds = if model.water.seconds > 0. {
+                model.water.seconds
             } else {
-                (self.preview_time.elapsed().as_secs_f64() % 3600.) as f32
+                self.preview_time.elapsed().as_secs_f64()
             };
+            let phase = (seconds % 3600.) as f32 + 1.;
+            let phase = if water { -phase } else { phase };
             q.write_buffer(
                 &self.uniform,
                 self.preview_offset,
