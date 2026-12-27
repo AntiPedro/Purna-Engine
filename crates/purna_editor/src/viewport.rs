@@ -195,7 +195,7 @@ impl Editor {
                                 painter.arrow(
                                     a,
                                     dir.normalized() * (10. + vx.hypot(vz).min(7.) * 2.),
-                                    egui::Stroke::new(1.6, Color32::from_rgb(255, 219, 95)),
+                                    egui::Stroke::new(1.6_f32, Color32::from_rgb(255, 219, 95)),
                                 );
                             }
                         }

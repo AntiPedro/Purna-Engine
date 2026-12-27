@@ -687,3 +687,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - TerrainFlow / Yamaç — opt-in Play height grid over fixed colliders, conservative downhill transfer, barriers, local drag/swimming/immersion and dynamic surface. Tests cover ramp, bypass, dam, deletion, off-source drawing and C++ properties. CI only. Limits and manual scene in docs/Studio.tr.md.
 
 - Terrain flow follow-up — timed waterfall sheets, landing foam, swell and wakes, editor arrows and flow timing/volume. Added flight-time and mass regression. CI only, no local build.
+
+- CI cleanup — removed redundant flow vertex default and typed arrow stroke. Windows Play/Stop and GPU checks passed on 4b77309.

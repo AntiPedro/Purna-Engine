@@ -277,7 +277,6 @@ fn flow_mesh(
                 uv: [g.velocity[i][0] + vx, g.velocity[i][1] + vz],
                 color: [(g.foam[i] * 255.) as u8, 0, 0, 0],
                 extra: [1, 0, 0, 0],
-                ..Default::default()
             }));
             indices.extend([start, start + 1, start + 2, start, start + 2, start + 3]);
         };
