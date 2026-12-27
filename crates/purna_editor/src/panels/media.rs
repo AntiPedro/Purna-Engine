@@ -10,9 +10,14 @@ pub(super) fn texture_key(m: &DataModel, id: InstanceId) -> Option<&'static str>
     }
 }
 #[cfg(windows)]
-fn choose_native(model: bool) -> std::io::Result<Option<PathBuf>> {
+fn choose_native(model: bool, dir: &Path) -> std::io::Result<Option<PathBuf>> {
+    use std::os::windows::ffi::OsStrExt;
     use std::os::windows::ffi::OsStringExt;
-    use windows_sys::Win32::UI::{Controls::Dialogs::*, WindowsAndMessaging::GetForegroundWindow};
+    use windows_sys::Win32::{
+        System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED},
+        UI::Controls::Dialogs::*,
+    };
+    let directory: Vec<u16> = dir.as_os_str().encode_wide().chain(Some(0)).collect();
     let filter: Vec<u16> = if model {
         "3D (*.glb, *.gltf, *.obj)\0*.glb;*.gltf;*.obj\0\0"
     } else {
@@ -25,7 +30,8 @@ fn choose_native(model: bool) -> std::io::Result<Option<PathBuf>> {
     unsafe {
         let mut dialog = OPENFILENAMEW {
             lStructSize: std::mem::size_of::<OPENFILENAMEW>() as u32,
-            hwndOwner: GetForegroundWindow(),
+            // An owner on the render thread would disable the editor during shell enumeration.
+            lpstrInitialDir: directory.as_ptr(),
             lpstrFilter: filter.as_ptr(),
             lpstrFile: path.as_mut_ptr(),
             nMaxFile: path.len() as u32,
@@ -33,8 +39,18 @@ fn choose_native(model: bool) -> std::io::Result<Option<PathBuf>> {
             Flags: OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR,
             ..Default::default()
         };
-        if GetOpenFileNameW(&mut dialog) == 0 {
-            let code = CommDlgExtendedError();
+        let status = CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32);
+        if status < 0 {
+            return Err(std::io::Error::other(format!("COM {status:#x}")));
+        }
+        let opened = GetOpenFileNameW(&mut dialog);
+        let code = if opened == 0 {
+            CommDlgExtendedError()
+        } else {
+            0
+        };
+        CoUninitialize();
+        if opened == 0 {
             return if code == 0 {
                 Ok(None)
             } else {
@@ -49,6 +65,32 @@ fn is_model(p: &Path) -> bool {
     p.extension()
         .and_then(|s| s.to_str())
         .is_some_and(|s| matches!(s.to_ascii_lowercase().as_str(), "obj" | "glb" | "gltf"))
+}
+enum Loaded {
+    Model(PathBuf, Box<purna_render::import::Geometry>),
+    Image(String, Vec<u8>),
+}
+type Outcome = std::result::Result<Option<Loaded>, String>;
+pub(super) struct Job {
+    target: Option<InstanceId>,
+    selection: Option<InstanceId>,
+    extra: Vec<InstanceId>,
+    result: std::sync::mpsc::Receiver<Outcome>,
+}
+fn decode_image(path: &Path) -> Result<(String, Vec<u8>)> {
+    let bytes = std::fs::read(path)?;
+    let (w, h) = image::ImageReader::new(std::io::Cursor::new(&bytes))
+        .with_guessed_format()?
+        .into_dimensions()?;
+    if u64::from(w) * u64::from(h) > 16_777_216 {
+        return Err("Image exceeds 16 megapixels".into());
+    }
+    image::load_from_memory(&bytes)?;
+    let name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or("Invalid file name")?;
+    Ok((name.to_owned(), bytes))
 }
 pub(super) struct Browser {
     id: InstanceId,
@@ -89,18 +131,11 @@ impl Browser {
 impl Editor {
     #[cfg(windows)]
     fn browse(&mut self, id: InstanceId, model: bool) {
-        match choose_native(model) {
-            Ok(Some(path)) => {
-                let result = if model {
-                    self.load_model_into(&path, Some(id)).map(|_| ())
-                } else {
-                    self.assign_image(&path, id)
-                };
-                self.result(result);
-            }
-            Ok(None) => {}
-            Err(e) => self.panes.error(e.to_string()),
-        }
+        let root = Path::new(self.filename())
+            .parent()
+            .unwrap_or(Path::new("."))
+            .to_owned();
+        self.begin_media(Some(id), model, move || choose_native(model, &root));
     }
     #[cfg(not(windows))]
     fn browse(&mut self, id: InstanceId, model: bool) {
@@ -146,19 +181,77 @@ impl Editor {
         Ok(())
     }
     pub(super) fn assign_image(&mut self, path: &Path, id: InstanceId) -> Result<()> {
-        let bytes = std::fs::read(path)?;
-        let (w, h) = image::ImageReader::new(std::io::Cursor::new(&bytes))
-            .with_guessed_format()?
-            .into_dimensions()?;
-        if u64::from(w) * u64::from(h) > 16_777_216 {
-            return Err("Image exceeds 16 megapixels".into());
+        let (name, bytes) = decode_image(path)?;
+        self.set_image(id, &name, Some(bytes.into()))
+    }
+    fn begin_media(
+        &mut self,
+        target: Option<InstanceId>,
+        model: bool,
+        choose: impl FnOnce() -> std::io::Result<Option<PathBuf>> + Send + 'static,
+    ) {
+        if self.panes.media_job.is_some() {
+            return;
         }
-        image::load_from_memory(&bytes)?;
-        let name = path
-            .file_name()
-            .and_then(|s| s.to_str())
-            .ok_or("Invalid file name")?;
-        self.set_image(id, name, Some(bytes.into()))
+        let (tx, result) = std::sync::mpsc::channel();
+        let worker = std::thread::Builder::new()
+            .name("studio-media".into())
+            .spawn(move || {
+                let load = || -> Outcome {
+                    let Some(path) = choose().map_err(|e| e.to_string())? else {
+                        return Ok(None);
+                    };
+                    let item = if model {
+                        let mesh = purna_render::import::load(&path)?;
+                        Loaded::Model(path, Box::new(mesh))
+                    } else {
+                        let (name, bytes) = decode_image(&path).map_err(|e| e.to_string())?;
+                        Loaded::Image(name, bytes)
+                    };
+                    Ok(Some(item))
+                };
+                let _ = tx.send(load());
+            });
+        if let Err(e) = worker {
+            self.panes.error(e.to_string());
+            return;
+        }
+        self.panes.media_job = Some(Job {
+            target,
+            selection: self.selection,
+            extra: self.history.extra.clone(),
+            result,
+        });
+    }
+    fn poll_media(&mut self, ctx: &egui::Context) {
+        let Some(job) = self.panes.media_job.take() else {
+            return;
+        };
+        if job.selection != self.selection
+            || job.extra != self.history.extra
+            || self.play.is_some()
+            || self.compiling.is_some()
+        {
+            return;
+        }
+        let result = match job.result.try_recv() {
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                self.panes.media_job = Some(job);
+                ctx.request_repaint_after(std::time::Duration::from_millis(40));
+                return;
+            }
+            Err(_) => Err("Media worker stopped".into()),
+            Ok(Err(e)) => Err(e.into()),
+            Ok(Ok(None)) => return,
+            Ok(Ok(Some(Loaded::Model(path, mesh)))) => {
+                self.apply_model(&path, job.target, *mesh).map(|_| ())
+            }
+            Ok(Ok(Some(Loaded::Image(name, bytes)))) => match job.target {
+                Some(id) => self.set_image(id, &name, Some(bytes.into())),
+                None => Err("Select an object before dropping a texture".into()),
+            },
+        };
+        self.result(result);
     }
     pub(super) fn import_texture_path(&mut self, id: InstanceId, text: &str) -> Result<()> {
         let path = Path::new(text.trim().trim_matches('"').trim());
@@ -182,6 +275,16 @@ impl Editor {
         {
             return;
         }
+        if self.panes.media_job.is_some() {
+            ui.horizontal_wrapped(|ui| {
+                ui.spinner();
+                ui.label(tr("Waiting for file"));
+                if ui.button(tr("Cancel")).clicked() {
+                    self.panes.media_job = None;
+                }
+            });
+            return;
+        }
         ui.add_enabled_ui(!self.model.locked(id), |ui| {
             egui::Frame::group(ui.style()).show(ui, |ui| {
                 if class == C::MeshPart && !multiple {
@@ -192,6 +295,26 @@ impl Editor {
                     if ui.button(label).clicked() {
                         self.browse(id, true);
                     }
+                    ui.collapsing(tr("Paste model path"), |ui| {
+                        let (owner, path) =
+                            self.panes.model_path.get_or_insert((id, String::new()));
+                        if *owner != id {
+                            *owner = id;
+                            path.clear();
+                        }
+                        ui.add(
+                            egui::TextEdit::singleline(path)
+                                .desired_width(ui.available_width())
+                                .hint_text("GLB / glTF / OBJ"),
+                        );
+                        let file = PathBuf::from(path.trim().trim_matches('"'));
+                        if ui
+                            .add_enabled(is_model(&file), egui::Button::new(tr("Open")))
+                            .clicked()
+                        {
+                            self.begin_media(Some(id), true, move || Ok(Some(file)));
+                        }
+                    });
                     if let Ok(attrs) = self.model.attributes(id) {
                         if let Some(Value::Text(name)) = attrs.get("StudioMeshFile") {
                             ui.weak(name);
@@ -277,6 +400,7 @@ impl Editor {
         });
     }
     pub(crate) fn media_dialog(&mut self, ctx: &egui::Context) {
+        self.poll_media(ctx);
         if self.play.is_some() || self.compiling.is_some() {
             self.panes.media = None;
             return;
@@ -284,20 +408,18 @@ impl Editor {
         let dropped = ctx.input(|i| i.raw.dropped_files.first().and_then(|f| f.path.clone()));
         if let Some(path) = dropped {
             let id = self.selection;
-            let r = if is_model(&path) {
-                self.load_model_into(
-                    &path,
-                    id.filter(|&i| {
-                        self.model.class(i) == Some(C::MeshPart) && self.history.extra.is_empty()
-                    }),
-                )
-                .map(|_| ())
-            } else if let Some(id) = id {
-                self.assign_image(&path, id)
+            let model = is_model(&path);
+            let target = if model {
+                id.filter(|&i| {
+                    self.model.class(i) == Some(C::MeshPart) && self.history.extra.is_empty()
+                })
             } else {
-                Err("Select an object before dropping a texture".into())
+                id
             };
-            self.result(r);
+            if self.panes.media_job.is_none() {
+                self.begin_media(target, model, move || Ok(Some(path)));
+                ctx.request_repaint();
+            }
             self.panes.media = None;
             return;
         }
@@ -439,5 +561,46 @@ fn pasted_texture_path_embeds_and_survives_missing_source() -> Result<()> {
         m.property(part, "TextureId"),
         Some(&Value::Text("green tile.png".into()))
     );
+    Ok(())
+}
+
+#[test]
+fn delayed_picker_does_not_block_frames_or_change_another_selection() -> Result<()> {
+    let mut e = Editor::default();
+    let ws = e.model.service(C::Workspace);
+    let first = e.model.create(C::MeshPart, ws)?;
+    let second = e.model.create(C::MeshPart, ws)?;
+    e.select(Some(first), false);
+    let (send, receive) = std::sync::mpsc::channel();
+    e.begin_media(Some(first), true, move || {
+        Ok(receive.recv().unwrap_or(None))
+    });
+    let ctx = egui::Context::default();
+    e.poll_media(&ctx);
+    assert!(e.panes.media_job.is_some());
+    e.select(Some(second), false);
+    e.poll_media(&ctx);
+    assert!(e.panes.media_job.is_none());
+    send.send(None).unwrap();
+    assert!(e.model.geometry(first).is_none() && e.model.geometry(second).is_none());
+    Ok(())
+}
+#[test]
+fn background_model_is_applied_only_when_polled() -> Result<()> {
+    let mut e = Editor::default();
+    let id = e.model.create(C::MeshPart, e.model.service(C::Workspace))?;
+    e.select(Some(id), false);
+    let dir = tempfile::tempdir()?;
+    let file = dir.path().join("triangle.obj");
+    std::fs::write(&file, "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")?;
+    e.begin_media(Some(id), true, move || Ok(Some(file)));
+    assert!(e.model.geometry(id).is_none());
+    let ctx = egui::Context::default();
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while e.panes.media_job.is_some() && std::time::Instant::now() < until {
+        e.poll_media(&ctx);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert_eq!(e.model.geometry(id).unwrap().len(), 3);
     Ok(())
 }

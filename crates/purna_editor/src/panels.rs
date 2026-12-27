@@ -31,6 +31,8 @@ pub(super) struct Panes {
     search: String,
     mesh_path: String,
     media: Option<media::Browser>,
+    media_job: Option<media::Job>,
+    model_path: Option<(InstanceId, String)>,
     fit_model: bool,
     texture_input: Option<(InstanceId, String, String)>,
     library: library::Library,
@@ -359,6 +361,14 @@ impl Editor {
         path: &std::path::Path,
         target: Option<InstanceId>,
     ) -> Result<InstanceId> {
+        self.apply_model(path, target, purna_render::import::load(path)?)
+    }
+    fn apply_model(
+        &mut self,
+        path: &std::path::Path,
+        target: Option<InstanceId>,
+        mesh: purna_render::import::Geometry,
+    ) -> Result<InstanceId> {
         if self.play.is_some() || self.compiling.is_some() {
             return Err("Stop Play before importing".into());
         }
@@ -367,7 +377,6 @@ impl Editor {
         {
             return Err("Select an unlocked MeshPart".into());
         }
-        let mesh = purna_render::import::load(path)?;
         let mut next = self.model.clone();
         let id = if let Some(id) = target {
             for key in ["AnimationClip", "AnimationLayers", "AnimationIK"] {

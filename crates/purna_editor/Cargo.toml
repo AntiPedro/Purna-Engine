@@ -29,4 +29,4 @@ purna_ai={path="../purna_ai"}
 
 [target.'cfg(windows)'.dependencies.windows-sys]
 version="0.61"
-features=["Win32_UI_Controls_Dialogs","Win32_UI_WindowsAndMessaging","Win32_Foundation","Win32_Graphics_Gdi"]
+features=["Win32_System_Com","Win32_UI_Controls_Dialogs","Win32_UI_WindowsAndMessaging","Win32_Foundation","Win32_Graphics_Gdi"]

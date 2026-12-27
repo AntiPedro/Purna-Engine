@@ -713,3 +713,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Dense static meshes — screen-size LOD tiers with bounded alternate-level cache, full-view index reuse and independent cascade invalidation. Isolated cluster and shadow logic in gpu/. See DENSE_REPORT in CI for software Vulkan measurements, no local GPU benchmark.
 
 - Baseline CI 52100628402: median 177.032 ms with readback, 850209 submitted including sky. Original prep counter excluded scene assembly, compare end-to-end time only.
+
+- Windows file chooser and model parsing run off the UI thread. Added direct MeshPart path entry, selection guards, async drop and worker tests. CI only. Dialog interaction and shell delays need manual verification.

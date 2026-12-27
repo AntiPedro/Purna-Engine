@@ -189,3 +189,5 @@ Part üzerine bir görsel ata. Görünüm → Doku karo boyutu değerini 4 yapar
 - Windows'ta Model ata ve Doku seç sistem dosya penceresini açar. GLB, glTF ve OBJ için 16 MiB dosya sınırı kaldırıldı. PNG, JPEG ve WebP kullanılabilir. Model başına 32 MiB toplam gömülü doku sınırı, tek görsel seçiminde 16 megapiksel sınırı geçerlidir.
 
 - Eski 300 bin köşe sınırı kaldırıldı. Boyut bellek ve grafik aygıtı kapasitesine bağlı. Kaydet sırasında gömülü dokular Textures klasörüne de çıkarılır. Dosya adı çakışırsa farklı içerik için numaralı kopya oluşturulur. Model içindeki renk dokusunun UV dönüşümünü almak için önceki sürümde eklenmiş modeli yeniden ata.
+
+- MeshPart → Model yolunu yapıştır → Aç ile tam dosya yolunu kullanabilirsin. Windows klasör listesini hazırlarken editörde çalışabilirsin. Seçimi değiştirmek veya İptal düğmesi işlemin sonucunu yok sayar. Açık dosya penceresini ayrıca kapat.
