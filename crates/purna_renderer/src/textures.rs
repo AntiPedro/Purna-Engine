@@ -155,7 +155,7 @@ impl Textures {
                     .components()
                     .all(|c| matches!(c, std::path::Component::Normal(_)));
                 let file = self.root.join(file);
-                if !local || std::fs::metadata(&file).ok()?.len() > 16 << 20 {
+                if !local || !file.is_file() {
                     return None;
                 }
                 std::fs::read(file).ok().map(Arc::new)

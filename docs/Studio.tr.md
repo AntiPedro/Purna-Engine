@@ -185,3 +185,5 @@ Boş bir Part oluştur, şekli Block olarak bırak. Boyutunu 2 × 2 × 2, yükse
 ### Blok ve model dokuları
 
 Part üzerine bir görsel ata. Görünüm → Doku karo boyutu değerini 4 yaparsan düz blokta 4 stud başına bir karo düşer. Bloğu uzattığında karo boyutu sabit kalır. 0 değeri mevcut UV koordinatlarını korur. MeshPart kendi UV haritasını kullanır. Doku açısı derece, yatay ve dikey kaydırma karo birimindedir. C++ üzerinden `part["TextureTileSize"]=4;`, `part["TextureRotation"]=90;`, `part["TextureOffsetU"]=0.5;` ve `part["TextureOffsetV"]=0.25;` kullanabilirsin.
+
+- Windows'ta Model ata ve Doku seç sistem dosya penceresini açar. GLB, glTF ve OBJ için 16 MiB dosya sınırı kaldırıldı. PNG, JPEG ve WebP kullanılabilir. Model başına 100 bin üçgen ve 32 MiB toplam gömülü doku sınırı, tek görsel seçiminde 16 megapiksel sınırı geçerlidir.

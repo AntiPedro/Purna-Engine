@@ -9,6 +9,42 @@ pub(super) fn texture_key(m: &DataModel, id: InstanceId) -> Option<&'static str>
         _ => None,
     }
 }
+#[cfg(windows)]
+fn choose_native(model: bool) -> std::io::Result<Option<PathBuf>> {
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::UI::{Controls::Dialogs::*, WindowsAndMessaging::GetForegroundWindow};
+    let filter: Vec<u16> = if model {
+        "3D (*.glb, *.gltf, *.obj)\0*.glb;*.gltf;*.obj\0\0"
+    } else {
+        "PNG, JPEG, WebP\0*.png;*.jpg;*.jpeg;*.webp\0\0"
+    }
+    .encode_utf16()
+    .collect();
+    let mut path = vec![0u16; 32768];
+    // SAFETY: the UTF-16 buffers live through the synchronous Windows call.
+    unsafe {
+        let mut dialog = OPENFILENAMEW {
+            lStructSize: std::mem::size_of::<OPENFILENAMEW>() as u32,
+            hwndOwner: GetForegroundWindow(),
+            lpstrFilter: filter.as_ptr(),
+            lpstrFile: path.as_mut_ptr(),
+            nMaxFile: path.len() as u32,
+            nFilterIndex: 1,
+            Flags: OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR,
+            ..Default::default()
+        };
+        if GetOpenFileNameW(&mut dialog) == 0 {
+            let code = CommDlgExtendedError();
+            return if code == 0 {
+                Ok(None)
+            } else {
+                Err(std::io::Error::other(format!("File dialog error {code}")))
+            };
+        }
+    }
+    let len = path.iter().position(|&v| v == 0).unwrap_or(path.len());
+    Ok(Some(std::ffi::OsString::from_wide(&path[..len]).into()))
+}
 fn is_model(p: &Path) -> bool {
     p.extension()
         .and_then(|s| s.to_str())
@@ -33,7 +69,10 @@ impl Browser {
                         let p = f.path();
                         let folder = f.file_type().ok()?.is_dir();
                         let image = p.extension().and_then(|s| s.to_str()).is_some_and(|s| {
-                            matches!(s.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg")
+                            matches!(
+                                s.to_ascii_lowercase().as_str(),
+                                "png" | "jpg" | "jpeg" | "webp"
+                            )
                         });
                         (folder || if self.model { is_model(&p) } else { image })
                             .then_some((!folder, p))
@@ -48,6 +87,22 @@ impl Browser {
     }
 }
 impl Editor {
+    #[cfg(windows)]
+    fn browse(&mut self, id: InstanceId, model: bool) {
+        match choose_native(model) {
+            Ok(Some(path)) => {
+                let result = if model {
+                    self.load_model_into(&path, Some(id)).map(|_| ())
+                } else {
+                    self.assign_image(&path, id)
+                };
+                self.result(result);
+            }
+            Ok(None) => {}
+            Err(e) => self.panes.error(e.to_string()),
+        }
+    }
+    #[cfg(not(windows))]
     fn browse(&mut self, id: InstanceId, model: bool) {
         let mut picker = Browser {
             id,
@@ -91,9 +146,6 @@ impl Editor {
         Ok(())
     }
     pub(super) fn assign_image(&mut self, path: &Path, id: InstanceId) -> Result<()> {
-        if std::fs::metadata(path)?.len() > 16 << 20 {
-            return Err("Image exceeds 16 MiB".into());
-        }
         let bytes = std::fs::read(path)?;
         let (w, h) = image::ImageReader::new(std::io::Cursor::new(&bytes))
             .with_guessed_format()?

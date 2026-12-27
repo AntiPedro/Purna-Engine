@@ -23,7 +23,7 @@ fn kind_of(name: &str) -> usize {
         .as_str()
     {
         "glb" | "gltf" | "obj" => 1,
-        "png" | "jpg" | "jpeg" => 2,
+        "png" | "jpg" | "jpeg" | "webp" => 2,
         "wav" | "ogg" => 3,
         _ => 0,
     }
@@ -296,7 +296,7 @@ impl Editor {
                             .selection
                             .filter(|&id| editing && !self.model.locked(id))
                         {
-                            if matches!(ext.as_str(), "png" | "jpg" | "jpeg")
+                            if matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp")
                                 && media::texture_key(&self.model, id).is_some()
                             {
                                 if ui.small_button(tr("Apply texture")).clicked() {

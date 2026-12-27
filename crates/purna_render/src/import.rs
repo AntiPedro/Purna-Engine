@@ -48,14 +48,16 @@ impl Soup {
             }),
         }
     }
-    /// Registers an encoded PNG or JPEG once; anything else (or over budget) is skipped.
+    /// Registers an encoded PNG, JPEG or WebP once; anything else (or over budget) is skipped.
     fn texture(&mut self, key: String, read: impl FnOnce() -> Option<Vec<u8>>) -> Option<u32> {
         if let Some(&index) = self.loaded.get(&key) {
             return Some(index);
         }
         let bytes = read()?;
         let used: usize = self.textures.iter().map(|t| t.len()).sum();
-        let image = bytes.starts_with(b"\x89PNG") || bytes.starts_with(&[0xFF, 0xD8, 0xFF]);
+        let image = bytes.starts_with(b"\x89PNG")
+            || bytes.starts_with(&[0xFF, 0xD8, 0xFF])
+            || (bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP"));
         if !image || self.textures.len() >= MAX_TEXTURES || used + bytes.len() > MAX_TEXTURE_BYTES {
             return None;
         }
@@ -83,10 +85,7 @@ fn local(root: &Path, name: &str, extensions: &[&str]) -> Option<Vec<u8>> {
     let root = root.canonicalize().ok()?;
     let path = root.join(name.replace('\\', "/")).canonicalize().ok()?;
     let extension = path.extension()?.to_str()?.to_ascii_lowercase();
-    if !path.starts_with(&root)
-        || !extensions.contains(&extension.as_str())
-        || path.metadata().ok()?.len() > 16 * 1024 * 1024
-    {
+    if !path.starts_with(&root) || !extensions.contains(&extension.as_str()) || !path.is_file() {
         return None;
     }
     std::fs::read(path).ok()
@@ -148,7 +147,7 @@ fn mtl(text: &str, soup: &mut Soup, root: &Path, materials: &mut HashMap<String,
                     rest
                 };
                 let texture = soup.texture(file.to_owned(), || {
-                    local(root, file, &["png", "jpg", "jpeg"])
+                    local(root, file, &["png", "jpg", "jpeg", "webp"])
                 });
                 if let Some(m) = materials.get_mut(&name) {
                     m.texture = texture;
@@ -252,12 +251,49 @@ fn obj_soup(text: &str, root: Option<&Path>) -> Result<Soup, String> {
 fn obj(text: &str) -> Result<Vec<Vec3>, String> {
     obj_soup(text, None).map(|s| s.positions)
 }
+// Resolve the two supported extensions before normal glTF schema validation.
+fn read_document(bytes: &[u8]) -> Result<gltf::Gltf, String> {
+    let glb = if bytes.starts_with(b"glTF") {
+        Some(gltf::binary::Glb::from_slice(bytes).map_err(|e| e.to_string())?)
+    } else {
+        None
+    };
+    let json = glb.as_ref().map_or(bytes, |g| g.json.as_ref());
+    let mut doc: serde_json::Value = serde_json::from_slice(json).map_err(|e| e.to_string())?;
+    if let Some(required) = doc
+        .get_mut("extensionsRequired")
+        .and_then(|v| v.as_array_mut())
+    {
+        required.retain(|v| {
+            !matches!(
+                v.as_str(),
+                Some("KHR_mesh_quantization" | "EXT_texture_webp")
+            )
+        });
+    }
+    if let Some(textures) = doc.get_mut("textures").and_then(|v| v.as_array_mut()) {
+        for t in textures {
+            if let Some(source) = t
+                .pointer("/extensions/EXT_texture_webp/source")
+                .and_then(|v| v.as_u64())
+            {
+                t["source"] = source.into();
+            }
+        }
+    }
+    let root = serde_json::from_value(doc).map_err(|e| e.to_string())?;
+    let document = gltf::Document::from_json(root).map_err(|e| e.to_string())?;
+    Ok(gltf::Gltf {
+        document,
+        blob: glb.and_then(|g| g.bin).map(|data| data.into_owned()),
+    })
+}
 pub(super) fn buffers(bytes: &[u8], root: &Path) -> Result<(gltf::Gltf, Vec<Vec<u8>>), String> {
-    let file = gltf::Gltf::from_slice(bytes).map_err(|e| e.to_string())?;
+    let file = read_document(bytes)?;
     use base64::Engine;
     use gltf::buffer::Source;
     let mut buffers = vec![];
-    let mut budget = 16 * 1024 * 1024usize;
+
     for buffer in file.buffers() {
         let data = match buffer.source() {
             Source::Bin => file.blob.clone().ok_or("Missing binary chunk")?,
@@ -276,16 +312,13 @@ pub(super) fn buffers(bytes: &[u8], root: &Path) -> Result<(gltf::Gltf, Vec<Vec<
                 if !path.starts_with(root)
                     || path.extension().and_then(|e| e.to_str()) != Some("bin")
                     || !path.is_file()
-                    || path.metadata().map_err(|e| e.to_string())?.len() > budget as u64
                 {
                     return Err("Expected local .bin under mesh directory".into());
                 }
                 std::fs::read(path).map_err(|e| e.to_string())?
             }
         };
-        budget = budget
-            .checked_sub(data.len())
-            .ok_or("Buffers exceed 16 MiB")?;
+
         if data.len() < buffer.length() {
             return Err("Truncated glTF buffer".into());
         }
@@ -306,7 +339,7 @@ fn image_bytes(image: gltf::Image<'_>, buffers: &[Vec<u8>], root: &Path) -> Opti
             Some(data) => base64::engine::general_purpose::STANDARD
                 .decode(data.split_once(";base64,")?.1)
                 .ok(),
-            None => local(root, uri, &["png", "jpg", "jpeg"]),
+            None => local(root, uri, &["png", "jpg", "jpeg", "webp"]),
         },
     }
 }
@@ -384,11 +417,46 @@ fn gltf_soup(bytes: &[u8], root: &Path) -> Result<Soup, String> {
                 continue;
             }
             let reader = prim.reader(|b| buffers.get(b.index()).map(Vec::as_slice));
-            let positions = reader.read_positions().ok_or("Missing positions")?;
-            if positions.len() > MAX {
+            let a = prim
+                .get(&gltf::Semantic::Positions)
+                .ok_or("Missing positions")?;
+            if a.count() > MAX {
                 return Err("Over 300k vertices".into());
             }
-            let raw: Vec<[f32; 3]> = positions.collect();
+            if a.dimensions() != gltf::accessor::Dimensions::Vec3 {
+                return Err("Invalid position dimensions".into());
+            }
+            let normalized = a.normalized();
+            macro_rules! positions {
+                ($ty:ty) => {{
+                    gltf::accessor::Iter::<[$ty; 3]>::new(a, |b| {
+                        buffers.get(b.index()).map(Vec::as_slice)
+                    })
+                    .ok_or("Invalid position buffer")?
+                    .map(|v| {
+                        v.map(|n| {
+                            if normalized {
+                                (n as f32 / <$ty>::MAX as f32).max(-1.)
+                            } else {
+                                n as f32
+                            }
+                        })
+                    })
+                    .collect()
+                }};
+            }
+            use gltf::accessor::DataType;
+            let raw: Vec<[f32; 3]> = match a.data_type() {
+                DataType::U16 => positions!(u16),
+                DataType::I16 => positions!(i16),
+                DataType::U8 => positions!(u8),
+                DataType::I8 => positions!(i8),
+                DataType::F32 => reader
+                    .read_positions()
+                    .ok_or("Missing positions")?
+                    .collect(),
+                _ => return Err("Unsupported position component type".into()),
+            };
             let positions: Vec<_> = raw
                 .iter()
                 .map(|&p| transform.transform_point3(Vec3::from_array(p)))
@@ -586,8 +654,8 @@ fn gltf_mesh(bytes: &[u8], root: &Path) -> Result<Vec<Vec3>, String> {
 /// Load static OBJ or glTF 2.0 triangles from a local asset.
 pub fn load(path: &Path) -> Result<Geometry, String> {
     let meta = path.metadata().map_err(|e| e.to_string())?;
-    if !meta.is_file() || meta.len() > 16 * 1024 * 1024 {
-        return Err("Select a file up to 16 MiB".into());
+    if !meta.is_file() {
+        return Err("Select a model file".into());
     }
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
     let root = path
@@ -731,4 +799,50 @@ fn materials_become_sections() {
     assert_eq!(soup.sections[0].color, [1., 0., 0., 1.]);
     assert_eq!(soup.sections[0].roughness, 0.5);
     assert_eq!(soup.sections[1].color, [1.; 4]);
+}
+
+#[test]
+fn large_glb_quantized_positions_and_webp_source() {
+    let mut bin = Vec::new();
+    for v in [0u16, 0, 0, 0, 100, 0, 0, 0, 0, 100, 0, 0] {
+        bin.extend(v.to_le_bytes());
+    }
+    bin.extend(b"RIFF0000WEBP");
+    bin.resize((16 << 20) + 64, 0);
+    let mut json=serde_json::to_vec(&serde_json::json!({
+ "asset":{"version":"2.0"},
+ "extensionsRequired":["KHR_mesh_quantization","EXT_texture_webp"],
+ "buffers":[{"byteLength":bin.len()}],
+ "bufferViews":[{"buffer":0,"byteLength":24,"byteStride":8},{"buffer":0,"byteOffset":24,"byteLength":12}],
+ "accessors":[{"bufferView":0,"componentType":5123,"count":3,"type":"VEC3","min":[0,0,0],"max":[100,100,0]}],
+ "textures":[{"extensions":{"EXT_texture_webp":{"source":0}}}],
+ "images":[{"bufferView":1,"mimeType":"image/webp"}],
+ "materials":[{"pbrMetallicRoughness":{"baseColorTexture":{"index":0}}}],
+ "meshes":[{"primitives":[{"attributes":{"POSITION":0},"material":0}]}],
+ "nodes":[{"mesh":0}],"scenes":[{"nodes":[0]}],"scene":0
+ })).unwrap();
+    while !json.len().is_multiple_of(4) {
+        json.push(b' ');
+    }
+    let mut glb = b"glTF".to_vec();
+    for n in [
+        2u32,
+        (28 + json.len() + bin.len()) as u32,
+        json.len() as u32,
+    ] {
+        glb.extend(n.to_le_bytes());
+    }
+    glb.extend(b"JSON");
+    glb.extend(json);
+    glb.extend((bin.len() as u32).to_le_bytes());
+    glb.extend(b"BIN\0");
+    glb.extend(bin);
+    let path = std::env::temp_dir().join(format!("large-quantized-{}.glb", std::process::id()));
+    std::fs::write(&path, &glb).unwrap();
+    let loaded = load(&path);
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(loaded.unwrap().vertices.len(), 3);
+    let soup = gltf_soup(&glb, Path::new(".")).unwrap();
+    assert_eq!(soup.positions[1], Vec3::new(100., 0., 0.));
+    assert_eq!(soup.textures.len(), 1);
 }

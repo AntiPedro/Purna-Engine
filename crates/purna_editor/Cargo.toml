@@ -20,9 +20,13 @@ egui_dock={version="0.16",features=["serde"]}
 serde={version="1",features=["derive"]}
 ron="0.12"
 tempfile="3"
-image={version="0.25",default-features=false,features=["png","jpeg"]}
+image={version="0.25",default-features=false,features=["png","jpeg","webp"]}
 egui_extras={version="0.31",features=["svg","image"]}
 pollster="0.4"
 
 serde_json="1"
 purna_ai={path="../purna_ai"}
+
+[target.'cfg(windows)'.dependencies.windows-sys]
+version="0.61"
+features=["Win32_UI_Controls_Dialogs","Win32_UI_WindowsAndMessaging","Win32_Foundation","Win32_Graphics_Gdi"]

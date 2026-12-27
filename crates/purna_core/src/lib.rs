@@ -866,7 +866,6 @@ impl DataModel {
             _ => "TextureId",
         };
         if bytes.is_empty()
-            || bytes.len() > 16 << 20
             || !matches!(self.property(id,key),Some(Value::Text(t)) if !t.is_empty())
         {
             return Err(CoreError::TypeMismatch("Texture image".into()));
