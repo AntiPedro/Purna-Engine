@@ -547,6 +547,7 @@ impl World {
             return;
         };
         let structural = self.hierarchy != m.tree_revision();
+        let append_only = m.only_part_appends_since(self.hierarchy);
         let ws = m.service(C::Workspace);
         // Only direct leaf Parts can change membership on this fast path.
         // Lighting and Atmosphere edits (a script animating fog) must not rebuild the world.
@@ -572,6 +573,7 @@ impl World {
                 )
             ) || self.light_owners.contains(&id)
                 || (structural
+                    && !append_only
                     && id != ws
                     && !matches!(m.class(id), Some(C::Lighting))
                     && (m.class(id) != Some(C::Part)
@@ -589,7 +591,28 @@ impl World {
             } else {
                 id
             };
-            if self.slots.contains_key(&id) || (structural && m.class(id) == Some(C::Part)) {
+            if let Some(&slot) = self.slots.get(&id) {
+                if dense
+                    && m.motion_only_since(id, self.revision)
+                    && m.class(id) == Some(C::Part)
+                    && m.children(id).is_empty()
+                    && m.asset(id).is_none()
+                {
+                    let vec = |key| Vec3::from(purna_core::gui::vector(m, id, key));
+                    let r = vec("Rotation") * (std::f32::consts::PI / 180.);
+                    let rotation = Quat::from_euler(EulerRot::XYZ, r.x, r.y, r.z);
+                    let scale = vec("Size")
+                        .abs()
+                        .clamp(Vec3::splat(0.001), Vec3::splat(1e6));
+                    self.set_transform(
+                        slot,
+                        Mat4::from_scale_rotation_translation(scale, rotation, vec("Position")),
+                    );
+                    self.tree.leaf(slot, self.slot_bounds(slot));
+                } else {
+                    dirty.push(id);
+                }
+            } else if structural && m.class(id) == Some(C::Part) && m.parent(id) == Some(ws) {
                 dirty.push(id);
             }
         }
@@ -659,6 +682,15 @@ impl World {
         });
         list
     }
+    fn set_transform(&mut self, slot: usize, m: Mat4) {
+        let old = self.transforms[slot];
+        if old.x_axis != m.x_axis || old.y_axis != m.y_axis || old.z_axis != m.z_axis {
+            self.normals[slot] = Mat4::from_cols(m.x_axis, m.y_axis, m.z_axis, glam::Vec4::W)
+                .inverse()
+                .transpose();
+        }
+        self.transforms[slot] = m;
+    }
     fn refresh(
         &mut self,
         model: &DataModel,
@@ -674,13 +706,7 @@ impl World {
         self.shapes[slot] = row.shape;
         self.reflection[slot] = row.reflection;
         self.looks[slot] = row.look;
-        let old = self.transforms[slot];
-        if old.x_axis != m.x_axis || old.y_axis != m.y_axis || old.z_axis != m.z_axis {
-            self.normals[slot] = Mat4::from_cols(m.x_axis, m.y_axis, m.z_axis, glam::Vec4::W)
-                .inverse()
-                .transpose();
-        }
-        self.transforms[slot] = m;
+        self.set_transform(slot, m);
         let posed = self.posed_geometry(model, id, slot);
         let geometry = posed.as_ref().or_else(|| model.geometry(id));
         let same = match (&self.geometry[slot], geometry) {
@@ -1017,6 +1043,30 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn appended_part_and_nested_motion_preserve_render_columns() -> Result<(), purna_core::CoreError>
+    {
+        let mut m = DataModel::new();
+        let ws = m.service(C::Workspace);
+        let group = m.create(C::Model, ws)?;
+        let id = m.create(C::Part, group)?;
+        let mut w = World::extract(&m);
+        let slot = w.slots[&id];
+        for i in 1..=3 {
+            m.create(C::Part, ws)?;
+            if i == 2 {
+                m.set_property(id, "Color", Color3([0.2, 0.4, 0.9]))?;
+            }
+            m.publish_motion(id, [[i as f32, 1., 0.], [0., 30., 0.], [0.; 3], [0.; 3]]);
+            assert_eq!(m.motion_only_since(id, w.revision), i != 2);
+            w.sync(&m);
+            let row = extraction::Components::read(&m, id);
+            assert_eq!(slot, w.slots[&id]);
+            assert_eq!(w.transforms[slot], row.transform);
+            assert_eq!(w.colors[slot], row.color);
+        }
+        Ok(())
+    }
     #[test]
     fn appended_parts_match_extraction() -> Result<(), purna_core::CoreError> {
         let mut m = DataModel::new();

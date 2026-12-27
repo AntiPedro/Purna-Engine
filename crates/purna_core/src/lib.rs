@@ -103,6 +103,8 @@ pub struct DataModel {
     last_non_append: u64,
     changes: std::collections::VecDeque<(u64, InstanceId)>,
     versions: Vec<u64>,
+    // A renderer can reuse material columns only across pure physics writes.
+    last_edit: Vec<u64>,
     journal: Option<BTreeMap<usize, Option<Node>>>,
 }
 
@@ -123,6 +125,7 @@ impl DataModel {
             tree_revision: 0,
             last_non_append: 0,
             versions: Vec::new(),
+            last_edit: Vec::new(),
             changes: Default::default(),
             journal: None,
         };
@@ -179,6 +182,11 @@ impl DataModel {
     pub fn version(&self, id: InstanceId) -> Option<u64> {
         self.versions.get(id.0).copied()
     }
+    /// Requires a valid change cursor from changed_since.
+    pub fn motion_only_since(&self, id: InstanceId, token: u64) -> bool {
+        self.version(id)
+            .is_some_and(|v| v > token && self.last_edit[id.0] <= token)
+    }
     /// Unique slots changed after a consumer token. None requires a full resync
     /// (history overflow or a different snapshot lineage).
     pub fn changed_since(&self, token: u64) -> Option<BTreeSet<InstanceId>> {
@@ -199,8 +207,10 @@ impl DataModel {
         }
         if self.versions.len() <= id.0 {
             self.versions.resize(id.0 + 1, 0);
+            self.last_edit.resize(id.0 + 1, 0);
         }
         self.versions[id.0] = self.revision;
+        self.last_edit[id.0] = self.revision;
         if self.changes.len() == 16384 {
             self.changes.pop_front();
         }
@@ -647,12 +657,14 @@ impl DataModel {
         if changed == 0 {
             return;
         }
+        let edit = self.last_edit[id.0];
         if let Ok(node) = self.node_mut(id) {
             for (i, &key) in FIELDS.iter().enumerate() {
                 if changed & (1 << i) != 0 {
                     node.props.insert(key, Value::Vector3(state[i]));
                 }
             }
+            self.last_edit[id.0] = edit;
         }
     }
 

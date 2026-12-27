@@ -756,3 +756,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - e42b4a7 Windows spawn repeat 60 Hz 39.93 FPS, p95 26.53 ms. Split editor/submit/wait costs, cache Sound and ClickDetector membership, evaluate SIMD in Windows package. Keep fixed script ticks and GPU completion barrier.
 
 - Studio 2D isolates ScreenGui editing and skips world rendering. 3D restores the camera. Play remains combined. Check device preview and drag in both modes. No standalone 2D physics or new language.
+
+- ff6db7c SIMD Windows runs 38.07/30.41 FPS near 1500, baseline pair 37.87. Reverted package flag. Avoid full extraction on append plus nested motion and track motion-only revisions for dense Part transforms. Validate material changes against fresh extraction.
