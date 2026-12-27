@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 [dependencies]
+rayon="1.10"
 toml="0.8"
 purna_core = {path="../purna_core"}
 rapier3d = { version = "=0.36.1", features = [] }

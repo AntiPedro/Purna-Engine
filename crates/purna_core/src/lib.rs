@@ -612,6 +612,38 @@ impl DataModel {
         Ok(())
     }
 
+    /// Publish a single physics snapshot, tracking one reversible edit per entity.
+    pub fn publish_motion(&mut self, id: InstanceId, state: [[f32; 3]; 4]) {
+        const FIELDS: [&str; 4] = [
+            "Position",
+            "Rotation",
+            "AssemblyLinearVelocity",
+            "AssemblyAngularVelocity",
+        ];
+        let Ok(node) = self.node(id) else { return };
+        if !node.class.is_base_part() {
+            return;
+        }
+        let mut changed = 0u8;
+        for (i, &key) in FIELDS.iter().enumerate() {
+            if state[i].iter().all(|v| v.is_finite())
+                && matches!(node.props.get(key),Some(Value::Vector3(old)) if *old!=state[i])
+            {
+                changed |= 1 << i;
+            }
+        }
+        if changed == 0 {
+            return;
+        }
+        if let Ok(node) = self.node_mut(id) {
+            for (i, &key) in FIELDS.iter().enumerate() {
+                if changed & (1 << i) != 0 {
+                    node.props.insert(key, Value::Vector3(state[i]));
+                }
+            }
+        }
+    }
+
     /// Number of live instances (including the root). O(1).
     pub fn len(&self) -> usize {
         self.live
@@ -1084,4 +1116,26 @@ fn mesh_above_old_corner_limit_reopens() {
         .child(saved.service(ClassName::Workspace), "MeshPart")
         .unwrap();
     assert_eq!(saved.geometry(mesh).unwrap().len(), 300_003);
+}
+
+#[test]
+fn motion_publication_is_reversible_and_skips_invalid_vectors() {
+    let mut m = DataModel::new();
+    let id = m
+        .create(ClassName::Part, m.service(ClassName::Workspace))
+        .unwrap();
+    let old = m.property(id, "Position").cloned();
+    let rotation = m.property(id, "Rotation").cloned();
+    let tree = m.tree_revision();
+    let state = [[4., 5., 6.], [f32::NAN; 3], [1.; 3], [0.; 3]];
+    m.begin_edit();
+    m.publish_motion(id, state);
+    assert_eq!(m.property(id, "Position"), Some(&Value::Vector3(state[0])));
+    assert_eq!(m.property(id, "Rotation"), rotation.as_ref());
+    let revision = m.revision();
+    m.publish_motion(id, state);
+    assert_eq!(m.revision(), revision);
+    assert_eq!(m.tree_revision(), tree);
+    m.end_edit().apply(&mut m);
+    assert_eq!(m.property(id, "Position"), old.as_ref());
 }

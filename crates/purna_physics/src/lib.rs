@@ -7,10 +7,12 @@ use rapier3d::control::{
 };
 use rapier3d::{glamx::EulerRot, prelude::*};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+mod motion;
 mod nav;
 mod policy;
 mod queries;
 mod ragdoll;
+mod schedule;
 mod vehicle;
 mod water_flow;
 pub use nav::Agent;
@@ -185,7 +187,6 @@ struct Link {
     body: RigidBodyHandle,
     col: ColliderHandle,
     key: ShapeKey,
-    previous: Option<(Vector, Rotation)>,
     last: Option<State>,
     touch: bool,
     break_impulse: f32,
@@ -207,7 +208,7 @@ pub struct World {
     hierarchy: u64,
     workspace_len: usize,
     admission_pending: bool,
-    mobile: BTreeSet<InstanceId>,
+    mobile: motion::Motion,
     /// Bodies frozen because they are outside `Workspace.StreamingTargetRadius`.
     frozen: BTreeSet<InstanceId>,
     bindings: bindings::Bindings,
@@ -715,7 +716,7 @@ impl World {
                 .filter(|&id| d.class(id) == Some(C::Water))
                 .collect();
             self.spread.retain(|id, _| self.water_ids.contains(id));
-            self.mobile.retain(|id| all.contains(id));
+            self.mobile.retain(&all);
             self.frozen.retain(|id| all.contains(id));
             self.links.retain(|id, l| {
                 if all.contains(id) {
@@ -749,8 +750,6 @@ impl World {
                         self.sim.bodies[link.body].set_enabled(true);
                     }
                 }
-            } else {
-                self.mobile.insert(id);
             }
             let key = ShapeKey {
                 half: if terrain {
@@ -790,10 +789,12 @@ impl World {
                     density: 1.,
                     touch: true,
                     break_impulse: 0.,
-                    previous: None,
                     last: None,
                 }
             });
+            if !fixed {
+                self.mobile.insert(id, link.body);
+            }
             link.query = flag("CanQuery", true);
             link.touch = flag("CanTouch", true);
             link.break_impulse = if d.class(id) == Some(C::Part)
@@ -1052,7 +1053,7 @@ impl World {
         if waters.is_empty() {
             return;
         }
-        for id in &self.mobile {
+        for id in self.mobile.iter() {
             let Some(link) = self.links.get(id) else {
                 continue;
             };
@@ -1292,7 +1293,7 @@ impl World {
             Some(Value::Number(n)) if n.is_finite() => n.clamp(64., 1e6) as f32,
             _ => 1024.,
         };
-        for &id in &self.mobile {
+        for &id in self.mobile.iter() {
             let Some(link) = self.links.get(&id) else {
                 continue;
             };
@@ -1316,19 +1317,7 @@ impl World {
         alpha: f32,
     ) -> impl Iterator<Item = (InstanceId, [f32; 3], [f32; 4])> + '_ {
         let t = alpha.clamp(0., 1.);
-        self.mobile.iter().filter_map(move |id| {
-            let link = self.links.get(id)?;
-            let (pos, rot) = link.previous?;
-            let rb = &self.sim.bodies[link.body];
-            if rb.is_sleeping() || rb.is_fixed() {
-                return None;
-            }
-            Some((
-                *id,
-                pos.lerp(rb.translation(), t).to_array(),
-                rot.slerp(*rb.rotation(), t).to_array(),
-            ))
-        })
+        self.mobile.interpolated(&self.sim.bodies, t)
     }
     /// Whether the player's root was inside a Water volume on the last substep.
     pub fn swimming(&self) -> bool {
@@ -1469,14 +1458,7 @@ impl World {
             self.buoyancy(d);
             self.jump = false;
             if substep == 0 {
-                for id in &self.mobile {
-                    if let Some(link) = self.links.get_mut(id) {
-                        let rb = &self.sim.bodies[link.body];
-                        if rb.is_enabled() {
-                            link.previous = Some((rb.translation(), *rb.rotation()));
-                        }
-                    }
-                }
+                self.mobile.snapshot(&self.sim.bodies);
             }
             self.phase_ms[1] += stamp.elapsed().as_secs_f64() * 1000.;
             stamp = std::time::Instant::now();
@@ -1489,28 +1471,7 @@ impl World {
             self.phase_ms[3] += stamp.elapsed().as_secs_f64() * 1000.;
         }
         stamp = std::time::Instant::now();
-        for &id in &self.mobile {
-            let Some(l) = self.links.get_mut(&id) else {
-                continue;
-            };
-            let rb = &self.sim.bodies[l.body];
-            if rb.is_fixed() || rb.is_sleeping() || !rb.is_enabled() {
-                continue;
-            }
-            let (x, y, z) = rb.rotation().to_euler(EulerRot::XYZ);
-            let state = [
-                rb.translation().to_array(),
-                [x, y, z].map(f32::to_degrees),
-                rb.linvel().to_array(),
-                rb.angvel().to_array(),
-            ];
-            for (i, k) in KEYS.iter().enumerate() {
-                if l.last.is_none_or(|old| old[i] != state[i]) {
-                    let _ = d.set_property(id, k, Value::Vector3(state[i]));
-                }
-            }
-            l.last = Some(state);
-        }
+        self.mobile.publish(&self.sim.bodies, &mut self.links, d);
         self.phase_ms[4] = stamp.elapsed().as_secs_f64() * 1000.;
         self.show_wheels(d);
         // Do not feed simulation output back into Rapier as external edits.

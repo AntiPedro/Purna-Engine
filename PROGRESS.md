@@ -740,3 +740,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Direct Workspace Part appends sync changed physics bodies only. Retry full admission on quota pressure, deletion, reparenting and missing history. Sorted reusable contact buffers retain begin/end ordering. Added quota and event tests. Compare --bench --spawn against 87238d1 on Windows, same adapter.
 
 - Spawn probe now measures physics and script phases separately per rendered frame. Use the same precompiled C++ workload and RTX adapter for A/B. First baseline f748f77 measured 4.38 offscreen FPS in ticks 1401–1560.
+
+- Dynamic physics ECS stores sorted entity, body, interpolation, transform and velocity columns. Access-based scheduler runs independent post-step systems in parallel from 512 bodies. Publish changed vectors in one reversible DataModel edit per entity. Added scheduler hazard, reactivation and undo tests. Limited to physics motion. CI builds only.

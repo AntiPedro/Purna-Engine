@@ -1412,3 +1412,29 @@ fn contact_deltas_preserve_sorted_event_order() {
     );
     assert_eq!(new_pairs(&old, &old).count(), 0);
 }
+
+#[test]
+fn dense_motion_stays_aligned_after_removal_and_reactivation() {
+    let mut d = DataModel::new();
+    let ids: Vec<_> = (0..540)
+        .map(|i| block(&mut d, [i as f32 * 4., 30., 0.]))
+        .collect();
+    let mut w = World::default();
+    run(&mut w, &mut d, 1);
+    d.destroy(ids[31]).unwrap();
+    d.set_property(ids[7], "Anchored", Value::Bool(true))
+        .unwrap();
+    run(&mut w, &mut d, 1);
+    assert!(!w.mobile.contains(&ids[7]));
+    d.set_property(ids[7], "Anchored", Value::Bool(false))
+        .unwrap();
+    run(&mut w, &mut d, 1);
+    assert!(w.mobile.contains(&ids[7]));
+    assert!(!w.mobile.contains(&ids[31]));
+    for (i, &id) in ids.iter().enumerate().filter(|(i, _)| *i != 31) {
+        let pos = vector(&d, id, "Position");
+        assert_eq!(pos[0], i as f32 * 4.);
+        assert!(pos[1] < 30.);
+        assert!(vector(&d, id, "AssemblyLinearVelocity")[1] < 0.);
+    }
+}
