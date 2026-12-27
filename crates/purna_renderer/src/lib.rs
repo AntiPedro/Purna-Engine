@@ -3,6 +3,7 @@
 mod bench;
 mod cull;
 mod effects;
+mod extraction;
 mod gpu;
 #[cfg(test)]
 mod gpu_tests;
@@ -312,6 +313,7 @@ impl World {
             _ => def,
         };
         out.environment(model);
+        let mut parts = Vec::new();
         let mut stack = vec![model.service(C::Workspace)];
         while let Some(id) = stack.pop() {
             stack.extend_from_slice(model.children(id));
@@ -364,8 +366,9 @@ impl World {
             if !model.class(id).is_some_and(|c| c.is_base_part()) {
                 continue;
             }
-            out.insert(model, id);
+            parts.push(id);
         }
+        extraction::run(model, &parts, |id, row| out.insert(model, id, row));
         out.terrain(model);
         out.revision = model.revision();
         out.hierarchy = model.tree_revision();
@@ -518,7 +521,7 @@ impl World {
         self.poses.insert(slot, (key, geometry.clone()));
         Some(geometry)
     }
-    fn insert(&mut self, model: &DataModel, id: InstanceId) {
+    fn insert(&mut self, model: &DataModel, id: InstanceId, row: extraction::Components) {
         let slot = self.ids.len();
         self.ids.push(id);
         self.looks.push(Look::default());
@@ -533,7 +536,7 @@ impl World {
         self.enabled.push(true);
         self.casts.push(true);
         self.normals.push(Mat4::IDENTITY);
-        self.refresh(model, id, slot);
+        self.refresh(model, id, slot, row);
     }
     fn sync(&mut self, m: &DataModel) {
         if self.revision == m.revision() {
@@ -579,25 +582,31 @@ impl World {
             return;
         }
         let dense = changes.len() > self.ids.len() / 4;
+        let mut dirty = Vec::with_capacity(changes.len());
         for id in changes {
             let id = if m.class(id).is_some_and(C::is_visual_mesh) {
                 m.parent(id).unwrap_or(id)
             } else {
                 id
             };
+            if self.slots.contains_key(&id) || (structural && m.class(id) == Some(C::Part)) {
+                dirty.push(id);
+            }
+        }
+        extraction::run(m, &dirty, |id, row| {
             if let Some(&slot) = self.slots.get(&id) {
-                self.refresh(m, id, slot);
+                self.refresh(m, id, slot, row);
                 let b = self.slot_bounds(slot);
                 if dense {
                     self.tree.leaf(slot, b)
                 } else {
                     self.tree.update(slot, b)
                 }
-            } else if structural && m.class(id) == Some(C::Part) {
-                self.insert(m, id);
+            } else {
+                self.insert(m, id, row);
                 self.tree.append(self.slot_bounds(self.ids.len() - 1));
             }
-        }
+        });
         if dense {
             self.tree.refit()
         }
@@ -650,78 +659,21 @@ impl World {
         });
         list
     }
-    fn refresh(&mut self, model: &DataModel, id: InstanceId, slot: usize) {
-        let vec = |key| match model.property(id, key) {
-            Some(Vector3(x)) => Vec3::from(*x),
-            _ => Vec3::ZERO,
-        };
-        let r = vec("Rotation") * (std::f32::consts::PI / 180.);
-        let mesh = visual_mesh(model, id);
-        let rotation = Quat::from_euler(EulerRot::XYZ, r.x, r.y, r.z);
-        let scale = mesh.map_or(Vec3::ONE, |child| {
-            Vec3::from(purna_core::gui::vector(model, child, "Scale"))
-        });
-        let offset = mesh.map_or(Vec3::ZERO, |child| {
-            Vec3::from(purna_core::gui::vector(model, child, "Offset"))
-        });
-        let m = Mat4::from_scale_rotation_translation(
-            (vec("Size") * scale)
-                .abs()
-                .clamp(Vec3::splat(0.001), Vec3::splat(1e6)),
-            rotation,
-            vec("Position") + rotation * offset,
-        );
-        let alpha = match model.property(id, "Transparency") {
-            Some(Number(v)) => 1. - (*v as f32).clamp(0., 1.),
-            _ => 1.,
-        };
-        self.enabled[slot] = model.property(id, "Visible") != Some(&Bool(false));
-        self.casts[slot] = model.property(id, "CastShadow") != Some(&Bool(false));
-        let [mut r, mut g, mut b] = match model.property(id, "Color") {
-            Some(Color3(c)) => *c,
-            _ => [0.9, 0.91, 0.92],
-        };
-        let mut look = Look {
-            asset: model.asset(id).cloned(),
-            ..Default::default()
-        };
-        let appearance = model
-            .children(id)
-            .iter()
-            .copied()
-            .find(|&c| model.class(c) == Some(C::SurfaceAppearance));
-        if let Some(Color3(c)) = appearance.and_then(|a| model.property(a, "Color")) {
-            [r, g, b] = [r * c[0], g * c[1], b * c[2]];
-        }
-        if let Some(map) = SurfaceMap::read(model, id, "TextureId")
-            .or_else(|| appearance.and_then(|a| SurfaceMap::read(model, a, "ColorMap")))
-        {
-            look.maps.push(map);
-        }
-        let mut decals: Vec<_> = model
-            .children(id)
-            .iter()
-            .copied()
-            .filter(|&c| matches!(model.class(c), Some(C::Texture | C::Decal)))
-            .collect();
-        decals.sort_by(|&a, &b| {
-            purna_core::gui::number(model, a, "ZIndex", 1.)
-                .total_cmp(&purna_core::gui::number(model, b, "ZIndex", 1.))
-        });
-        for child in decals {
-            if let Some(map) =
-                SurfaceMap::read(model, child, "Texture").filter(|map| map.tint[3] > 0.)
-            {
-                look.maps.push(map);
-            }
-        }
-        if let Some(child) = mesh {
-            let tint = purna_core::gui::vector(model, child, "VertexColor");
-            r *= tint[0];
-            g *= tint[1];
-            b *= tint[2];
-        }
-        self.looks[slot] = look;
+    fn refresh(
+        &mut self,
+        model: &DataModel,
+        id: InstanceId,
+        slot: usize,
+        row: extraction::Components,
+    ) {
+        let m = row.transform;
+        self.enabled[slot] = row.enabled;
+        self.casts[slot] = row.casts;
+        self.colors[slot] = row.color;
+        self.materials[slot] = row.material;
+        self.shapes[slot] = row.shape;
+        self.reflection[slot] = row.reflection;
+        self.looks[slot] = row.look;
         let old = self.transforms[slot];
         if old.x_axis != m.x_axis || old.y_axis != m.y_axis || old.z_axis != m.z_axis {
             self.normals[slot] = Mat4::from_cols(m.x_axis, m.y_axis, m.z_axis, glam::Vec4::W)
@@ -729,29 +681,6 @@ impl World {
                 .transpose();
         }
         self.transforms[slot] = m;
-        self.colors[slot] = [r, g, b, alpha];
-        self.reflection[slot] =
-            ["Reflectance", "ReflectionRoughness"].map(|key| match model.property(id, key) {
-                Some(Number(v)) => v.clamp(0., 1.) as f32,
-                _ => 0.,
-            });
-        // 100 is not an atlas layer: scene.wgsl draws it as animated water.
-        self.materials[slot] = match model.property(id, "Material") {
-            _ if model.class(id) == Some(C::Water) => 100.,
-            Some(Enum(n)) => *n as f32,
-            _ => 0.,
-        };
-        self.shapes[slot] = match model.property(id, "Shape") {
-            Some(Enum(n)) if *n < 5 => *n,
-            _ => 0,
-        };
-        if let Some(child) = mesh {
-            self.shapes[slot] = match model.class(child) {
-                Some(C::CylinderMesh) => 2,
-                Some(C::SpecialMesh) => purna_core::gui::choice(model, child, "MeshType", 1).min(4),
-                _ => 0,
-            };
-        }
         let posed = self.posed_geometry(model, id, slot);
         let geometry = posed.as_ref().or_else(|| model.geometry(id));
         let same = match (&self.geometry[slot], geometry) {
@@ -1060,6 +989,34 @@ mod tests {
         assert_eq!(World::extract(&d).visible(vp, &[]).len(), 2);
         Ok(())
     }
+    #[test]
+    fn parallel_scene_updates_match_serial_components() -> Result<(), purna_core::CoreError> {
+        let mut m = DataModel::new();
+        let ws = m.service(C::Workspace);
+        let mut ids = Vec::new();
+        for i in 0..1100 {
+            let id = m.create(C::Part, ws)?;
+            m.set_property(id, "Position", Vector3([i as f32, 0., 0.]))?;
+            ids.push(id);
+        }
+        let mut w = World::extract(&m);
+        let order = w.ids.clone();
+        for (i, &id) in ids.iter().enumerate() {
+            assert_eq!(w.transforms[w.slots[&id]].w_axis.x, i as f32);
+            m.set_property(id, "Rotation", Vector3([0., i as f32, 0.]))?;
+            m.set_property(id, "CastShadow", Bool(i % 2 == 0))?;
+        }
+        w.sync(&m);
+        assert_eq!(w.ids, order);
+        for (i, &id) in ids.iter().enumerate() {
+            let slot = w.slots[&id];
+            let row = extraction::Components::read(&m, id);
+            assert_eq!(w.transforms[slot], row.transform);
+            assert_eq!(w.casts[slot], i % 2 == 0);
+        }
+        Ok(())
+    }
+
     #[test]
     fn appended_parts_match_extraction() -> Result<(), purna_core::CoreError> {
         let mut m = DataModel::new();
