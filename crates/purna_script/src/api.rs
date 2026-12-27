@@ -682,16 +682,22 @@ impl Api {
                 }
             }
         }
-        self.world.refresh_queries(&self.d);
+        // A post-step callback may change the scene between two casts.
+        let world = if self.post_world.queries_current(&self.d) {
+            self.post_world.as_ref()
+        } else {
+            if !self.world.queries_current(&self.d) {
+                self.world.refresh_queries(&self.d);
+            }
+            &self.world
+        };
         if parts {
-            return Ok(list(
-                self.world.find_parts(vol.ok_or("missing volume")?, &s),
-            ));
+            return Ok(list(world.find_parts(vol.ok_or("missing volume")?, &s)));
         }
         let dir = arg(a, n).vec()?;
         let Some(h) = (match vol {
-            Some(v) => self.world.cast(v, dir, &s),
-            None => self.world.search_ray(x.vec()?, dir, &s),
+            Some(v) => world.cast(v, dir, &s),
+            None => world.search_ray(x.vec()?, dir, &s),
         }) else {
             return Ok(ScriptValue::Nil);
         };
@@ -709,4 +715,25 @@ impl Api {
             ),
         ])))
     }
+}
+
+#[test]
+fn post_rays_reuse_live_broad_phase_until_scene_changes() -> ApiResult<()> {
+    let mut api = Api::default();
+    let id = api.d.create(C::Part, api.d.service(C::Workspace))?;
+    api.d.set_property(id, "Anchored", Value::Bool(true))?;
+    api.d
+        .set_property(id, "Position", Value::Vector3([42., 8., 0.]))?;
+    api.post_world.refresh_queries(&api.d);
+    let ray = [
+        ScriptValue::Vector([42., 10., 0.]),
+        ScriptValue::Vector([0., -4., 0.]),
+    ];
+    assert!(matches!(api.query("Raycast", &ray)?, ScriptValue::Map(_)));
+    assert!(!api.world.queries_current(&api.d));
+    api.d
+        .set_property(id, "Position", Value::Vector3([70., 8., 0.]))?;
+    assert!(matches!(api.query("Raycast", &ray)?, ScriptValue::Nil));
+    assert!(api.world.queries_current(&api.d));
+    Ok(())
 }

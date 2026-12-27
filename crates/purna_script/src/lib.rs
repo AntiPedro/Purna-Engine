@@ -62,6 +62,7 @@ impl Packet {
 struct Api {
     d: DataModel,
     world: purna_physics::World,
+    post_world: Box<purna_physics::World>,
     log: Vec<Message>,
     held: HashMap<Id, ScriptValue>,
     pending: Vec<(cpp::Queue, u32, Vec<ScriptValue>)>,
@@ -492,6 +493,19 @@ impl Runtime {
             logs.extend(self.post_simulation(d, dt));
         }
         logs
+    }
+    /// Lend the completed simulation to read-only spatial queries for this callback batch.
+    /// Impulses and queries after scene edits still use the script-local world.
+    pub fn post_with_physics(
+        &mut self,
+        d: &mut DataModel,
+        dt: f32,
+        world: &mut Box<purna_physics::World>,
+    ) -> Vec<Message> {
+        std::mem::swap(&mut self.api.lock().unwrap().post_world, world);
+        let result = self.post_simulation(d, dt);
+        std::mem::swap(&mut self.api.lock().unwrap().post_world, world);
+        result
     }
     pub fn post_simulation(&mut self, d: &mut DataModel, dt: f32) -> Vec<Message> {
         if !dt.is_finite() || dt < 0. {

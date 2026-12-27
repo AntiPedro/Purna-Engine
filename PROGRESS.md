@@ -742,3 +742,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Spawn probe now measures physics and script phases separately per rendered frame. Use the same precompiled C++ workload and RTX adapter for A/B. First baseline f748f77 measured 4.38 offscreen FPS in ticks 1401–1560.
 
 - Dynamic physics ECS stores sorted entity, body, interpolation, transform and velocity columns. Access-based scheduler runs independent post-step systems in parallel from 512 bodies. Publish changed vectors in one reversible DataModel edit per entity. Added scheduler hazard, reactivation and undo tests. Limited to physics motion. CI builds only.
+
+- RTX 3050 Ti spawn trace d7ee9d6, ticks 1401–1560: 56.94 ms Rapier, 36.40 ms post callbacks (median, 1440x810 offscreen). Reuse synchronized Play spatial index for script casts, fall back after edits. Enable bounded parallel solver for 512+ mobile entities. Preserve 240 Hz, solver iterations, collision and C++ cadence. Recheck using GitHub Windows artifact.

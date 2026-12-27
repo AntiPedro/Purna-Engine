@@ -9,6 +9,7 @@ toml="0.8"
 purna_core = {path="../purna_core"}
 rapier3d = { version = "=0.36.1", features = [] }
 [features]
+default = ["parallel"]
 deterministic = ["rapier3d/enhanced-determinism"]
 parallel = ["rapier3d/parallel"]
 simd = ["rapier3d/simd8"]

@@ -31,7 +31,7 @@ pub struct Play {
     snapshot: DataModel,
     server: Runtime,
     client: Runtime,
-    physics: purna_physics::World,
+    physics: Box<purna_physics::World>,
     body: Option<InstanceId>,
     acc: f64,
     mouse: [f32; 2],
@@ -221,9 +221,13 @@ impl Play {
                 }
             }
             let before = std::time::Instant::now();
-            let logs = self.server.post_simulation(d, DT as f32);
+            let logs = self
+                .server
+                .post_with_physics(d, DT as f32, &mut self.physics);
             self.log("Server", logs);
-            let logs = self.client.post_simulation(d, DT as f32);
+            let logs = self
+                .client
+                .post_with_physics(d, DT as f32, &mut self.physics);
             self.log("Client", logs);
             self.phase_ms[7] += before.elapsed().as_secs_f64() * 1000.;
             let before = std::time::Instant::now();

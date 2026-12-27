@@ -52,6 +52,27 @@ impl<const N: usize> Schedule<N> {
     }
 }
 
+/// Share a serial worker for small worlds. Give busy worlds a bounded pool
+/// and use hysteresis so crossing the threshold does not churn threads.
+#[cfg(feature = "parallel")]
+pub(super) fn select_solver_pool(sim: &mut super::PhysicsWorld, entities: usize) {
+    use std::sync::{Arc, LazyLock};
+    static SMALL: LazyLock<Option<Arc<rayon::ThreadPool>>> = LazyLock::new(|| {
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(1)
+            .thread_name(|_| "purna-solver".into())
+            .build()
+            .ok()
+            .map(Arc::new)
+    });
+    let threads = sim.thread_pool().map_or(0, |p| p.current_num_threads());
+    if entities >= 512 && threads <= 1 && rayon::current_num_threads() > 1 {
+        let _ = sim.configure_thread_pool(rayon::current_num_threads().min(4));
+    } else if threads == 0 || (entities < 384 && threads > 1) {
+        sim.set_thread_pool(SMALL.clone());
+    }
+}
+
 #[test]
 fn readers_share_a_wave_and_writes_wait_for_all_readers() {
     use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};

@@ -582,6 +582,13 @@ impl World {
         ids.sort();
         ids
     }
+    /// True only for a synchronized scene with all query bodies resident.
+    pub fn queries_current(&self, d: &DataModel) -> bool {
+        self.cursor != 0
+            && self.cursor == d.revision()
+            && self.hierarchy == d.tree_revision()
+            && self.frozen.is_empty()
+    }
     /// Populate the query acceleration structure without advancing time.
     pub fn refresh_queries(&mut self, d: &DataModel) {
         self.sync(d);
@@ -1396,6 +1403,8 @@ impl World {
         }
         self.join_ragdolls(d);
         self.stream(d, player);
+        #[cfg(feature = "parallel")]
+        schedule::select_solver_pool(&mut self.sim, self.mobile.len());
         let mut fractures = BTreeSet::new();
         self.phase_ms[0] = stamp.elapsed().as_secs_f64() * 1000.;
         for substep in 0..count {
