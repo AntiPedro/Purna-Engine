@@ -89,6 +89,7 @@ Rust services in `services.rs` are exercised by C++ programs in `class_tests.rs`
 ## Imported models
 
 - OBJ (`vt`, `mtllib`: `map_Kd`, `Kd`, `d`, `Pm`, `Pr`) and glTF/GLB (base colour factor and texture, metallic/roughness factors) become one `MeshPart`.
+- glTF materials also keep emissive colour and map (with `KHR_materials_emissive_strength`), occlusion map and strength, normal scale and per-map `KHR_texture_transform`. All maps must use the same UV set; maps on another set are skipped. Models imported earlier need a reimport to gain these.
 - Skinned and node-animated glTF files keep their rig and every clip. `AnimationClip`, `AnimationTime` and `AnimationPlaying` (Purna) pose them; an `AnimationTrack` whose `AnimationId` equals a clip name drives them. Skinning runs on the CPU; collision keeps the rest pose; no track blending or morph targets.
 
 ## Studio controls for batch 11
