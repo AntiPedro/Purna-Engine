@@ -37,6 +37,8 @@ impl Soup {
             Some(last)
                 if last.color == material.color
                     && last.texture == material.texture
+                    && last.normal_texture == material.normal_texture
+                    && last.metallic_roughness_texture == material.metallic_roughness_texture
                     && last.metallic == material.metallic
                     && last.roughness == material.roughness =>
             {
@@ -69,10 +71,14 @@ impl Soup {
     }
     fn asset(self) -> MeshAsset {
         let plain = Section::default();
-        let styled = self
-            .sections
-            .iter()
-            .any(|s| s.color != plain.color || s.texture.is_some() || s.metallic != plain.metallic);
+        let styled = self.sections.iter().any(|s| {
+            s.color != plain.color
+                || s.texture.is_some()
+                || s.normal_texture.is_some()
+                || s.metallic_roughness_texture.is_some()
+                || s.roughness != plain.roughness
+                || s.metallic != plain.metallic
+        });
         MeshAsset {
             uvs: if self.has_uv { self.uvs } else { vec![] },
             sections: if styled { self.sections } else { vec![] },
@@ -513,6 +519,23 @@ fn gltf_soup(bytes: &[u8], root: &Path) -> Result<Soup, String> {
                     image_bytes(image, &buffers, root)
                 });
             }
+            // The mesh stores one UV stream. Only bind maps sharing that stream.
+            if let Some(map) = source.normal_texture().filter(|m| m.tex_coord() == set) {
+                let image = map.texture().source();
+                section.normal_texture = soup.texture(image.index().to_string(), || {
+                    image_bytes(image, &buffers, root)
+                });
+            }
+            if let Some(map) = material
+                .metallic_roughness_texture()
+                .filter(|m| m.tex_coord() == set)
+            {
+                let image = map.texture().source();
+                section.metallic_roughness_texture = soup
+                    .texture(image.index().to_string(), || {
+                        image_bytes(image, &buffers, root)
+                    });
+            }
             let indices: Vec<u32> = match reader.read_indices() {
                 Some(indices) => indices.into_u32().collect(),
                 None => (0..positions.len() as u32).collect(),
@@ -829,7 +852,7 @@ fn large_glb_quantized_positions_and_webp_source() {
  "accessors":[{"bufferView":0,"componentType":5123,"count":3,"type":"VEC3","min":[0,0,0],"max":[100,100,0]}],
  "textures":[{"extensions":{"EXT_texture_webp":{"source":0}}}],
  "images":[{"bufferView":1,"mimeType":"image/webp"}],
- "materials":[{"pbrMetallicRoughness":{"baseColorTexture":{"index":0}}}],
+ "materials":[{"normalTexture":{"index":0},"pbrMetallicRoughness":{"metallicRoughnessTexture":{"index":0},"baseColorTexture":{"index":0}}}],
  "meshes":[{"primitives":[{"attributes":{"POSITION":0},"material":0}]}],
  "nodes":[{"mesh":0}],"scenes":[{"nodes":[0]}],"scene":0
  })).unwrap();
@@ -857,6 +880,8 @@ fn large_glb_quantized_positions_and_webp_source() {
     let soup = gltf_soup(&glb, Path::new(".")).unwrap();
     assert_eq!(soup.positions[1], Vec3::new(100., 0., 0.));
     assert_eq!(soup.textures.len(), 1);
+    assert_eq!(soup.sections[0].normal_texture, Some(0));
+    assert_eq!(soup.sections[0].metallic_roughness_texture, Some(0));
 }
 
 #[test]

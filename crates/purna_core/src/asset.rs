@@ -16,6 +16,10 @@ pub struct Section {
     pub color: [f32; 4],
     /// Index into [`MeshAsset::textures`].
     pub texture: Option<u32>,
+    #[serde(default)]
+    pub normal_texture: Option<u32>,
+    #[serde(default)]
+    pub metallic_roughness_texture: Option<u32>,
     pub metallic: f32,
     pub roughness: f32,
 }
@@ -27,6 +31,8 @@ impl Default for Section {
             count: 0,
             color: [1.; 4],
             texture: None,
+            normal_texture: None,
+            metallic_roughness_texture: None,
             metallic: 0.,
             roughness: 0.8,
         }
@@ -168,7 +174,10 @@ impl MeshAsset {
             (s.start as usize)
                 .checked_add(s.count as usize)
                 .is_some_and(|end| end <= vertices)
-                && s.texture.is_none_or(|t| (t as usize) < self.textures.len())
+                && [s.texture, s.normal_texture, s.metallic_roughness_texture]
+                    .into_iter()
+                    .flatten()
+                    .all(|t| (t as usize) < self.textures.len())
                 && s.color
                     .iter()
                     .chain([&s.metallic, &s.roughness])
@@ -276,6 +285,8 @@ mod tests {
             sections: vec![Section {
                 count: 3,
                 texture: Some(0),
+                normal_texture: Some(0),
+                metallic_roughness_texture: Some(0),
                 color: [1., 0., 0., 1.],
                 ..Default::default()
             }],

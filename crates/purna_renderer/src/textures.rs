@@ -17,7 +17,7 @@ pub(super) struct Textures {
     texture: Texture,
     pub group: BindGroup,
     /// Byte buffer address to layer (1-based; 0 means untextured). The Arc keeps the key unique.
-    layers: HashMap<usize, (Image, u8)>,
+    layers: HashMap<(usize, bool), (Image, u8)>,
     used: u32,
     /// Project files referenced by `SurfaceAppearance.ColorMap`.
     root: std::path::PathBuf,
@@ -166,7 +166,11 @@ impl Textures {
     /// Layer of an image, uploading it on first use. 0 when it cannot be decoded or the array
     /// is full.
     pub fn layer(&mut self, d: &Device, q: &Queue, bytes: &Image) -> u8 {
-        let key = Arc::as_ptr(bytes) as usize;
+        self.upload(d, q, bytes, false)
+    }
+
+    pub fn upload(&mut self, d: &Device, q: &Queue, bytes: &Image, data: bool) -> u8 {
+        let key = (Arc::as_ptr(bytes) as usize, data);
         if let Some((_, layer)) = self.layers.get(&key) {
             return *layer;
         }
@@ -186,6 +190,26 @@ impl Textures {
             SIDE,
             image::imageops::FilterType::Triangle,
         );
+        if data {
+            // Encode linear channels for the shared sRGB array before mip filtering.
+            static ENCODE: std::sync::LazyLock<[u8; 256]> = std::sync::LazyLock::new(|| {
+                std::array::from_fn(|i| {
+                    let v = i as f32 / 255.;
+                    let s = if v <= 0.0031308 {
+                        12.92 * v
+                    } else {
+                        1.055 * v.powf(1. / 2.4) - 0.055
+                    };
+                    (s * 255.).round() as u8
+                })
+            });
+            for pixel in level.pixels_mut() {
+                for c in &mut pixel.0[..3] {
+                    *c = ENCODE[usize::from(*c)];
+                }
+                pixel.0[3] = 255;
+            }
+        }
         for mip in 0..LEVELS {
             let side = (SIDE >> mip).max(1);
             if mip > 0 {

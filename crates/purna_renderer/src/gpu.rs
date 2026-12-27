@@ -60,7 +60,7 @@ impl Packed {
     fn styled(
         mesh: &purna_render::Mesh,
         asset: Option<&purna_core::asset::MeshAsset>,
-        layers: &[u8],
+        layers: &[[u8; 3]],
         maps: &[(&SurfaceMap, u8)],
     ) -> Self {
         let byte = |v: f32| (v.clamp(0., 1.) * 255.).round() as u8;
@@ -79,11 +79,21 @@ impl Packed {
                 extra: [0; 4],
             })
             .collect();
-        for section in asset.iter().flat_map(|a| &a.sections) {
-            let layer = section
-                .texture
-                .and_then(|t| layers.get(t as usize).copied())
-                .unwrap_or(0);
+        for (section, &[layer, normal, mr]) in asset.iter().flat_map(|a| &a.sections).zip(layers) {
+            // Three 7-bit texture indices and two 5-bit factors fit alongside the
+            // high marker bit without changing the static or skinned vertex stride.
+            let extra = if normal == 0 && mr == 0 {
+                [layer, byte(section.metallic), byte(section.roughness), 1]
+            } else {
+                let factor = |v: f32| (v.clamp(0., 1.) * 31.).round() as u32;
+                (0x8000_0000u32
+                    | u32::from(layer)
+                    | (u32::from(normal) << 7)
+                    | (u32::from(mr) << 14)
+                    | (factor(section.metallic) << 21)
+                    | (factor(section.roughness) << 26))
+                    .to_le_bytes()
+            };
             let end = (section.start + section.count) as usize;
             for v in vertices
                 .get_mut(section.start as usize..end)
@@ -91,7 +101,7 @@ impl Packed {
                 .flatten()
             {
                 v.color = section.color.map(byte);
-                v.extra = [layer, byte(section.metallic), byte(section.roughness), 1];
+                v.extra = extra;
             }
         }
         if maps.is_empty() {
@@ -1386,12 +1396,21 @@ impl Renderer {
                                         }
                                     }
                                 } else {
-                                    let layers: Vec<u8> = look
-                                        .asset
-                                        .iter()
-                                        .flat_map(|a| &a.textures)
-                                        .map(|t| self.textures.layer(d, q, t))
-                                        .collect();
+                                    let mut layers = Vec::new();
+                                    if let Some(asset) = look.asset.as_deref() {
+                                        let mut load = |index: Option<u32>, data| {
+                                            index
+                                                .and_then(|i| asset.textures.get(i as usize))
+                                                .map_or(0, |t| self.textures.upload(d, q, t, data))
+                                        };
+                                        for section in &asset.sections {
+                                            layers.push([
+                                                load(section.texture, false),
+                                                load(section.normal_texture, true),
+                                                load(section.metallic_roughness_texture, true),
+                                            ]);
+                                        }
+                                    }
                                     let maps: Vec<_> = look
                                         .maps
                                         .iter()

@@ -719,3 +719,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Static draw ranges — reuse unchanged vertex and index buffers on camera movement. Rebuild on order/visibility changes, skip dynamic geometry. Baseline CI 52103230714 dense mesh prep 0.284 ms, readback 24.103 ms. Added fresh renderer comparison and reuse assertion. CI only.
 
 - Parallel model preparation and shadow visibility, ordered uploads, asynchronous Studio library imports. Added order and clean-cascade tests. CI only. Compare dense camera motion with e4545a1 (software Vulkan 19.160 ms including readback) and check library assignment while changing selection.
+
+- glTF normal and metallic-roughness maps use the base UV stream, serialized section indices and linear data sampling in the existing atlas. No separate UV transforms or normal scale yet. CI only. Reimport a textured GLB then save and reopen.
