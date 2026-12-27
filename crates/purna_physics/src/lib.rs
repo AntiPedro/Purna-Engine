@@ -190,12 +190,23 @@ struct Link {
     touch: bool,
     break_impulse: f32,
 }
+/// Linear difference of two sorted, unique contact lists.
+fn new_pairs<'a>(current: &'a [Pair], mut previous: &'a [Pair]) -> impl Iterator<Item = Pair> + 'a {
+    current.iter().copied().filter(move |pair| {
+        while previous.first().is_some_and(|p| p < pair) {
+            previous = &previous[1..];
+        }
+        previous.first() != Some(pair)
+    })
+}
 mod bindings;
 mod npc;
 pub struct World {
     groups: policy::Groups,
     cursor: u64,
     hierarchy: u64,
+    workspace_len: usize,
+    admission_pending: bool,
     mobile: BTreeSet<InstanceId>,
     /// Bodies frozen because they are outside `Workspace.StreamingTargetRadius`.
     frozen: BTreeSet<InstanceId>,
@@ -203,7 +214,8 @@ pub struct World {
     sim: PhysicsWorld,
     links: BTreeMap<InstanceId, Link>,
     ids: HashMap<ColliderHandle, InstanceId>,
-    contacts: BTreeSet<Pair>,
+    contacts: Vec<Pair>,
+    contact_scratch: Vec<Pair>,
     events: Vec<Touch>,
     acc: f64,
     pub completed_steps: u64,
@@ -244,12 +256,15 @@ impl Default for World {
             groups: Default::default(),
             cursor: 0,
             hierarchy: 0,
+            workspace_len: 0,
+            admission_pending: false,
             mobile: Default::default(),
             frozen: Default::default(),
             bindings: Default::default(),
             links: BTreeMap::new(),
             ids: HashMap::new(),
-            contacts: BTreeSet::new(),
+            contacts: Vec::new(),
+            contact_scratch: Vec::new(),
             events: vec![],
             acc: 0.,
             completed_steps: 0,
@@ -586,18 +601,81 @@ impl World {
         ids.sort();
         ids
     }
+    // Admit new Parts only when the result is identical to the full quota pass.
+    // A previous refusal, hierarchy edit or saturated cell requires retrying all candidates.
+    fn append_delta(&self, d: &DataModel) -> Option<BTreeSet<InstanceId>> {
+        if self.admission_pending || !d.only_part_appends_since(self.hierarchy) {
+            return None;
+        }
+        let mut changed = d.changed_since(self.cursor)?;
+        let added = d
+            .children(d.service(C::Workspace))
+            .get(self.workspace_len..)?;
+        if added.is_empty() || self.mobile.len() + added.len() > MAX_DYNAMIC {
+            return None;
+        }
+        let cell = |p: [f32; 3]| p.map(|x| x.floor() as i32);
+        let mut cells = HashMap::<[i32; 3], usize>::new();
+        for &id in added {
+            if d.class(id) != Some(C::Part) || self.links.contains_key(&id) {
+                return None;
+            }
+            if d.property(id, "Anchored") != Some(&Value::Bool(true)) {
+                let n = cells.entry(cell(vector(d, id, "Position"))).or_default();
+                *n += 1;
+                if *n > 64 {
+                    return None;
+                }
+            }
+        }
+        if !cells.is_empty() {
+            for (&id, link) in &self.links {
+                if changed.contains(&id)
+                    && self.mobile.contains(&id)
+                        == (d.property(id, "Anchored") == Some(&Value::Bool(true)))
+                {
+                    return None;
+                }
+                if link.key.fixed {
+                    continue;
+                }
+                let pos = if changed.contains(&id) {
+                    vector(d, id, "Position")
+                } else {
+                    link.last?[0]
+                };
+                if let Some(n) = cells.get_mut(&cell(pos)) {
+                    *n += 1;
+                    if *n > 64 {
+                        return None;
+                    }
+                }
+            }
+        }
+        changed.extend(added.iter().copied());
+        Some(changed)
+    }
+
     fn sync(&mut self, d: &DataModel) {
-        let delta = (self.hierarchy == d.tree_revision())
-            .then(|| d.changed_since(self.cursor))
-            .flatten()
-            // Voxel edits can add or remove the terrain collider: resync everything.
-            .filter(|c| !c.iter().any(|&id| d.class(id) == Some(C::Terrain)));
+        let appended = self.hierarchy != d.tree_revision();
+        let delta = (if appended {
+            self.append_delta(d)
+        } else {
+            d.changed_since(self.cursor)
+        })
+        // Voxel edits can add or remove the terrain collider: resync everything.
+        .filter(|c| !c.iter().any(|&id| d.class(id) == Some(C::Terrain)));
         let mut bindings = delta.is_none();
         let live = if let Some(mut changes) = delta {
             bindings = changes
                 .iter()
                 .any(|&id| d.class(id).is_some_and(bindings::affects_bindings));
-            changes.retain(|id| self.links.contains_key(id));
+            changes.retain(|id| {
+                self.links.contains_key(id)
+                    || (appended
+                        && d.class(*id) == Some(C::Part)
+                        && d.parent(*id) == Some(d.service(C::Workspace)))
+            });
             changes
         } else {
             // Admit stable IDs first; the spawn-cell quota only applies to new dynamic bodies.
@@ -607,6 +685,7 @@ impl World {
                 .sort_by_key(|id| (Some(*id) != self.player, !self.links.contains_key(id), *id));
             // The body limit counts unanchored parts only, so a large static world keeps all
             // of its collision.
+            let candidate_count = candidates.len();
             let mut dynamic = 0;
             let all: BTreeSet<_> = candidates
                 .into_iter()
@@ -626,6 +705,7 @@ impl World {
                     dynamic <= MAX_DYNAMIC
                 })
                 .collect();
+            self.admission_pending = all.len() != candidate_count;
             self.humanoids = humanoids(d);
             self.water_ids = all
                 .iter()
@@ -645,6 +725,7 @@ impl World {
             });
             all
         };
+        self.workspace_len = d.children(d.service(C::Workspace)).len();
         self.hierarchy = d.tree_revision();
         self.cursor = d.revision();
         let dirty = !live.is_empty();
@@ -866,46 +947,41 @@ impl World {
         }
     }
     fn collect(&mut self, fractures: &mut BTreeSet<InstanceId>) {
-        let mut current = BTreeSet::new();
+        let current = &mut self.contact_scratch;
+        current.clear();
         let mut record = |x, y| {
             let a = self.ids[&x];
             let b = self.ids[&y];
-            if self.links[&a].touch && self.links[&b].touch {
-                current.insert((a.min(b), a.max(b)));
+            let left = &self.links[&a];
+            let right = &self.links[&b];
+            if left.touch && right.touch {
+                current.push((a.min(b), a.max(b)));
             }
+            [(a, left.break_impulse), (b, right.break_impulse)]
         };
-        for p in self
+        for pair in self
             .sim
             .contact_pairs()
             .filter(|p| p.has_any_active_contact())
         {
-            record(p.collider1, p.collider2);
-            for handle in [p.collider1, p.collider2] {
-                let id = self.ids[&handle];
-                let threshold = self.links[&id].break_impulse;
-                if threshold > 0. && p.total_impulse_magnitude() >= threshold {
+            for (id, threshold) in record(pair.collider1, pair.collider2) {
+                if threshold > 0. && pair.total_impulse_magnitude() >= threshold {
                     fractures.insert(id);
                 }
             }
         }
         for (a, _, b, _, hit) in self.sim.intersection_pairs() {
             if hit {
-                record(a, b)
+                record(a, b);
             }
         }
-        self.events.extend(
-            current
-                .difference(&self.contacts)
-                .copied()
-                .map(Touch::Touched),
-        );
-        self.events.extend(
-            self.contacts
-                .difference(&current)
-                .copied()
-                .map(Touch::TouchEnded),
-        );
-        self.contacts = current;
+        current.sort_unstable();
+        current.dedup();
+        self.events
+            .extend(new_pairs(current, &self.contacts).map(Touch::Touched));
+        self.events
+            .extend(new_pairs(&self.contacts, current).map(Touch::TouchEnded));
+        std::mem::swap(&mut self.contacts, current);
     }
     fn posture(&mut self, d: &mut DataModel, id: InstanceId) {
         if self.crouch == self.standing.is_some() {
@@ -1315,7 +1391,7 @@ impl World {
         let ragdoll_death = humanoid.is_some_and(|h| {
             d.property(h, "RagdollOnDeath") != Some(&Value::Bool(false)) && Self::has_rig(d, h)
         });
-        if self.hierarchy != d.tree_revision() {
+        if self.hierarchy != d.tree_revision() && !d.only_part_appends_since(self.hierarchy) {
             self.humanoids = humanoids(d);
         }
         self.update_ragdolls(d);

@@ -100,6 +100,7 @@ pub struct DataModel {
     live: usize,
     revision: u64,
     tree_revision: u64,
+    last_non_append: u64,
     changes: std::collections::VecDeque<(u64, InstanceId)>,
     versions: Vec<u64>,
     journal: Option<BTreeMap<usize, Option<Node>>>,
@@ -120,6 +121,7 @@ impl DataModel {
             live: 0,
             revision: 0,
             tree_revision: 0,
+            last_non_append: 0,
             versions: Vec::new(),
             changes: Default::default(),
             journal: None,
@@ -169,6 +171,10 @@ impl DataModel {
     pub fn tree_revision(&self) -> u64 {
         self.tree_revision
     }
+    /// Whether all hierarchy edits after this tree revision appended direct Workspace Parts.
+    pub fn only_part_appends_since(&self, tree: u64) -> bool {
+        tree != 0 && tree >= self.last_non_append && tree < self.tree_revision
+    }
     /// Last mutation of this arena slot (including deletion).
     pub fn version(&self, id: InstanceId) -> Option<u64> {
         self.versions.get(id.0).copied()
@@ -189,6 +195,7 @@ impl DataModel {
         self.revision = CLOCK.fetch_add(1, Ordering::Relaxed);
         if structure {
             self.tree_revision = self.revision;
+            self.last_non_append = self.revision;
         }
         if self.versions.len() <= id.0 {
             self.versions.resize(id.0 + 1, 0);
@@ -220,9 +227,15 @@ impl DataModel {
             .properties()
             .map(|d| (d.name, d.default_value()))
             .collect();
+        let previous = self.last_non_append;
         self.touch(id, true);
         if let Some(p) = parent {
             self.touch(p, true);
+        }
+        if class == ClassName::Part
+            && parent.and_then(|p| self.class(p)) == Some(ClassName::Workspace)
+        {
+            self.last_non_append = previous;
         }
         self.live += 1;
         self.nodes.push(Some(Node {
@@ -441,6 +454,7 @@ impl DataModel {
         self.node_mut(new_parent)?.children.push(id);
         self.node_mut(id)?.parent = Some(new_parent);
         self.tree_revision = self.revision;
+        self.last_non_append = self.revision;
         Ok(())
     }
 
@@ -468,6 +482,7 @@ impl DataModel {
     pub fn set_name(&mut self, id: InstanceId, name: &str) -> Result<(), CoreError> {
         self.node_mut(id)?.name = name.to_owned();
         self.tree_revision = self.revision;
+        self.last_non_append = self.revision;
         Ok(())
     }
 

@@ -1362,3 +1362,53 @@ fn impact_splits_opted_in_block_once_and_preserves_volume() {
         assert_eq!(d.property(i, "BreakImpulse"), Some(&Value::Number(0.)));
     }
 }
+
+#[test]
+fn spawn_delta_matches_rebuild_and_rechecks_crowded_cells() {
+    let mut d = DataModel::new();
+    let mut w = World::default();
+    w.sync(&d);
+    let first = block(&mut d, [0., 30., 0.]);
+    assert!(w.append_delta(&d).is_some());
+    w.sync(&d);
+    let body = w.links[&first].body;
+    for _ in 0..63 {
+        block(&mut d, [0., 30., 0.]);
+    }
+    w.sync(&d);
+    let extra = block(&mut d, [0., 30., 0.]);
+    assert!(w.append_delta(&d).is_none());
+    w.sync(&d);
+    assert!(!w.links.contains_key(&extra));
+    d.set_property(first, "Position", Value::Vector3([10., 30., 0.]))
+        .unwrap();
+    block(&mut d, [1., 50., 0.]);
+    w.sync(&d);
+    assert!(w.links.contains_key(&extra));
+    assert_eq!(w.links[&first].body, body);
+    d.destroy(first).unwrap();
+    block(&mut d, [2., 40., 0.]);
+    assert!(w.append_delta(&d).is_none());
+    w.sync(&d);
+    let mut fresh = World::default();
+    fresh.sync(&d);
+    assert!(w.links.keys().eq(fresh.links.keys()));
+}
+
+#[test]
+fn contact_deltas_preserve_sorted_event_order() {
+    let mut d = DataModel::new();
+    let ids: Vec<_> = (0..6).map(|_| block(&mut d, [0.; 3])).collect();
+    let pair = |i: usize| (ids[0], ids[i]);
+    let old = [pair(1), pair(2), pair(4)];
+    let new = [pair(2), pair(3), pair(5)];
+    assert_eq!(
+        new_pairs(&new, &old).collect::<Vec<_>>(),
+        [pair(3), pair(5)]
+    );
+    assert_eq!(
+        new_pairs(&old, &new).collect::<Vec<_>>(),
+        [pair(1), pair(4)]
+    );
+    assert_eq!(new_pairs(&old, &old).count(), 0);
+}

@@ -736,3 +736,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Render extraction reads independent component rows in ordered batches for both full scenes and changed entities. Slot updates, poses and spatial writes stay serial. CI compares 8,193-part extraction medians and checks 1,100 edited parts. No local build or test. This is renderer scheduling only, not a general ECS.
 
 - Windows build precompiles a C++ Update spawn workload. Run Studio --bench --spawn with PURNA_WASM_CACHE pointing to spawn-cache. Offscreen 1440x810 Play records per-frame timings in spawn-result.json. No local compilation.
+
+- Direct Workspace Part appends sync changed physics bodies only. Retry full admission on quota pressure, deletion, reparenting and missing history. Sorted reusable contact buffers retain begin/end ordering. Added quota and event tests. Compare --bench --spawn against 87238d1 on Windows, same adapter.
