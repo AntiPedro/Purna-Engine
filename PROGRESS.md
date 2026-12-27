@@ -683,3 +683,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Properties su/transform önceliği, birimler ve aralıklar. Bekleme sırasında 24×24 hareketli su yüzeyi, ayrıntılı suda renk, şeffaflık ve ekran alanı yansıması. Dört hacimden sonraki sular hızlı yüzeyle çizilir.
 
 - Water — bounded underwater absorption and lighting, directional swells, foam from compression and impacts, currents for swimming and buoyancy, River preset. CI captures surface/interior images. No local build or tests per request. Check shoreline and camera transitions on Windows.
+
+- TerrainFlow / Yamaç — opt-in Play height grid over fixed colliders, conservative downhill transfer, barriers, local drag/swimming/immersion and dynamic surface. Tests cover ramp, bypass, dam, deletion, off-source drawing and C++ properties. CI only. Limits and manual scene in docs/Studio.tr.md.

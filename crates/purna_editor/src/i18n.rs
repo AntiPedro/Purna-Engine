@@ -212,6 +212,8 @@ pub fn tr(key: &str) -> &str {
         "CurrentDirection" => "Akıntı yönü",
         "UnderwaterVisibility" => "Su altı görüşü",
         "River" => "Nehir",
+        "TerrainFlow" => "Arazi akışı",
+        "Downhill" => "Yamaç",
         "WaveSpeed" => "Dalga hızı",
         "FoamAmount" => "Köpük miktarı",
         "ImpactStrength" => "Darbe şiddeti",

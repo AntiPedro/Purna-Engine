@@ -3,6 +3,8 @@ use crate::InstanceId;
 #[derive(Clone, Debug, Default)]
 pub struct SurfaceEvents {
     pub waves: Vec<Impact>,
+    pub flows: std::collections::BTreeMap<InstanceId, FlowGrid>,
+    pub flow_revision: u64,
     serial: u64,
     pub seconds: f64,
 }
@@ -107,4 +109,33 @@ pub fn current(m: &crate::DataModel, id: InstanceId) -> [f32; 3] {
         .to_radians()
         .sin_cos();
     [speed * c, 0., speed * s]
+}
+
+/// Play-only columns, row-major along X. Each holds a depth in studs above the sampled bed.
+#[derive(Clone, Debug)]
+pub struct FlowGrid {
+    pub origin: [f32; 2],
+    pub step: [f32; 2],
+    pub width: usize,
+    pub sill: Vec<[f32; 2]>,
+    pub bed: Vec<f32>,
+    pub depth: Vec<f32>,
+    pub velocity: Vec<[f32; 2]>,
+    pub source: ([f32; 3], [f32; 3], f32),
+    pub elapsed: f32,
+    pub refresh: f32,
+}
+impl FlowGrid {
+    pub fn sample(&self, x: f32, z: f32) -> Option<(f32, f32, [f32; 2])> {
+        let a = ((x - self.origin[0]) / self.step[0]).floor();
+        let b = ((z - self.origin[1]) / self.step[1]).floor();
+        if !(0.0..self.width as f32).contains(&a)
+            || !(0.0..(self.depth.len() / self.width) as f32).contains(&b)
+        {
+            return None;
+        }
+        let i = b as usize * self.width + a as usize;
+        (self.depth[i] > 0.002)
+            .then(|| (self.bed[i], self.bed[i] + self.depth[i], self.velocity[i]))
+    }
 }

@@ -22,6 +22,9 @@ struct Out { @builtin(position) pos:vec4f, @location(0) world:vec3f, @location(1
     let clock=s.cloud_color.w;
     let t=(abs(clock)-1.)*params.y;
     var n=normalize((obj.normal*vec4f(i.n,0.)).xyz);
+    if i.extra.x==1u {
+        return Out(s.vp*p,p.xyz,i.n,obj.tint,102.,i.uv,vec4f(0.,params.z,0.,0.),i.extra,params.xy);
+    }
     let detailed=clock<0. && params.w>0.5;
     var crest=0.;
     if i.n.y>0.9 && !detailed {
@@ -193,6 +196,20 @@ fn reflected_light(pos:vec3f,dir:vec3f,blur:f32)->vec3f {
         let t=(abs(s.cloud_color.w)-1.)*v.mirror.y;
         // FFT replaces only the lid. Keep the sides and bed at the same depth as the physics volume.
         let view=normalize(s.eye.xyz-v.world);
+        if v.material>101.5 {
+            let speed=length(v.uv);
+            let drift=v.uv/max(1.,speed);
+            let q=v.world.xz*1.45-drift*t*1.7;
+            let ripple=vec2f(sin(q.x+sin(q.y+t)),cos(q.y+cos(q.x-t*0.7)));
+            let normal=normalize(v.normal+vec3f(ripple.x,0.,ripple.y)*min(0.12,v.mirror.x*0.38));
+            let reflected=reflect(-view,normal);
+            let fresnel=pow(1.-saturate(abs(dot(normal,view))),4.);
+            let env=sky_light(normalize(vec3f(reflected.x,abs(reflected.y),reflected.z)));
+            let white=smoothstep(0.6,3.5,speed)*smoothstep(0.42,0.8,noise(q*1.63))*v.color.y;
+            let spec=pow(saturate(dot(normal,normalize(view+sun))),84.);
+            let col=mix(linear(v.tint.rgb),env,0.17+0.7*fresnel)+vec3f(spec*0.6);
+            return vec4f(mix(col,vec3f(0.82,0.95,1.),saturate(white)),saturate(v.tint.a+fresnel*0.3));
+        }
         if v.uv.y<0.9 {
             if dot(view,v.normal)<0. {discard;}
             let depth=clamp(1.-v.uv.x,0.,1.);

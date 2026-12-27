@@ -124,7 +124,28 @@ pub(super) fn immersion(
     sun: [f32; 4],
     seconds: f64,
 ) -> Option<[f32; 48]> {
-    for &(id, transform) in volumes {
+    let local = model.water.flows.iter().filter_map(|(&id, g)| {
+        let (floor, top, _) = g.sample(eye.x, eye.z)?;
+        if eye.y < floor
+            || eye.y > top
+            || purna_core::gui::number(model, id, "Transparency", 0.35) >= 1.
+        {
+            return None;
+        }
+        let w = g.width as f32 * g.step[0];
+        let l = (g.depth.len() / g.width) as f32 * g.step[1];
+        let center = glam::Vec3::new(
+            g.origin[0] + w * 0.5,
+            (floor + top) * 0.5,
+            g.origin[1] + l * 0.5,
+        );
+        Some((
+            id,
+            glam::Mat4::from_translation(center)
+                * glam::Mat4::from_scale(glam::Vec3::new(w, top - floor, l)),
+        ))
+    });
+    for (id, transform) in local.chain(volumes.iter().copied()) {
         let inv = transform.inverse();
         let p = inv.transform_point3(eye);
         if !p.is_finite() || p.x.abs() > 0.5 || p.z.abs() > 0.5 || p.y < -0.5 {
@@ -144,8 +165,12 @@ pub(super) fn immersion(
             eye.z,
         );
         let rim = ((0.5 - p.x.abs().max(p.z.abs())) / 0.06).clamp(0., 1.);
-        let depth = (0.5 - p.y) * h
-            + ((swell + wake) * rim * rim * (3. - 2. * rim)).clamp(-0.42 * h, 0.42 * h);
+        let depth = if model.water.flows.contains_key(&id) {
+            (0.5 - p.y) * h
+        } else {
+            (0.5 - p.y) * h
+                + ((swell + wake) * rim * rim * (3. - 2. * rim)).clamp(-0.42 * h, 0.42 * h)
+        };
         if depth <= 0. {
             continue;
         }

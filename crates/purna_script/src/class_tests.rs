@@ -1282,3 +1282,18 @@ fn cpp_water_optics_and_direction() {
     );
     assert_eq!(play(src, 0.), ["90 3 45 14"]);
 }
+
+#[test]
+fn cpp_terrain_water_switch() {
+    let src = cpp!(
+        r#"
+ auto w=make("Water");
+ check(!flag(w,"TerrainFlow"));
+ w["TerrainFlow"]=true;
+ w["SpreadDistance"]=40;
+ check(flag(w,"TerrainFlow"));
+ P(num(w,"SpreadDistance"));
+ "#
+    );
+    assert_eq!(play(src, 0.), ["40"]);
+}

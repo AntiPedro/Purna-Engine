@@ -1291,3 +1291,46 @@ fn water_current_carries_swimmers_and_floating_bodies() {
         assert!(z > 1. && x.abs() < 0.2, "{player} {x} {z}");
     }
 }
+
+#[test]
+fn terrain_water_descends_ramp_routes_around_wall_and_collects_in_basin() {
+    let mut d = DataModel::new();
+    clear_workspace(&mut d);
+    let mut floor = |p, s| {
+        let id = block(&mut d, p);
+        d.set_property(id, "Anchored", Value::Bool(true)).unwrap();
+        d.set_property(id, "Size", Value::Vector3(s)).unwrap();
+        id
+    };
+    floor([0., -1., 0.], [36., 2., 14.]);
+    let ramp = floor([-6., 3., 0.], [12., 1., 14.]);
+    floor([1., 3., 0.], [1., 10., 5.]);
+    floor([12., 2., 0.], [2., 6., 14.]);
+    d.set_property(ramp, "Rotation", Value::Vector3([0., 0., -20.]))
+        .unwrap();
+    let id = d.create(C::Water, d.service(C::Workspace)).unwrap();
+    for (key, value) in [
+        ("Position", Value::Vector3([-9., 6., 0.])),
+        ("Size", Value::Vector3([4., 2., 4.])),
+        ("TerrainFlow", Value::Bool(true)),
+        ("SpreadDistance", Value::Number(24.)),
+        ("SpreadSpeed", Value::Number(16.)),
+    ] {
+        d.set_property(id, key, value).unwrap();
+    }
+    let mut w = World::default();
+    run(&mut w, &mut d, 1200);
+    let g = &d.water.flows[&id];
+    let total = g.depth.iter().sum::<f32>() * g.step[0] * g.step[1];
+    assert!((total - 32.).abs() < 0.005, "{total}");
+    assert!(g.sample(-9., 0.).is_none_or(|(_, top, _)| top < 5.5));
+    assert!(g.sample(1., 0.).is_none());
+    assert!(
+        g.sample(5., 0.).is_some(),
+        "water did not reach the far side"
+    );
+    assert!(g.sample(14., 0.).is_none(), "leaked through dam");
+    d.destroy(id).unwrap();
+    run(&mut w, &mut d, 2);
+    assert!(d.water.flows.is_empty());
+}

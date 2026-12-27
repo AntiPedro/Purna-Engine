@@ -866,3 +866,41 @@ fn water_large_surface_review() {
         .unwrap();
     }
 }
+
+#[test]
+fn water_flow_outside_source_draws_and_drains() {
+    let Some(g) = gpu() else { return };
+    let mut m = empty_scene();
+    let lake = m.create(C::Water, m.service(C::Workspace)).unwrap();
+    m.set_property(lake, "Position", Value::Vector3([40., 2., 10.]))
+        .unwrap();
+    let mut r = Renderer::new(&g.d);
+    r.interactive_water(false);
+    let camera = Camera {
+        eye: Vec3::new(0., 6., 0.),
+        pitch: -0.45,
+        ..test_camera()
+    };
+    let dry = render(&g, &mut r, &m, camera, [96, 64]);
+    m.water.flows.insert(
+        lake,
+        purna_core::water::FlowGrid {
+            origin: [-4., 6.],
+            step: [4.; 2],
+            width: 2,
+            bed: vec![0.; 4],
+            depth: vec![1.; 4],
+            velocity: vec![[0., 2.]; 4],
+            sill: vec![[0.; 2]; 4],
+            source: ([40., 2., 10.], [4.; 3], 48.),
+            elapsed: 0.,
+            refresh: 0.,
+        },
+    );
+    m.water.flow_revision += 1;
+    let wet = render(&g, &mut r, &m, camera, [96, 64]);
+    assert_ne!(dry[32 * 96 + 48], wet[32 * 96 + 48]);
+    m.water.flows.get_mut(&lake).unwrap().depth.fill(0.);
+    m.water.flow_revision += 1;
+    assert_eq!(dry, render(&g, &mut r, &m, camera, [96, 64]));
+}

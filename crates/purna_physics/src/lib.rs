@@ -972,7 +972,19 @@ impl World {
                 rb.velocity_at_point(pose.translation)
             };
             let bounds = c.compute_aabb();
-            for &(water, w, _, _, gain, ..) in &waters {
+            for &(water, mut w, _, _, gain, ..) in &waters {
+                if let Some(g) = d.water.flows.get(&water) {
+                    let Some((floor, top, _)) = g.sample(pose.translation.x, pose.translation.z)
+                    else {
+                        continue;
+                    };
+                    w.mins = Vector::new(g.origin[0], floor, g.origin[1]);
+                    w.maxs = Vector::new(
+                        g.origin[0] + g.width as f32 * g.step[0],
+                        top,
+                        g.origin[1] + (g.depth.len() / g.width) as f32 * g.step[1],
+                    );
+                }
                 if bounds.mins.y <= w.maxs.y
                     && bounds.maxs.y >= w.maxs.y
                     && bounds.mins.x <= w.maxs.x
@@ -1001,14 +1013,26 @@ impl World {
                 let side = |bit: u32| if i & bit == 0 { -0.5 } else { 0.5 };
                 let offset = Vector::new(half.x * side(1), half.y * side(2), half.z * side(4));
                 let p = pose * (local.center() + offset);
-                let Some(&(wid, water, density, resistance, _, speed, decay, swell, current)) =
-                    waters.iter().find(|(_, w, ..)| {
-                        p.x >= w.mins.x
+                let Some((wid, water, density, resistance, _, speed, decay, swell, current)) =
+                    waters.iter().copied().find_map(|mut entry| {
+                        let w = &mut entry.1;
+                        if let Some(g) = d.water.flows.get(&entry.0) {
+                            let (floor, top, [vx, vz]) = g.sample(p.x, p.z)?;
+                            w.mins = Vector::new(g.origin[0], floor, g.origin[1]);
+                            w.maxs = Vector::new(
+                                g.origin[0] + g.width as f32 * g.step[0],
+                                top,
+                                g.origin[1] + (g.depth.len() / g.width) as f32 * g.step[1],
+                            );
+                            entry.8 += Vector::new(vx, 0., vz);
+                        }
+                        (p.x >= w.mins.x
                             && p.x <= w.maxs.x
                             && p.z >= w.mins.z
                             && p.z <= w.maxs.z
                             && p.y >= w.mins.y - r
-                            && p.y <= w.maxs.y + r + 4.
+                            && p.y <= w.maxs.y + r + 4.)
+                            .then_some(entry)
                     })
                 else {
                     continue;
@@ -1053,16 +1077,23 @@ impl World {
                 }
             }
         }
-        let water = self
-            .sim
-            .query_pipeline_with_filter(QueryFilter::default().exclude_rigid_body(body))
-            .intersect_point(pose.translation)
-            .filter_map(|(h, _)| self.ids.get(&h).copied())
-            .find(|id| self.water_ids.contains(id));
-        let swimming = water.is_some();
-        let current = water.map_or(Vector::ZERO, |id| {
-            Vector::from_array(purna_core::water::current(d, id))
+        let point = pose.translation;
+        let flowing = d.water.flows.iter().find_map(|(&id, g)| {
+            let (bottom, top, [x, z]) = g.sample(point.x, point.z)?;
+            (point.y >= bottom && point.y <= top).then_some((id, Vector::new(x, 0., z)))
         });
+        let water = flowing.map(|f| f.0).or_else(|| {
+            self.sim
+                .query_pipeline_with_filter(QueryFilter::default().exclude_rigid_body(body))
+                .intersect_point(point)
+                .filter_map(|(h, _)| self.ids.get(&h).copied())
+                .find(|id| self.water_ids.contains(id) && !d.water.flows.contains_key(id))
+        });
+        let swimming = water.is_some();
+        let current = flowing.map_or(Vector::ZERO, |f| f.1)
+            + water.map_or(Vector::ZERO, |id| {
+                Vector::from_array(purna_core::water::current(d, id))
+            });
         self.swimming = swimming;
         if self.jump && self.ground && !swimming {
             self.vertical = motion.jump_power;
@@ -1271,7 +1302,9 @@ impl World {
         }
         self.update_ragdolls(d);
         self.sync(d);
-        if !self.water_ids.is_empty() && self.spread_water(d, count as f32 * STEP) {
+        if (!self.water_ids.is_empty() || !d.water.flows.is_empty())
+            && self.spread_water(d, count as f32 * STEP)
+        {
             self.sync(d);
         }
         self.join_ragdolls(d);

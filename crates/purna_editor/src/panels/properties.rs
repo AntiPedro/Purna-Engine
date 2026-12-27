@@ -842,6 +842,18 @@ impl Editor {
                         self.changed(result);
                     }
                     ui.horizontal_wrapped(|ui| {
+                        if ui.button(tr("Downhill")).clicked() {
+                            for (name, value) in [
+                                ("TerrainFlow", Value::Bool(true)),
+                                ("SpreadSpeed", Value::Number(6.)),
+                                ("SpreadDistance", Value::Number(28.)),
+                                ("WaveHeight", Value::Number(0.18)),
+                                ("CurrentSpeed", Value::Number(0.)),
+                            ] {
+                                let r = self.edit_selection(id, name, value);
+                                self.changed(r);
+                            }
+                        }
                         for (label, height, foam, speed, drag, spread, current, visibility) in [
                             ("Pool", 0.08, 0.4, 7., 2., 0., 0., 90.),
                             ("Lake", 0.55, 0.8, 11., 1., 1., 0., 26.),
@@ -849,6 +861,8 @@ impl Editor {
                             ("Ocean", 1.5, 1.8, 18., 0.85, 2., 0.6, 22.),
                         ] {
                             if ui.button(tr(label)).clicked() {
+                                let r = self.edit_selection(id, "TerrainFlow", Value::Bool(false));
+                                self.changed(r);
                                 for (key, n) in [
                                     ("WaveHeight", height),
                                     ("FoamAmount", foam),

@@ -217,6 +217,86 @@ static PREVIEW_WATER: std::sync::LazyLock<Packed> = std::sync::LazyLock::new(|| 
     }
     Packed::build(corners.into_iter())
 });
+/// Share shoreline heights across adjoining wet cells. Dry columns have no lid.
+fn flow_mesh(g: &purna_core::water::FlowGrid, inv: Mat4) -> Packed {
+    let mut vertices = Vec::new();
+    let mut indices = Vec::new();
+    let rows = g.depth.len() / g.width;
+    let [dx, dz] = g.step;
+    let wet = |x: usize, z: usize| x < g.width && z < rows && g.depth[z * g.width + x] > 0.002;
+    let mut heights = vec![0.; (g.width + 1) * (rows + 1)];
+    for z in 0..=rows {
+        for x in 0..=g.width {
+            let (mut sum, mut count) = (0., 0.);
+            for a in [x.wrapping_sub(1), x] {
+                for b in [z.wrapping_sub(1), z] {
+                    if wet(a, b) {
+                        let k = b * g.width + a;
+                        sum += g.bed[k] + g.depth[k];
+                        count += 1.;
+                    }
+                }
+            }
+            if count > 0. {
+                heights[z * (g.width + 1) + x] = sum / count;
+            }
+        }
+    }
+    for i in 0..g.depth.len() {
+        let (x, z) = (i % g.width, i / g.width);
+        if !wet(x, z) {
+            continue;
+        }
+        let corners = [(x, z), (x, z + 1), (x + 1, z + 1), (x + 1, z)].map(|(a, b)| {
+            Vec3::new(
+                g.origin[0] + a as f32 * dx,
+                heights[b * (g.width + 1) + a],
+                g.origin[1] + b as f32 * dz,
+            )
+        });
+        let mut quad = |points: [Vec3; 4], normal: Vec3| {
+            let start = vertices.len() as u32;
+            vertices.extend(points.map(|p| Vertex {
+                p: inv.transform_point3(p).to_array(),
+                n: normal.to_array(),
+                uv: g.velocity[i],
+                extra: [1, 0, 0, 0],
+                ..Default::default()
+            }));
+            indices.extend([start, start + 1, start + 2, start, start + 2, start + 3]);
+        };
+        let normal = (corners[2] - corners[0])
+            .cross(corners[3] - corners[1])
+            .normalize_or_zero();
+        quad(corners, normal);
+        for (edge, (a, b, n)) in [
+            (x.wrapping_sub(1), z, -Vec3::X),
+            (x, z + 1, Vec3::Z),
+            (x + 1, z, Vec3::X),
+            (x, z.wrapping_sub(1), -Vec3::Z),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if wet(a, b) {
+                continue;
+            }
+            let u = corners[edge];
+            let v = corners[(edge + 1) % 4];
+            let bottom = g.bed[i] - dx.max(dz) * 0.35;
+            quad(
+                [
+                    v,
+                    u,
+                    Vec3::new(u.x, bottom, u.z),
+                    Vec3::new(v.x, bottom, v.z),
+                ],
+                n,
+            );
+        }
+    }
+    Packed { vertices, indices }
+}
 /// Coarser spheres and cylinders, indexed by `[shape - 1][level - 1]`.
 static PACKED_COARSE: std::sync::LazyLock<[[Packed; 2]; 2]> = std::sync::LazyLock::new(|| {
     std::array::from_fn(|shape| {
@@ -294,7 +374,7 @@ impl Timer {
 struct Prepared {
     skin_offset: Option<u64>,
     indirect: Option<cull::Commands>,
-    key: (u64, Mat4, bool, bool, bool),
+    key: (u64, Mat4, bool, bool, bool, u64),
     vertices: Buffer,
     indices: Buffer,
     index_data: Vec<u32>,
@@ -838,7 +918,14 @@ impl Renderer {
         };
         let lighting_on = |key| model.property(lighting_node, key) == Some(&Value::Bool(true));
         let shadows = self.shadows && shadow_quality != 0;
-        let key = (model.revision(), vp, grid, shadows, self.streaming);
+        let key = (
+            model.revision(),
+            vp,
+            grid,
+            shadows,
+            self.streaming,
+            model.water.flow_revision,
+        );
         let reuse = self.prepared.as_ref().is_some_and(|p| p.key == key);
         if !reuse {
             let start = Instant::now();
@@ -905,7 +992,12 @@ impl Renderer {
                     .materials
                     .iter()
                     .enumerate()
-                    .filter(|&(i, m)| *m == 100. && world.enabled[i] && world.colors[i][3] > 0.)
+                    .filter(|&(i, m)| {
+                        *m == 100.
+                            && !model.water.flows.contains_key(&world.ids[i])
+                            && world.enabled[i]
+                            && world.colors[i][3] > 0.
+                    })
                     .map(|(i, _)| (world.ids[i], world.transforms[i])),
             );
             sky[14] = 0.;
@@ -1038,6 +1130,16 @@ impl Renderer {
                 world.visible(vp, &self.display)
             };
             order.retain(|&i| on_screen(i).is_some_and(|size| !detail || size >= lod::INVISIBLE));
+            // The wet front may be visible even when the source box is behind the camera.
+            if !model.water.flows.is_empty() {
+                order.retain(|&i| !model.water.flows.contains_key(&world.ids[i]));
+                order.extend(world.ids.iter().enumerate().filter_map(|(i, id)| {
+                    (model.water.flows.contains_key(id)
+                        && world.enabled[i]
+                        && world.colors[i][3] > 0.)
+                        .then_some(i)
+                }));
+            }
             self.cpu_ms[1] = start.elapsed().as_secs_f64() * 1000.;
             // Once per slot: the sorts below ask for the key many times.
             let levels: Vec<u8> = (0..world.ids.len())
@@ -1075,7 +1177,9 @@ impl Renderer {
                 .collect();
             let batch_key = |i: usize| {
                 (
-                    if world.materials[i] == 100. {
+                    if model.water.flows.contains_key(&world.ids[i]) {
+                        usize::MAX - 1 - i
+                    } else if world.materials[i] == 100. {
                         usize::MAX
                     } else {
                         world.shapes[i]
@@ -1140,7 +1244,15 @@ impl Renderer {
                             );
                             let cached = self.packed.get(&key).map(|e| e.1.clone());
                             let custom;
-                            let packed: &Packed = if world.materials[i] == 100. {
+                            let packed: &Packed = if let Some(flow) =
+                                model.water.flows.get(&world.ids[i])
+                            {
+                                custom = std::sync::Arc::new(flow_mesh(
+                                    flow,
+                                    world.transforms[i].inverse(),
+                                ));
+                                &custom
+                            } else if world.materials[i] == 100. {
                                 &PREVIEW_WATER
                             } else if let Some(found) = cached {
                                 custom = found;

@@ -153,3 +153,13 @@ Akıntı yönünde 0° dünya +X, 90° dünya +Z yönüdür. Dalga yönünü ayr
 ayarlayabilirsin. Su altı görüşünü düşürürsen kamera suya girdiğinde uzaktaki
 nesneler daha hızlı renk kaybeder. Akıntı su hacmi içindeki cisimleri taşır.
 Su yatağını araziden otomatik çıkarmaz.
+
+### Yamaçtan su akıtma
+
+1. Sabitlenmiş, çarpışması açık bir rampanın altına zemin ve üç kenarlı bir çukur yerleştir. Çukurun girişine kısa bir duvar koy.
+2. Rampanın üst ucuna yatay, sabitlenmiş Su koy. Özellikler → Yamaç seç. Play ile su, kaynağın altındaki zemine oturur ve yerçekimi yönünde alçak komşulara dağılır. Stop ile tasarıma dönersin.
+3. Yayılma mesafesi kaynak kenarlarının ötesindeki hesap alanını, yayılma hızı aktarım hızını belirler. Yüksek bir engelin çevresinden dolaşmak için iki yanında boşluk bırak. Su miktarı başlangıç hacmiyle sınırlı. Havuz, Göl, Nehir ve Okyanus hazır ayarları arazi akışını kapatır.
+
+C++20 içinde mevcut Su nesnesinde `water["TerrainFlow"] = true;`, `water["SpreadDistance"] = 28;` ve `water["SpreadSpeed"] = 6;` ayarlanabilir. Ayarlar projeyle kaydolur. Hücreler yalnızca Play sırasında yaşar.
+
+Her kaynakta en çok 64 × 64 hücre kullanılır. Çok ince engeller örnekler arasına düşebilir. Sabit çarpışma yüzeyleri yarım saniyede bir örneklenir. Her konumda tek zemin yüksekliği vardır. Köprü altları, zeminsiz boşluklar, serbest düşen şelaleler ve ayrı kaynakların birleşmesi modellenmez.
