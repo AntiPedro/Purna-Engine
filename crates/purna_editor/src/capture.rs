@@ -52,8 +52,12 @@ pub(super) fn prepare_spawn() -> Result<()> {
     Ok(())
 }
 
-pub(super) fn spawn_probe() -> Result<()> {
-    render("", "spawn-probe", 0, false, &mut Vec::new())
+pub(super) fn spawn_probe(rate: Option<String>) -> Result<()> {
+    let hz = rate.as_deref().unwrap_or("240").parse::<usize>()?;
+    if !matches!(hz, 60 | 120 | 240) {
+        return Err("Expected 60, 120 or 240 Hz".into());
+    }
+    render("", "spawn-probe", hz, false, &mut Vec::new())
 }
 
 fn render(
@@ -97,6 +101,11 @@ fn render(
     match view {
         "spawn-probe" => {
             editor.model = spawn_scene()?;
+            editor.model.set_property(
+                editor.model.service(C::Workspace),
+                "PhysicsHz",
+                Value::Number(count as f64),
+            )?;
             if purna_script::Runtime::play_sources(&editor.model, false)?
                 .iter()
                 .any(|(_, src)| !purna_script::is_cpp_ready(src))
@@ -349,13 +358,23 @@ fn render(
                         && editor.model.property(id, "Anchored") != Some(&Value::Bool(true))
                 })
                 .count();
+            let hz = editor.model.physics_hz();
+            if sim.physics_steps() != sim.ticks * u64::from(hz) / 120 || spawned as u64 != sim.ticks
+            {
+                return Err(format!(
+                    "Unexpected cadence: {hz} Hz, {} ticks, {} steps, {spawned} parts",
+                    sim.ticks,
+                    sim.physics_steps()
+                )
+                .into());
+            }
             if sim.has_errors() || spawned < 1500 {
                 return Err(format!("Spawn failed: {spawned}, {:?}", sim.output).into());
             }
             std::fs::write(
                 "spawn-result.json",
                 serde_json::to_vec(
-                    &serde_json::json!({"adapter":adapter.get_info().name,"spawned":spawned,"columns":["ticks","children","frame_ms","physics_ms","other_sim_ms","draw_ms","phases"],"phases":["sync","controllers","rapier","contacts","publish","client","server","post","events"],"samples":samples}),
+                    &serde_json::json!({"adapter":adapter.get_info().name,"spawned":spawned,"physics_hz":hz,"physics_steps":sim.physics_steps(),"columns":["ticks","children","frame_ms","physics_ms","other_sim_ms","draw_ms","phases"],"phases":["sync","controllers","rapier","contacts","publish","client","server","post","events"],"samples":samples}),
                 )?,
             )?;
             return Ok(());

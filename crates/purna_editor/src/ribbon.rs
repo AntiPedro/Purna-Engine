@@ -553,6 +553,19 @@ impl Editor {
                             ui.close_menu();
                         }
                     }
+                    ui.menu_button(tr("Project Settings"), |ui| {
+                        ui.label(tr("Physics rate"));
+                        ui.add_enabled_ui(self.play.is_none() && self.compiling.is_none(), |ui|{
+                            for hz in [60u16,120,240] {
+                                if ui.selectable_label(self.model.physics_hz()==hz,format!("{hz} Hz")).clicked(){
+                                    let ws=self.model.service(C::Workspace);
+                                    let result=self.model.set_property(ws,"PhysicsHz",Value::Number(f64::from(hz))).map_err(Into::into);
+                                    self.result(result);
+                                    ui.close_menu();
+                                }
+                            }
+                        });
+                    });
                     ui.menu_button(tr("Recover project"),|ui|self.recovery_menu(ui));
                     if ui.button(tr("Save   Ctrl+S")).clicked() {
                         save = true;

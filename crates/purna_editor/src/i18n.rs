@@ -122,6 +122,8 @@ pub fn tr(key: &str) -> &str {
         "Sculpt" => "Yükselt",
         "Carve" => "Kaz",
         "Paint terrain" => "Araziyi boya",
+        "Project Settings" => "Proje Ayarları",
+        "Physics rate" => "Fizik frekansı",
         "Recover project" => "Projeyi kurtar",
         "No recovery copies" => "Kurtarma kopyası yok",
         "Move key here" => "Kareyi buraya taşı",

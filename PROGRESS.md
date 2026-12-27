@@ -748,3 +748,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Collider slot index now stores entity, touch and impulse fields with a generation check. Stale slot regression added. Before this change 74be650 measured 18.90 FPS and 8.48 ms contact median at ticks 1401–1560 (RTX 3050 Ti, Studio offscreen). Compare the same C++ probe on the Windows artifact.
 
 - Studio FPS uses frame counts over four 250 ms buckets. Cache the HUD between publications, keep raw history/trace and expose physics stages in Frame history. Count Workspace Part appends without rescanning the tree. Added timing, spike, reset and nested-marker regressions. CI build, local RTX spawn replay against 76bdd07.
+
+- File / Project Settings: Workspace.PhysicsHz supports 60/120/240 Hz. New Studio scenes and templates start at 60, legacy files at 240. Script cadence stays 120 Hz. Windows --bench --spawn [Hz] checks physics steps and C++ part count. GitHub builds only.

@@ -317,6 +317,18 @@ void Start() {
     std::cout << count << std::endl;
 }"#;
     assert_eq!(play(src, 0.2), ["1", "0", "7"]);
+    assert_eq!(
+        play(
+            r#"#include <Purna.hpp>
+void Start(){
+    auto w=purna::workspace();
+    w.Set("PhysicsHz",120);
+    std::cout<<w.Get<float>("PhysicsHz")<<std::endl;
+}"#,
+            0.2
+        ),
+        ["120"]
+    );
 }
 
 #[test]

@@ -501,7 +501,7 @@ impl Editor {
             | Pending::Template(_)
             | Pending::Starter(_) => {
                 let mut assets: purna_runtime::audio::Assets = &[];
-                let (model, path) = if let Pending::Recover = op {
+                let (mut model, path) = if let Pending::Recover = op {
                     let backup: Snapshot =
                         serde_json::from_slice(&fs::read(&self.session.target)?)?;
                     if let Some(i) = backup.starter {
@@ -535,6 +535,13 @@ impl Editor {
                     };
                     (DataModel::from_purna(&fs::read_to_string(&path)?)?, path)
                 };
+                if matches!(op, Pending::Template(_) | Pending::Starter(_)) {
+                    model.set_property(
+                        model.service(C::Workspace),
+                        "PhysicsHz",
+                        Value::Number(60.),
+                    )?;
+                }
                 self.clear_backup();
                 self.session.assets = assets;
                 self.session.file = if matches!(op, Pending::Open) || !Path::new(&path).exists() {

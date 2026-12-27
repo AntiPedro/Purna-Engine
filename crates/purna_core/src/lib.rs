@@ -546,6 +546,10 @@ impl DataModel {
         name: &str,
         value: Value,
     ) -> Result<(), CoreError> {
+        if name == "PhysicsHz" && !matches!(value,Value::Number(n) if [60.,120.,240.].contains(&n))
+        {
+            return Err(CoreError::TypeMismatch(name.to_owned()));
+        }
         if self.property(id, name) == Some(&value) {
             return Ok(());
         }
@@ -610,6 +614,14 @@ impl DataModel {
         }
         node.props.insert(def.name, value);
         Ok(())
+    }
+
+    pub fn physics_hz(&self) -> u16 {
+        match self.property(self.service(ClassName::Workspace), "PhysicsHz") {
+            Some(Value::Number(60.)) => 60,
+            Some(Value::Number(120.)) => 120,
+            _ => 240,
+        }
     }
 
     /// Publish a single physics snapshot, tracking one reversible edit per entity.

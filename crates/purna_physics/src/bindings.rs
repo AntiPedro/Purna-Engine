@@ -208,6 +208,7 @@ pub(super) fn motor_frame(
 }
 impl World {
     pub(super) fn animate_motors(&mut self) {
+        let fixed_dt = self.sim.integration_parameters.dt;
         for (&id, &((a, _, kind, _), handle)) in &self.bindings.joints {
             let Joint::Motor6D {
                 offset,
@@ -221,7 +222,7 @@ impl World {
                 continue;
             }
             let phase = self.bindings.phases.entry(id).or_default();
-            *phase = (*phase + STEP / duration.max(STEP)) % 2.;
+            *phase = (*phase + fixed_dt / duration.max(fixed_dt)) % 2.;
             if let Some(j) = self.sim.impulse_joints.get_mut(handle, true) {
                 j.data.set_local_frame1(motor_frame(
                     Vector::from_array(a.offset),
@@ -281,6 +282,7 @@ impl World {
 
     /// Applied before every fixed step, so properties changed by scripts take effect at once.
     pub(super) fn apply_movers(&mut self, d: &DataModel) {
+        let fixed_dt = self.sim.integration_parameters.dt;
         for &(id, part) in &self.bindings.movers {
             let Some(link) = self.links.get(&part) else {
                 continue;
@@ -307,11 +309,11 @@ impl World {
                     let forward = forward.normalize_or_zero();
                     let velocity = body.linvel();
                     let current = velocity.dot(forward);
-                    let step = power * STEP * if throttle == 0. { 2. } else { 1. };
+                    let step = power * fixed_dt * if throttle == 0. { 2. } else { 1. };
                     let speed = current + (top * throttle - current).clamp(-step, step);
                     let side = velocity - Vector::Y * velocity.y - forward * current;
                     let next =
-                        forward * speed + Vector::Y * velocity.y + side * (-12. * STEP).exp();
+                        forward * speed + Vector::Y * velocity.y + side * (-12. * fixed_dt).exp();
                     let mut spin = body.angvel();
                     spin.y = -steer
                         * number(d, id, "TurnSpeed").clamp(0., 20.)
@@ -324,7 +326,7 @@ impl World {
                     }
                 }
                 Some(C::BodyThrust) => {
-                    let impulse = body.rotation() * v("Force") * STEP;
+                    let impulse = body.rotation() * v("Force") * fixed_dt;
                     let arm = body.rotation() * v("Location");
                     body.apply_impulse(impulse, true);
                     body.apply_torque_impulse(arm.cross(impulse), true);
@@ -337,9 +339,9 @@ impl World {
                     let torque = error.to_scaled_axis() * number(d, id, "P").max(0.)
                         - body.angvel() * number(d, id, "D").max(0.);
                     let cap = v("MaxTorque").abs();
-                    body.apply_torque_impulse(torque.clamp(-cap, cap) * STEP, true);
+                    body.apply_torque_impulse(torque.clamp(-cap, cap) * fixed_dt, true);
                 }
-                Some(C::BodyForce) => body.apply_impulse(v("Force") * STEP, true),
+                Some(C::BodyForce) => body.apply_impulse(v("Force") * fixed_dt, true),
                 Some(C::BodyVelocity | C::BodyPosition) => {
                     let p = number(d, id, "P").max(0.);
                     let force = if d.class(id) == Some(C::BodyPosition) {
@@ -349,18 +351,18 @@ impl World {
                         (v("Velocity") - body.linvel()) * p
                     };
                     let cap = v("MaxForce").abs();
-                    body.apply_impulse(force.clamp(-cap, cap) * STEP, true);
+                    body.apply_impulse(force.clamp(-cap, cap) * fixed_dt, true);
                 }
                 Some(C::BodyAngularVelocity) => {
                     let torque =
                         (v("AngularVelocity") - body.angvel()) * number(d, id, "P").max(0.);
                     let cap = v("MaxTorque").abs();
-                    body.apply_torque_impulse(torque.clamp(-cap, cap) * STEP, true);
+                    body.apply_torque_impulse(torque.clamp(-cap, cap) * fixed_dt, true);
                 }
                 Some(C::LinearVelocity) => body.set_linvel(v("Vector"), true),
                 Some(C::AngularVelocity) => body.set_angvel(v("Vector"), true),
-                Some(C::VectorForce) => body.apply_impulse(v("Vector") * STEP, true),
-                Some(C::Torque) => body.apply_torque_impulse(v("Vector") * STEP, true),
+                Some(C::VectorForce) => body.apply_impulse(v("Vector") * fixed_dt, true),
+                Some(C::Torque) => body.apply_torque_impulse(v("Vector") * fixed_dt, true),
                 Some(C::AlignPosition) => {
                     let max = number(d, id, "MaxVelocity").max(0.);
                     let wanted = (v("Position") - body.translation()) * response;

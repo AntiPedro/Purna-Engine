@@ -219,6 +219,7 @@ pub struct World {
     events: Vec<Touch>,
     acc: f64,
     pub completed_steps: u64,
+    hz: u16,
     pub phase_ms: [f64; 5],
     ground: bool,
     vertical: f32,
@@ -269,6 +270,7 @@ impl Default for World {
             events: vec![],
             acc: 0.,
             completed_steps: 0,
+            hz: STEP_HZ,
             phase_ms: [0.; 5],
             ground: false,
             vertical: 0.,
@@ -942,6 +944,7 @@ impl World {
         }
     }
     fn wheels(&mut self) {
+        let fixed_dt = self.sim.integration_parameters.dt;
         let sim = &mut self.sim;
         self.vehicles
             .retain(|_, car| sim.bodies.contains(car.chassis));
@@ -955,7 +958,7 @@ impl World {
                 &mut sim.colliders,
                 filter,
             );
-            car.update_vehicle(STEP, query);
+            car.update_vehicle(fixed_dt, query);
         }
     }
     fn collect(&mut self, fractures: &mut BTreeSet<InstanceId>) {
@@ -1035,7 +1038,8 @@ impl World {
     /// Floats loose parts in Water, after the sample-point model of AntiPedro/water:
     /// eight points per part each get their share of lift and drag, so parts tilt and settle.
     fn buoyancy(&mut self, d: &mut DataModel) {
-        d.water.advance(STEP);
+        let fixed_dt = self.sim.integration_parameters.dt;
+        d.water.advance(fixed_dt);
         if self.mobile.is_empty() {
             return;
         }
@@ -1161,7 +1165,7 @@ impl World {
                     Vector::new(v.x * 1.1, v.y * 2.4, v.z * 1.1) * (mass * resistance * sub / 8.);
                 // Water is 1.5 here, so default parts float and dense materials still sink.
                 let lift = Vector::Y * (volume * density * 90. * sub / 8.);
-                rb.apply_impulse_at_point((lift - drag) * STEP, p, true);
+                rb.apply_impulse_at_point((lift - drag) * fixed_dt, p, true);
             }
         }
     }
@@ -1172,6 +1176,7 @@ impl World {
         (body, col, half): (RigidBodyHandle, ColliderHandle, Vector),
         motion: Motion,
     ) {
+        let fixed_dt = self.sim.integration_parameters.dt;
         let rb = &self.sim.bodies[body];
         let mut pose = *rb.position();
         // Ride the body under the feet: scripted, physical and rotating platforms alike.
@@ -1208,7 +1213,7 @@ impl World {
             self.platform = None;
         }
         self.vertical = if !swimming {
-            (self.vertical - 90. * STEP).max(-125.)
+            (self.vertical - 90. * fixed_dt).max(-125.)
         } else if self.jump {
             // Strong enough to hop out over an edge at the surface.
             24.
@@ -1256,11 +1261,11 @@ impl World {
             .exclude_sensors()
             .exclude_rigid_body(body);
         let movement = controller.move_shape(
-            STEP,
+            fixed_dt,
             &self.sim.query_pipeline_with_filter(filter),
             self.sim.colliders[col].shape(),
             &pose,
-            desired * STEP,
+            desired * fixed_dt,
             |_| {},
         );
         self.ground = movement.grounded;
@@ -1323,6 +1328,14 @@ impl World {
             }
         }
     }
+    /// Script ticks are 120 Hz. At 60 Hz a pose spans two script ticks.
+    pub fn display_fraction(&self, script_fraction: f32) -> f32 {
+        if self.hz == 60 {
+            self.acc as f32 + 0.5 * script_fraction
+        } else {
+            script_fraction
+        }
+    }
     pub fn presentation(
         &self,
         alpha: f32,
@@ -1363,7 +1376,14 @@ impl World {
             }
         }
         // Keep fractional ticks even when discarding excess backlog.
-        self.acc += f64::from(dt.max(0.)) * f64::from(STEP_HZ);
+        let hz = d.physics_hz();
+        if hz != self.hz {
+            self.acc *= f64::from(hz) / f64::from(self.hz);
+            self.hz = hz;
+            self.sim.integration_parameters.dt = 1. / f32::from(hz);
+        }
+        let fixed_dt = self.sim.integration_parameters.dt;
+        self.acc += f64::from(dt.max(0.)) * f64::from(hz);
         let count = (self.acc.floor() as u32).min(MAX_SUBSTEPS);
         self.acc = self.acc.fract();
         self.jump |= jump;
@@ -1401,7 +1421,7 @@ impl World {
         self.update_ragdolls(d);
         self.sync(d);
         if (!self.water_ids.is_empty() || !d.water.flows.is_empty())
-            && self.spread_water(d, count as f32 * STEP)
+            && self.spread_water(d, count as f32 * fixed_dt)
         {
             self.sync(d);
         }
@@ -1435,7 +1455,7 @@ impl World {
                     self.sim.bodies[body].set_next_kinematic_translation(at + Vector::Y * 0.12);
                 }
                 if self.dead_steps > 0 {
-                    self.dead_steps -= 1;
+                    self.dead_steps = self.dead_steps.saturating_sub(STEP_HZ / self.hz);
                     if self.dead_steps == 0 {
                         killed = false;
                         self.sim.bodies[body].set_translation(self.respawn.into(), true);

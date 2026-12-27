@@ -6,6 +6,7 @@ use std::collections::btree_map::Entry;
 impl World {
     /// Applied before every fixed step so steering ramps smoothly and seat input is live.
     pub(super) fn control_vehicles(&mut self, d: &DataModel) {
+        let fixed_dt = self.sim.integration_parameters.dt;
         for &(part, id) in &self.bindings.drivers {
             let n = |key| match d.property(id, key) {
                 Some(Value::Number(n)) if n.is_finite() => (*n as f32).clamp(-1e6, 1e6),
@@ -51,14 +52,14 @@ impl World {
                 0.
             };
             let target = -steer * n("MaxSteerAngle").clamp(0., 60.).to_radians();
-            let turn = n("SteerSpeed").max(0.).to_radians() * STEP;
+            let turn = n("SteerSpeed").max(0.).to_radians() * fixed_dt;
             let grip = n("TireGrip").clamp(0., 100.);
             for (i, wheel) in car.wheels_mut().iter_mut().enumerate() {
                 let rear = i >= 2;
                 // Positive engine force pushes +Z; the car faces -Z.
                 wheel.engine_force = -engine * 0.25;
                 let force = if hand && rear { brake_power } else { brake };
-                wheel.brake = n("Brake").max(0.).max(force * STEP * 0.25);
+                wheel.brake = n("Brake").max(0.).max(force * fixed_dt * 0.25);
                 wheel.friction_slip = if hand && rear { grip * 0.3 } else { grip };
                 if !rear {
                     wheel.steering += (target - wheel.steering).clamp(-turn, turn);
@@ -74,7 +75,7 @@ impl World {
                 let tilt = (rotation * Vector::Y).cross(Vector::Y).dot(forward);
                 let spin = body.angvel();
                 let roll = spin.dot(forward);
-                let change = (tilt * 40. - roll * 8.) * resist * STEP;
+                let change = (tilt * 40. - roll * 8.) * resist * fixed_dt;
                 if change.abs() > 1e-5 {
                     body.set_angvel(spin + forward * change, false);
                 }

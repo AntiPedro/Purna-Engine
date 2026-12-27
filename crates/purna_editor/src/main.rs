@@ -536,7 +536,11 @@ impl Client for Studio {
         let trace = trace::Trace::from_args()?;
         let model = match &trace.scene {
             Some(path) => DataModel::from_purna(&std::fs::read_to_string(path)?)?,
-            None => DataModel::new(),
+            None => {
+                let mut model = DataModel::new();
+                model.set_property(model.service(C::Workspace), "PhysicsHz", Value::Number(60.))?;
+                model
+            }
         };
         let mut editor = Editor {
             viewport,
@@ -695,7 +699,7 @@ fn main() -> Result<()> {
     if cmd.as_deref() == Some("--bench") {
         let case = args.next();
         if case.as_deref() == Some("--spawn") {
-            return capture::spawn_probe();
+            return capture::spawn_probe(args.next());
         }
         if case.as_deref() == Some("--catch-up") {
             return capture::catch_up();

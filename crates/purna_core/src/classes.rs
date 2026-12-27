@@ -2428,6 +2428,8 @@ const MESH_ANIMATION_PROPS: &[PropDef] = &[
 /// Regional loading for large worlds. Only what lies within the radius of the camera is drawn,
 /// and unanchored bodies beyond it of the player are frozen.
 const STREAMING_PROPS: &[PropDef] = &[
+    // Projects saved before the setting existed retain the original step.
+    num("PhysicsHz", "Physics", 240.),
     p("StreamingEnabled", "Streaming", PropKind::Bool(false)),
     p(
         "StreamingTargetRadius",

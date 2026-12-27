@@ -25,6 +25,7 @@ impl World {
     }
 
     fn walk_npc(&mut self, d: &mut DataModel, h: InstanceId, player: Option<InstanceId>) {
+        let fixed_dt = self.sim.integration_parameters.dt;
         let flag = |d: &DataModel, key| d.property(h, key) == Some(&Value::Bool(true));
         let moving = flag(d, "Moving");
         let jump = flag(d, "Jump");
@@ -88,11 +89,11 @@ impl World {
             npc.target = target;
             npc.steps = 0;
         }
-        npc.steps += 1;
+        npc.steps = npc.steps.saturating_add(u32::from(STEP_HZ / self.hz));
         if jump && npc.grounded {
             npc.vertical = jump_power;
         }
-        npc.vertical = (npc.vertical - 90. * STEP).max(-125.);
+        npc.vertical = (npc.vertical - 90. * fixed_dt).max(-125.);
 
         let pose = *self.sim.bodies[body].position();
         let mut flat = Vector::from_array(target) - pose.translation;
@@ -100,7 +101,7 @@ impl World {
         let distance = flat.length();
         let direction = flat.normalize_or_zero();
         let stride = if moving {
-            (speed * STEP).min(distance)
+            (speed * fixed_dt).min(distance)
         } else {
             0.
         };
@@ -120,11 +121,11 @@ impl World {
             ..Default::default()
         };
         let movement = controller.move_shape(
-            STEP,
+            fixed_dt,
             &self.sim.query_pipeline_with_filter(filter),
             self.sim.colliders[col].shape(),
             &pose,
-            direction * stride + Vector::Y * npc.vertical * STEP,
+            direction * stride + Vector::Y * npc.vertical * fixed_dt,
             |_| {},
         );
         npc.grounded = movement.grounded;

@@ -303,12 +303,15 @@ impl Play {
         self.client.set_screen(size);
         self.server.set_screen(size);
     }
+    pub fn physics_steps(&self) -> u64 {
+        self.physics.completed_steps
+    }
     /// Fractional display sample; paused views use the exact committed pose.
     pub fn presentation(&self) -> impl Iterator<Item = (InstanceId, [f32; 3], [f32; 4])> + '_ {
         self.physics.presentation(if self.paused {
             1.
         } else {
-            (self.acc / DT) as f32
+            self.physics.display_fraction((self.acc / DT) as f32)
         })
     }
     /// Restore the pre-play scene and discard both VMs.
@@ -583,5 +586,30 @@ fn camera_sequence_controls_position_and_lens_in_play() -> Result<(), Box<dyn st
     }
     assert!(matches!(d.property(cam,"Position"),Some(Value::Vector3(v)) if (v[0]-5.).abs()<0.15));
     assert!(matches!(d.property(cam,"FieldOfView"),Some(Value::Number(v)) if (v-70.).abs()<0.6));
+    Ok(())
+}
+
+#[test]
+fn physics_rates_survive_roundtrip_without_changing_script_ticks(
+) -> Result<(), Box<dyn std::error::Error>> {
+    for hz in [60, 120, 240] {
+        let mut model = DataModel::new();
+        clear_starter_script(&mut model);
+        let ws = model.service(purna_core::ClassName::Workspace);
+        assert!(model
+            .set_property(ws, "PhysicsHz", Value::Number(0.))
+            .is_err());
+        model.set_property(ws, "PhysicsHz", Value::Number(f64::from(hz)))?;
+        let mut m = DataModel::from_purna(&model.to_purna()?)?;
+        assert_eq!(m.physics_hz(), hz);
+        let mut play = Play::start(&mut m, Mode::Run)?;
+        for _ in 0..60 {
+            play.advance(&mut m, 1. / 60., &Input::default());
+        }
+        assert_eq!(play.ticks, 120);
+        assert_eq!(play.physics_steps(), u64::from(hz));
+        play.stop(&mut m);
+        assert_eq!(m.physics_hz(), hz);
+    }
     Ok(())
 }
