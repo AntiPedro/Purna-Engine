@@ -46,6 +46,7 @@ pub struct Play {
     network: network::Bridge,
     /// Whether the scene has a ClickDetector, so hosts only pick under the cursor when needed.
     pub detectors: bool,
+    detector_tree: u64,
 }
 fn has_detectors(d: &DataModel) -> bool {
     let mut stack = vec![d.root()];
@@ -93,6 +94,7 @@ impl Play {
             network: Default::default(),
             networked: false,
             detectors: has_detectors(d),
+            detector_tree: d.tree_revision(),
         };
         s.client.follow_scene_effects();
         if matches!(mode, Mode::Server) {
@@ -239,8 +241,11 @@ impl Play {
             }
             self.pump(d);
             self.phase_ms[8] += before.elapsed().as_secs_f64() * 1000.;
-            if self.ticks.is_multiple_of(120) {
-                self.detectors = has_detectors(d);
+            if self.detector_tree != d.tree_revision() {
+                if !d.only_part_appends_since(self.detector_tree) {
+                    self.detectors = has_detectors(d);
+                }
+                self.detector_tree = d.tree_revision();
             }
         }
         self.frame_ms[1] = (frame_start.elapsed().as_secs_f64() * 1000. - self.frame_ms[0]).max(0.);

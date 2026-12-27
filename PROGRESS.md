@@ -752,3 +752,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - File / Project Settings: Workspace.PhysicsHz supports 60/120/240 Hz. New Studio scenes and templates start at 60, legacy files at 240. Script cadence stays 120 Hz. Windows --bench --spawn [Hz] checks physics steps and C++ part count. GitHub builds only.
 
 - 60/120/240 Hz spawn baseline (4b2b09a, Windows RTX 3050 Ti Laptop offscreen, last 80 frames) 19.40/17.95/17.17 FPS. Compact awake motion jobs, reuse ray tree for distant block appends, cache gameplay/effect membership. Verify via GitHub CI and rerun spawn benchmark.
+
+- e42b4a7 Windows spawn repeat 60 Hz 39.93 FPS, p95 26.53 ms. Split editor/submit/wait costs, cache Sound and ClickDetector membership, evaluate SIMD in Windows package. Keep fixed script ticks and GPU completion barrier.

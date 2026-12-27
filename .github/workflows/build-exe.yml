@@ -25,7 +25,7 @@ jobs:
           cache-on-failure: true
           shared-key: purna-exe
       - name: Build editor (release)
-        run: cargo build --locked --release -p purna_editor -p purna
+        run: cargo build --locked --release -p purna_editor -p purna --features purna_physics/simd
       - name: Verify release Play and Stop on the Windows main thread
         timeout-minutes: 10
         shell: pwsh

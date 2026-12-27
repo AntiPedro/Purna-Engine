@@ -313,6 +313,10 @@ fn render(
                     sim.frame_ms[1],
                     draw_time,
                     sim.phase_ms,
+                    draw_start.duration_since(ui_start).as_secs_f64() * 1000.
+                        - sim.frame_ms.iter().sum::<f64>(),
+                    waiting.duration_since(draw_start).as_secs_f64() * 1000. - draw_time,
+                    end.duration_since(waiting).as_secs_f64() * 1000.,
                 ));
                 if frame % 100 == 99 {
                     eprintln!(
@@ -374,7 +378,7 @@ fn render(
             std::fs::write(
                 "spawn-result.json",
                 serde_json::to_vec(
-                    &serde_json::json!({"adapter":adapter.get_info().name,"spawned":spawned,"physics_hz":hz,"physics_steps":sim.physics_steps(),"columns":["ticks","children","frame_ms","physics_ms","other_sim_ms","draw_ms","phases"],"phases":["sync","controllers","rapier","contacts","publish","client","server","post","events"],"samples":samples}),
+                    &serde_json::json!({"adapter":adapter.get_info().name,"spawned":spawned,"physics_hz":hz,"physics_steps":sim.physics_steps(),"columns":["ticks","children","frame_ms","physics_ms","other_sim_ms","draw_ms","phases","editor_ms","submit_ms","wait_ms"],"phases":["sync","controllers","rapier","contacts","publish","client","server","post","events"],"samples":samples}),
                 )?,
             )?;
             return Ok(());

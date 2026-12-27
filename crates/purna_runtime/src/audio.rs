@@ -41,7 +41,48 @@ pub type Assets = &'static [(&'static str, &'static [u8])];
 pub struct Audio {
     output: std::cell::OnceCell<Option<(OutputStream, OutputStreamHandle)>>,
     voices: HashMap<InstanceId, Voice>,
+    emitters: Emitters,
     listener: Option<[f32; 3]>,
+}
+
+#[derive(Default)]
+struct Emitters {
+    tree: u64,
+    ids: Vec<InstanceId>,
+}
+
+impl Emitters {
+    fn update(&mut self, m: &DataModel) {
+        if self.tree != m.tree_revision() && !m.only_part_appends_since(self.tree) {
+            self.ids.clear();
+            let mut stack = vec![m.root()];
+            while let Some(id) = stack.pop() {
+                match m.class(id) {
+                    Some(C::ServerStorage | C::ReplicatedStorage) => continue,
+                    Some(C::Sound) => self.ids.push(id),
+                    _ => {}
+                }
+                stack.extend_from_slice(m.children(id));
+            }
+        }
+        self.tree = m.tree_revision();
+    }
+}
+#[test]
+fn sound_membership_follows_hierarchy() {
+    let mut d = DataModel::new();
+    let ws = d.service(C::Workspace);
+    let part = d.create(C::Part, ws).unwrap();
+    let id = d.create(C::Sound, part).unwrap();
+    let mut emitters = Emitters::default();
+    emitters.update(&d);
+    assert!(emitters.ids.contains(&id));
+    d.create(C::Part, ws).unwrap();
+    emitters.update(&d);
+    assert!(emitters.ids.contains(&id));
+    d.destroy(part).unwrap();
+    emitters.update(&d);
+    assert!(!emitters.ids.contains(&id));
 }
 
 fn open(
@@ -135,15 +176,8 @@ impl Audio {
         }
 
         let mut seen = std::collections::HashSet::new();
-        let mut stack = vec![m.root()];
-        while let Some(id) = stack.pop() {
-            if matches!(m.class(id), Some(C::ServerStorage | C::ReplicatedStorage)) {
-                continue;
-            }
-            stack.extend_from_slice(m.children(id));
-            if m.class(id) != Some(C::Sound) {
-                continue;
-            }
+        self.emitters.update(m);
+        for &id in &self.emitters.ids {
             seen.insert(id);
             let playing = gui::flag(m, id, "Playing", false);
             let position = gui::number(m, id, "TimePosition", 0.);
