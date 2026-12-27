@@ -723,3 +723,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - glTF normal and metallic-roughness maps use the base UV stream, serialized section indices and linear data sampling in the existing atlas. No separate UV transforms or normal scale yet. CI only. Reimport a textured GLB then save and reopen.
 
 - Bake glTF position morph defaults before joint and node transforms, including node overrides. Animated weights still pending. Added a two-instance regression and normal-map readback after project reopen. CI only.
+
+- Animated glTF morph weights — CPU path (`pose`, `pose_blended`), saved in the project, older projects load unchanged. Ran only `cargo test -p purna_render` (15 passed). Workspace tests, renderer/editor/script builds and visual check not run. `Animation` GPU skinning ignores morphs, normals follow the existing path, culling bounds are not widened for morphs.

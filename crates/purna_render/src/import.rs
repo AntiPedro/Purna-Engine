@@ -1,7 +1,7 @@
 use glam::{Mat4, Vec3};
 use purna_core::asset::{
-    Channel, Clip, Influence, Interpolation, Joint, MeshAsset, Path as AnimationPath, Rig, RigNode,
-    Section, MAX_JOINTS, MAX_TEXTURES, MAX_TEXTURE_BYTES,
+    Channel, Clip, Influence, Interpolation, Joint, MeshAsset, Morph, MorphTrack,
+    Path as AnimationPath, Rig, RigNode, Section, MAX_JOINTS, MAX_TEXTURES, MAX_TEXTURE_BYTES,
 };
 use std::collections::HashMap;
 use std::path::Path;
@@ -372,12 +372,14 @@ fn gltf_soup(bytes: &[u8], root: &Path) -> Result<Soup, String> {
     }
     // Skinned or animated files keep a rig: rigid nodes become one joint each.
     let animated = file.skins().next().is_some() || file.animations().next().is_some();
-    let (mut rig, remap) = if animated && file.nodes().len() <= 4096 {
-        let (rig, remap) = skeleton(&file, bytes, root)?;
-        (Some(rig), remap)
+    let (mut rig, remap, weight_clips) = if animated && file.nodes().len() <= 4096 {
+        let (rig, remap, clips) = skeleton(&file, bytes, root)?;
+        (Some(rig), remap, clips)
     } else {
-        (None, vec![])
+        (None, vec![], vec![])
     };
+    // Morph offsets (corners × targets) a file may keep for animation.
+    let mut budget = 4_000_000usize;
     let mut skin_bases: HashMap<usize, (usize, usize)> = HashMap::new();
     for (mesh, transform, node) in instances {
         // Joint range of this instance: (first, count); count 0 means rigid on `first`.
@@ -464,6 +466,35 @@ fn gltf_soup(bytes: &[u8], root: &Path) -> Result<Soup, String> {
                     .collect(),
                 _ => return Err("Unsupported position component type".into()),
             };
+            // Keep the offsets of targets that a clip animates.
+            let morph_node = node.as_ref().map(|n| n.index()).filter(|i| {
+                weight_clips
+                    .iter()
+                    .any(|c| c.weights.iter().any(|w| w.node == *i))
+            });
+            let mut morph = None;
+            if morph_node.is_some() && rig.is_some() {
+                let zero = vec![[0.; 3]; raw.len()];
+                let deltas: Vec<Vec<[f32; 3]>> = reader
+                    .read_morph_targets()
+                    .map(|(d, _, _)| d.map_or_else(|| zero.clone(), |d| d.collect()))
+                    .collect();
+                if deltas
+                    .iter()
+                    .any(|d| d.len() != raw.len() || d.iter().flatten().any(|v| !v.is_finite()))
+                {
+                    return Err("Invalid morph target".into());
+                }
+                let authored = node
+                    .as_ref()
+                    .and_then(|n| n.weights())
+                    .or_else(|| mesh.weights());
+                let mut defaults = authored.map_or_else(Vec::new, <[f32]>::to_vec);
+                defaults.resize(deltas.len(), 0.);
+                if !deltas.is_empty() {
+                    morph = Some((defaults, deltas));
+                }
+            }
             // Bake the authored shape before applying node transforms or skinning.
             if let Some(weights) = node
                 .as_ref()
@@ -561,6 +592,7 @@ fn gltf_soup(bytes: &[u8], root: &Path) -> Result<Soup, String> {
                 None => (0..positions.len() as u32).collect(),
             };
             let start = soup.positions.len();
+            let corner_start = rig.as_ref().map_or(0, |r| r.corners.len());
             if indices.len() % 3 != 0 || indices.len() > MAX - start {
                 return Err("Invalid glTF triangle count".into());
             }
@@ -596,6 +628,42 @@ fn gltf_soup(bytes: &[u8], root: &Path) -> Result<Soup, String> {
                     });
                 }
             }
+            if let (Some(rig), Some((defaults, deltas)), Some(node)) =
+                (rig.as_mut(), morph, morph_node)
+            {
+                budget = budget
+                    .checked_sub(indices.len().saturating_mul(deltas.len()))
+                    .ok_or("Morph targets exceed the import budget")?;
+                // Every index was bounds checked by the loop above.
+                let deltas = deltas
+                    .iter()
+                    .map(|d| indices.iter().map(|&i| d[i as usize]).collect())
+                    .collect();
+                let tracks = weight_clips
+                    .iter()
+                    .zip(&rig.clips)
+                    .filter_map(|(source, clip)| {
+                        let w = source.weights.iter().find(|w| w.node == node)?;
+                        use gltf::animation::Interpolation as I;
+                        Some(MorphTrack {
+                            clip: clip.name.clone(),
+                            interpolation: match w.interpolation {
+                                I::Linear => Interpolation::Linear,
+                                I::Step => Interpolation::Step,
+                                I::CubicSpline => Interpolation::CubicSpline,
+                            },
+                            times: w.times.clone(),
+                            values: w.values.clone(),
+                        })
+                    })
+                    .collect();
+                rig.morphs.push(Morph {
+                    first: corner_start as u32,
+                    defaults,
+                    deltas,
+                    tracks,
+                });
+            }
             if transform.determinant() < 0. {
                 for triangle in soup.positions[start..].as_chunks_mut::<3>().0 {
                     triangle.swap(1, 2);
@@ -607,6 +675,17 @@ fn gltf_soup(bytes: &[u8], root: &Path) -> Result<Soup, String> {
                     let at = rig.corners.len() - indices.len();
                     for triangle in rig.corners[at..].as_chunks_mut::<3>().0 {
                         triangle.swap(1, 2);
+                    }
+                    for morph in rig
+                        .morphs
+                        .iter_mut()
+                        .filter(|m| m.first as usize == corner_start)
+                    {
+                        for delta in &mut morph.deltas {
+                            for triangle in delta.as_chunks_mut::<3>().0 {
+                                triangle.swap(1, 2);
+                            }
+                        }
                     }
                 }
             }
@@ -624,7 +703,11 @@ fn gltf_soup(bytes: &[u8], root: &Path) -> Result<Soup, String> {
     Ok(soup)
 }
 /// Nodes (parents first) and clips; returns the glTF index to rig index map.
-fn skeleton(file: &gltf::Gltf, bytes: &[u8], root: &Path) -> Result<(Rig, Vec<u32>), String> {
+fn skeleton(
+    file: &gltf::Gltf,
+    bytes: &[u8],
+    root: &Path,
+) -> Result<(Rig, Vec<u32>, Vec<crate::clips::Clip>), String> {
     let count = file.nodes().len();
     let mut parents = vec![None; count];
     for node in file.nodes() {
@@ -657,7 +740,7 @@ fn skeleton(file: &gltf::Gltf, bytes: &[u8], root: &Path) -> Result<(Rig, Vec<u3
     }
     let (_, source) = crate::clips::read(bytes, root)?;
     let mut clips: Vec<Clip> = vec![];
-    for clip in source {
+    for clip in &source {
         let mut name = clip.name.clone();
         let mut n = 2;
         while clips.iter().any(|c| c.name == name) {
@@ -666,7 +749,7 @@ fn skeleton(file: &gltf::Gltf, bytes: &[u8], root: &Path) -> Result<(Rig, Vec<u3
         }
         let channels = clip
             .channels
-            .into_iter()
+            .iter()
             .filter_map(|c| {
                 use gltf::animation::{Interpolation as I, Property as P};
                 Some(Channel {
@@ -682,8 +765,8 @@ fn skeleton(file: &gltf::Gltf, bytes: &[u8], root: &Path) -> Result<(Rig, Vec<u3
                         I::Step => Interpolation::Step,
                         I::CubicSpline => Interpolation::CubicSpline,
                     },
-                    times: c.times,
-                    values: c.values,
+                    times: c.times.clone(),
+                    values: c.values.clone(),
                 })
             })
             .collect();
@@ -699,8 +782,9 @@ fn skeleton(file: &gltf::Gltf, bytes: &[u8], root: &Path) -> Result<(Rig, Vec<u3
         clips,
         corners: vec![],
         normalize: Mat4::IDENTITY.to_cols_array_2d(),
+        morphs: vec![],
     };
-    Ok((rig, remap))
+    Ok((rig, remap, source))
 }
 #[cfg(test)]
 fn gltf_mesh(bytes: &[u8], root: &Path) -> Result<Vec<Vec3>, String> {
@@ -948,4 +1032,45 @@ fn morph_defaults_are_overridden_per_instance_before_transform() {
     let vertices = gltf_mesh(doc.to_string().as_bytes(), Path::new(".")).unwrap();
     assert!(vertices.contains(&Vec3::new(1.5, 0., 0.)));
     assert!(vertices.contains(&Vec3::new(5., 0., 0.)));
+}
+
+#[test]
+fn morph_weight_animation_moves_vertices_and_survives_saving() {
+    // One triangle, one target equal to the positions, weight keyed 0 -> 1 over one second.
+    let mut bytes = vec![];
+    for v in [0f32, 0., 0., 1., 0., 0., 0., 1., 0., 0., 1., 0., 1.] {
+        bytes.extend(v.to_le_bytes());
+    }
+    let doc = serde_json::json!({
+        "asset":{"version":"2.0"},
+        "buffers":[{"byteLength":52,"uri":format!("data:application/octet-stream;base64,{}",
+            base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &bytes))}],
+        "bufferViews":[{"buffer":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":16}],
+        "accessors":[
+            {"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]},
+            {"bufferView":1,"componentType":5126,"count":2,"type":"SCALAR","min":[0],"max":[1]},
+            {"bufferView":1,"byteOffset":8,"componentType":5126,"count":2,"type":"SCALAR"}],
+        "meshes":[{"primitives":[{"attributes":{"POSITION":0},"targets":[{"POSITION":0}]}]}],
+        "nodes":[{"mesh":0}],
+        "animations":[{"name":"Smile","channels":[{"sampler":0,"target":{"node":0,"path":"weights"}}],
+            "samplers":[{"input":1,"output":2}]}],
+        "scenes":[{"nodes":[0]}],"scene":0
+    });
+    let soup = gltf_soup(doc.to_string().as_bytes(), Path::new(".")).unwrap();
+    let rig = soup.rig.unwrap();
+    let rig: Rig = serde_json::from_str(&serde_json::to_string(&rig).unwrap()).unwrap();
+    let max_x = |points: Vec<[f32; 3]>| points.iter().fold(0f32, |m, p| m.max(p[0]));
+    let pose = |t| max_x(crate::animation::pose(&rig, "Smile", t).unwrap());
+    assert!((pose(0.) - 1.).abs() < 1e-5);
+    assert!((pose(0.5) - 1.5).abs() < 1e-5);
+    assert!((pose(1.) - 2.).abs() < 1e-5);
+    let layer = |weight| purna_core::anim::Layer {
+        priority: 1.,
+        weight,
+        time: 1.,
+        clip: "Smile".into(),
+    };
+    let blended = |w| max_x(crate::blend::pose_blended(&rig, &[layer(w)], &[]).unwrap());
+    assert!((blended(1.) - 2.).abs() < 1e-5);
+    assert!((blended(0.25) - 1.25).abs() < 1e-5);
 }

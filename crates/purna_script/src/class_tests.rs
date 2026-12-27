@@ -666,6 +666,7 @@ fn animation_tracks_pose_an_imported_rig() {
         weights: [1., 0., 0., 0.],
     };
     let rig = Rig {
+        morphs: vec![],
         nodes: vec![RigNode {
             name: String::new(),
             parent: None,

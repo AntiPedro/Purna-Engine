@@ -17,6 +17,14 @@ pub struct Clip {
     pub name: String,
     pub duration: f32,
     pub channels: Vec<Channel>,
+    pub weights: Vec<WeightChannel>,
+}
+/// Morph target weights of a node, flattened in file order.
+pub struct WeightChannel {
+    pub node: usize,
+    pub interpolation: Interpolation,
+    pub times: Vec<f32>,
+    pub values: Vec<f32>,
 }
 pub fn read(bytes: &[u8], root: &Path) -> Result<(Vec<Skin>, Vec<Clip>), String> {
     let (file, buffers) = super::import::buffers(bytes, root)?;
@@ -44,25 +52,28 @@ pub fn read(bytes: &[u8], root: &Path) -> Result<(Vec<Skin>, Vec<Clip>), String>
             name: anim.name().unwrap_or("Animation").to_string(),
             duration: 0.,
             channels: vec![],
+            weights: vec![],
         };
         for ch in anim.channels() {
             let property = ch.target().property();
-            if property == Property::MorphTargetWeights {
-                continue;
-            }
             let reader = ch.reader(data);
             let interpolation = ch.sampler().interpolation();
             let count = ch.sampler().output().count();
             budget = budget.checked_sub(count).ok_or("clip limit")?;
             let inputs = reader.read_inputs().ok_or("missing timestamps")?;
-            if inputs.len()
+            let keys = inputs.len()
                 * (if interpolation == Interpolation::CubicSpline {
                     3
                 } else {
                     1
-                })
-                != count
-            {
+                });
+            // Weight outputs hold one scalar per target for every key.
+            let valid = if property == Property::MorphTargetWeights {
+                keys > 0 && count % keys == 0
+            } else {
+                keys == count
+            };
+            if !valid {
                 return Err("invalid key count".into());
             }
             let times: Vec<_> = inputs.collect();
@@ -71,6 +82,23 @@ pub fn read(bytes: &[u8], root: &Path) -> Result<(Vec<Skin>, Vec<Clip>), String>
                 || times.windows(2).any(|w| w[0] >= w[1])
             {
                 return Err("invalid timestamps".into());
+            }
+            if property == Property::MorphTargetWeights {
+                let Some(ReadOutputs::MorphTargetWeights(v)) = reader.read_outputs() else {
+                    return Err("missing keys".into());
+                };
+                let values: Vec<f32> = v.into_f32().collect();
+                if values.iter().any(|v| !v.is_finite()) {
+                    return Err("invalid key".into());
+                }
+                clip.duration = clip.duration.max(*times.last().unwrap());
+                clip.weights.push(WeightChannel {
+                    node: ch.target().node().index(),
+                    interpolation,
+                    times,
+                    values,
+                });
+                continue;
             }
             let values: Vec<_> = match reader.read_outputs() {
                 Some(ReadOutputs::Translations(v) | ReadOutputs::Scales(v)) => {

@@ -1,7 +1,9 @@
 //! Skeletal playback of an imported [`Rig`]: joint palettes and CPU skinning.
 use glam::{Mat4, Quat, Vec3, Vec4};
-use purna_core::asset::{Channel, Clip, Interpolation, Path as Property, Rig};
-use std::path::Path;
+use purna_core::asset::{
+    Channel, Clip, Influence, Interpolation, Morph, MorphTrack, Path as Property, Rig,
+};
+use std::{borrow::Cow, path::Path};
 
 fn sample(channel: &Channel, t: f32) -> Vec4 {
     let upper = channel.times.partition_point(|&time| time <= t);
@@ -44,12 +46,8 @@ pub(crate) fn rest_pose(rig: &Rig) -> Vec<Local> {
         .collect()
 }
 
-/// The animated (node, property, value) triples of a clip. `seconds` wraps around.
-pub(crate) fn sample_clip(
-    clip: &Clip,
-    seconds: f32,
-) -> impl Iterator<Item = (usize, Property, Vec4)> + '_ {
-    let t = if clip.duration > 0. && seconds.is_finite() {
+fn wrap(clip: &Clip, seconds: f32) -> f32 {
+    if clip.duration > 0. && seconds.is_finite() {
         if seconds == clip.duration {
             seconds
         } else {
@@ -57,7 +55,77 @@ pub(crate) fn sample_clip(
         }
     } else {
         0.
+    }
+}
+
+/// Weights of a track at time `t`; `targets` scalars per key.
+fn sample_weights(track: &MorphTrack, targets: usize, t: f32) -> Vec<f32> {
+    let upper = track.times.partition_point(|&time| time <= t);
+    let a = upper.saturating_sub(1);
+    let b = upper.min(track.times.len() - 1);
+    let cubic = track.interpolation == Interpolation::CubicSpline;
+    // `part` is 0 in-tangent, 1 value, 2 out-tangent for cubic splines.
+    let key = |i: usize, part: usize, j: usize| {
+        let at = if cubic { 3 * i + part } else { i };
+        track.values[at * targets + j]
     };
+    (0..targets)
+        .map(|j| {
+            if a == b || track.interpolation == Interpolation::Step {
+                return key(a, 1, j);
+            }
+            let dt = track.times[b] - track.times[a];
+            let u = (t - track.times[a]) / dt;
+            if !cubic {
+                return key(a, 1, j) + (key(b, 1, j) - key(a, 1, j)) * u;
+            }
+            let v = 1. - u;
+            key(a, 1, j) * (v * v * (1. + 2. * u))
+                + key(b, 1, j) * (u * u * (1. + 2. * v))
+                + dt * u * v * (v * key(a, 2, j) - u * key(b, 0, j))
+        })
+        .collect()
+}
+
+/// Weights of one morph in a named clip, or `None` if the clip leaves it alone.
+pub(crate) fn clip_weights(rig: &Rig, morph: &Morph, clip: &str, seconds: f32) -> Option<Vec<f32>> {
+    let track = morph.tracks.iter().find(|t| t.clip == clip)?;
+    let t = wrap(rig.clip(clip)?, seconds);
+    Some(sample_weights(track, morph.defaults.len(), t))
+}
+
+/// Offsets the corners from their baked default shape to the given weights.
+fn apply_morphs<'a>(rig: &'a Rig, weights: &[Vec<f32>]) -> Cow<'a, [Influence]> {
+    if weights
+        .iter()
+        .zip(&rig.morphs)
+        .all(|(w, m)| *w == m.defaults)
+    {
+        return Cow::Borrowed(&rig.corners);
+    }
+    let mut corners = rig.corners.clone();
+    for (morph, weights) in rig.morphs.iter().zip(weights) {
+        for ((delta, &weight), &default) in morph.deltas.iter().zip(weights).zip(&morph.defaults) {
+            let change = weight - default;
+            if change == 0. {
+                continue;
+            }
+            for (corner, offset) in corners[morph.first as usize..].iter_mut().zip(delta) {
+                for (p, d) in corner.position.iter_mut().zip(offset) {
+                    *p += d * change;
+                }
+            }
+        }
+    }
+    Cow::Owned(corners)
+}
+
+/// The animated (node, property, value) triples of a clip. `seconds` wraps around.
+pub(crate) fn sample_clip(
+    clip: &Clip,
+    seconds: f32,
+) -> impl Iterator<Item = (usize, Property, Vec4)> + '_ {
+    let t = wrap(clip, seconds);
     clip.channels
         .iter()
         .map(move |c| (c.node as usize, c.path, sample(c, t)))
@@ -98,8 +166,8 @@ fn joint_matrices(rig: &Rig, clip: Option<&Clip>, seconds: f32, normalize: Mat4)
     palette_of(rig, local, normalize)
 }
 
-fn skin(rig: &Rig, palette: &[Mat4]) -> Vec<Vec3> {
-    crate::map_vertices(&rig.corners, |c| {
+fn skin(corners: &[Influence], palette: &[Mat4]) -> Vec<Vec3> {
+    crate::map_vertices(corners, |c| {
         let p = Vec3::from(c.position);
         (0..4).fold(Vec3::ZERO, |sum, i| {
             if c.weights[i] == 0. {
@@ -112,11 +180,30 @@ fn skin(rig: &Rig, palette: &[Mat4]) -> Vec<Vec3> {
 
 /// Skins every corner on the CPU.
 pub(crate) fn deform(rig: &Rig, clip: Option<&Clip>, seconds: f32, normalize: Mat4) -> Vec<Vec3> {
-    skin(rig, &joint_matrices(rig, clip, seconds, normalize))
+    let weights: Vec<_> = rig
+        .morphs
+        .iter()
+        .map(|m| {
+            clip.and_then(|c| clip_weights(rig, m, &c.name, seconds))
+                .unwrap_or_else(|| m.defaults.clone())
+        })
+        .collect();
+    skin(
+        &apply_morphs(rig, &weights),
+        &joint_matrices(rig, clip, seconds, normalize),
+    )
 }
 
-pub(crate) fn skin_pose(rig: &Rig, local: Vec<Local>, normalize: Mat4) -> Vec<Vec3> {
-    skin(rig, &palette_of(rig, local, normalize))
+pub(crate) fn skin_pose(
+    rig: &Rig,
+    local: Vec<Local>,
+    weights: &[Vec<f32>],
+    normalize: Mat4,
+) -> Vec<Vec3> {
+    skin(
+        &apply_morphs(rig, weights),
+        &palette_of(rig, local, normalize),
+    )
 }
 
 /// Unit-space MeshPart vertices at a moment of a named clip.

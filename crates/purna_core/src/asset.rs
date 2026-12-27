@@ -122,6 +122,57 @@ pub struct Rig {
     pub corners: Vec<Influence>,
     /// Maps model space into the unit space of the MeshPart geometry (column-major).
     pub normalize: [[f32; 4]; 4],
+    /// Animated morph targets; absent in older projects.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub morphs: Vec<Morph>,
+}
+
+/// Morph targets of one corner range whose weights are animated.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Morph {
+    pub first: u32,
+    /// Weights already baked into the corner positions, one per target.
+    pub defaults: Vec<f32>,
+    /// Position offsets: one list per target, one offset per corner of the range.
+    pub deltas: Vec<Vec<[f32; 3]>>,
+    pub tracks: Vec<MorphTrack>,
+}
+
+/// Keyframed weights of a morph in one clip.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct MorphTrack {
+    pub clip: String,
+    pub interpolation: Interpolation,
+    pub times: Vec<f32>,
+    /// One weight per target per time (three times as many for cubic splines).
+    pub values: Vec<f32>,
+}
+
+impl Morph {
+    fn validate(&self, vertices: usize) -> bool {
+        let targets = self.defaults.len();
+        let count = self.deltas.first().map_or(0, Vec::len);
+        targets > 0
+            && self.deltas.len() == targets
+            && (self.first as usize)
+                .checked_add(count)
+                .is_some_and(|end| end <= vertices)
+            && self.defaults.iter().all(|v| v.is_finite())
+            && self
+                .deltas
+                .iter()
+                .all(|d| d.len() == count && d.iter().flatten().all(|v| v.is_finite()))
+            && self.tracks.iter().all(|t| {
+                let per = if t.interpolation == Interpolation::CubicSpline {
+                    3
+                } else {
+                    1
+                };
+                !t.times.is_empty()
+                    && t.values.len() == t.times.len() * per * targets
+                    && t.times.iter().chain(&t.values).all(|v| v.is_finite())
+            })
+    }
 }
 
 impl Rig {
@@ -143,7 +194,8 @@ impl Rig {
                 && c.times.iter().all(|t| t.is_finite())
                 && c.values.iter().flatten().all(|v| v.is_finite())
         };
-        self.corners.len() == vertices
+        self.morphs.iter().all(|m| m.validate(vertices))
+            && self.corners.len() == vertices
             && !self.joints.is_empty()
             && self.joints.len() <= MAX_JOINTS
             && nodes <= 4096
@@ -292,6 +344,7 @@ mod tests {
             }],
             textures: vec![Arc::new(vec![137, 80, 78, 71, 0, 255])],
             rig: Some(Rig {
+                morphs: vec![],
                 nodes: vec![RigNode {
                     name: String::new(),
                     parent: None,

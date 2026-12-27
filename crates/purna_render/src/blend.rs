@@ -1,5 +1,5 @@
 //! Layered clip blending and two-bone IK for imported rigs.
-use crate::animation::{rest_pose, sample_clip, skin_pose, Local};
+use crate::animation::{clip_weights, rest_pose, sample_clip, skin_pose, Local};
 use glam::{Mat4, Quat, Vec3};
 use purna_core::anim::Layer;
 use purna_core::asset::{Path as Property, Rig};
@@ -64,6 +64,37 @@ pub(crate) fn blend(rig: &Rig, layers: &[Layer]) -> Vec<Local> {
         }
     }
     pose
+}
+
+/// Morph weights of the layers, mixed by the same priority rules as [`blend`].
+fn blend_weights(rig: &Rig, layers: &[Layer]) -> Vec<Vec<f32>> {
+    let mut order: Vec<&Layer> = layers.iter().filter(|l| l.weight > 0.).collect();
+    order.sort_by(|a, b| a.priority.total_cmp(&b.priority));
+    rig.morphs
+        .iter()
+        .map(|morph| {
+            let mut out = morph.defaults.clone();
+            for group in order.chunk_by(|a, b| a.priority == b.priority) {
+                let mut sum = vec![0.; out.len()];
+                let mut total = 0.;
+                for layer in group {
+                    let Some(weights) = clip_weights(rig, morph, &layer.clip, layer.time) else {
+                        continue;
+                    };
+                    for (s, w) in sum.iter_mut().zip(weights) {
+                        *s += w * layer.weight;
+                    }
+                    total += layer.weight;
+                }
+                if total > 0. {
+                    for (o, s) in out.iter_mut().zip(sum) {
+                        *o += (s / total - *o) * total.min(1.);
+                    }
+                }
+            }
+            out
+        })
+        .collect()
 }
 
 /// World rotations to apply at the root `a` and the middle joint `b` so the end `c` reaches `t`.
@@ -144,7 +175,12 @@ pub(crate) fn solve(rig: &Rig, pose: &mut [Local], goals: &[Goal<'_>]) {
 pub fn pose_blended(rig: &Rig, layers: &[Layer], goals: &[Goal<'_>]) -> Option<Vec<[f32; 3]>> {
     let mut pose = blend(rig, layers);
     solve(rig, &mut pose, goals);
-    let points = skin_pose(rig, pose, Mat4::from_cols_array_2d(&rig.normalize));
+    let points = skin_pose(
+        rig,
+        pose,
+        &blend_weights(rig, layers),
+        Mat4::from_cols_array_2d(&rig.normalize),
+    );
     points
         .iter()
         .all(|p| p.is_finite())
@@ -180,6 +216,7 @@ mod tests {
     }
     fn rig() -> Rig {
         Rig {
+            morphs: vec![],
             nodes: vec![
                 node("Hip", None, [0., 2., 0.]),
                 node("Knee", Some(0), [0., -1., 0.1]),
