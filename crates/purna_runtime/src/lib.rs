@@ -42,6 +42,7 @@ pub struct Play {
     pub ticks: u64,
     /// Wall time per call to advance, excluding rendering and audio.
     pub frame_ms: [f64; 2],
+    pub phase_ms: [f64; 9],
     network: network::Bridge,
     /// Whether the scene has a ClickDetector, so hosts only pick under the cursor when needed.
     pub detectors: bool,
@@ -88,6 +89,7 @@ impl Play {
             output: vec![("Studio", Message::Print("Play started".into()))],
             ticks: 0,
             frame_ms: [0.; 2],
+            phase_ms: [0.; 9],
             network: Default::default(),
             networked: false,
             detectors: has_detectors(d),
@@ -161,6 +163,7 @@ impl Play {
     /// Advance a bounded number of fixed steps; consume mouse motion once.
     pub fn advance(&mut self, d: &mut DataModel, dt: f64, input: &Input<'_>) {
         self.frame_ms = [0.; 2];
+        self.phase_ms = [0.; 9];
         if self.paused || !dt.is_finite() {
             return;
         }
@@ -179,10 +182,14 @@ impl Play {
             {
                 self.output.push(("Client", Message::Error(e.to_string())));
             }
+            let before = std::time::Instant::now();
             let logs = self.client.pre_simulation(d, DT as f32);
             self.log("Client", logs);
+            self.phase_ms[5] += before.elapsed().as_secs_f64() * 1000.;
+            let before = std::time::Instant::now();
             let logs = self.server.pre_simulation(d, DT as f32);
             self.log("Server", logs);
+            self.phase_ms[6] += before.elapsed().as_secs_f64() * 1000.;
             let root = self.root(d);
             let h = self.body.and_then(|b| d.child(b, "Humanoid"));
             let prop = |key| h.and_then(|id| d.property(id, key));
@@ -196,6 +203,9 @@ impl Play {
             let jump = flag("Jump");
             let start = std::time::Instant::now();
             self.physics.advance(d, root, DT as f32, dir, jump);
+            for (sum, t) in self.phase_ms.iter_mut().zip(self.physics.phase_ms) {
+                *sum += t;
+            }
             self.frame_ms[0] += start.elapsed().as_secs_f64() * 1000.;
             // The controller reads this to let a held Space keep swimming up.
             let swimming = self.physics.swimming();
@@ -210,10 +220,13 @@ impl Play {
                     let _ = d.set_attribute(h, "Swimming", Some(Value::Bool(swimming)));
                 }
             }
+            let before = std::time::Instant::now();
             let logs = self.server.post_simulation(d, DT as f32);
             self.log("Server", logs);
             let logs = self.client.post_simulation(d, DT as f32);
             self.log("Client", logs);
+            self.phase_ms[7] += before.elapsed().as_secs_f64() * 1000.;
+            let before = std::time::Instant::now();
             if !self.physics.events().is_empty() {
                 let logs = self.server.contacts(d, self.physics.events());
                 self.log("Server", logs);
@@ -221,6 +234,7 @@ impl Play {
                 self.log("Client", logs);
             }
             self.pump(d);
+            self.phase_ms[8] += before.elapsed().as_secs_f64() * 1000.;
             if self.ticks.is_multiple_of(120) {
                 self.detectors = has_detectors(d);
             }

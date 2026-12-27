@@ -219,6 +219,7 @@ pub struct World {
     events: Vec<Touch>,
     acc: f64,
     pub completed_steps: u64,
+    pub phase_ms: [f64; 5],
     ground: bool,
     vertical: f32,
     pub running: bool,
@@ -268,6 +269,7 @@ impl Default for World {
             events: vec![],
             acc: 0.,
             completed_steps: 0,
+            phase_ms: [0.; 5],
             ground: false,
             vertical: 0.,
             running: false,
@@ -1340,6 +1342,8 @@ impl World {
         dir: [f32; 2],
         jump: bool,
     ) {
+        let mut stamp = std::time::Instant::now();
+        self.phase_ms = [0.; 5];
         self.events.clear();
         if !dt.is_finite() {
             return;
@@ -1404,7 +1408,9 @@ impl World {
         self.join_ragdolls(d);
         self.stream(d, player);
         let mut fractures = BTreeSet::new();
+        self.phase_ms[0] = stamp.elapsed().as_secs_f64() * 1000.;
         for substep in 0..count {
+            stamp = std::time::Instant::now();
             if let Some(l) = player.and_then(|id| self.links.get(&id)) {
                 let rb = &self.sim.bodies[l.body];
                 if self.dead_steps == 0 && (killed || rb.translation().y < -80.) {
@@ -1472,11 +1478,17 @@ impl World {
                     }
                 }
             }
+            self.phase_ms[1] += stamp.elapsed().as_secs_f64() * 1000.;
+            stamp = std::time::Instant::now();
             self.sim
                 .step_with_events(&ragdoll::SelfCollision(&self.limb_owner), &());
             self.completed_steps += 1;
+            self.phase_ms[2] += stamp.elapsed().as_secs_f64() * 1000.;
+            stamp = std::time::Instant::now();
             self.collect(&mut fractures);
+            self.phase_ms[3] += stamp.elapsed().as_secs_f64() * 1000.;
         }
+        stamp = std::time::Instant::now();
         for &id in &self.mobile {
             let Some(l) = self.links.get_mut(&id) else {
                 continue;
@@ -1499,6 +1511,7 @@ impl World {
             }
             l.last = Some(state);
         }
+        self.phase_ms[4] = stamp.elapsed().as_secs_f64() * 1000.;
         self.show_wheels(d);
         // Do not feed simulation output back into Rapier as external edits.
         self.cursor = d.revision();

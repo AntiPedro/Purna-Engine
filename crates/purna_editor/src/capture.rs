@@ -297,6 +297,7 @@ fn render(
                     sim.frame_ms[0],
                     sim.frame_ms[1],
                     draw_time,
+                    sim.phase_ms,
                 ));
                 if frame % 100 == 99 {
                     eprintln!(
@@ -348,7 +349,7 @@ fn render(
             std::fs::write(
                 "spawn-result.json",
                 serde_json::to_vec(
-                    &serde_json::json!({"adapter":adapter.get_info().name,"spawned":spawned,"columns":["ticks","children","frame_ms","physics_ms","other_sim_ms","draw_ms"],"samples":samples}),
+                    &serde_json::json!({"adapter":adapter.get_info().name,"spawned":spawned,"columns":["ticks","children","frame_ms","physics_ms","other_sim_ms","draw_ms","phases"],"phases":["sync","controllers","rapier","contacts","publish","client","server","post","events"],"samples":samples}),
                 )?,
             )?;
             return Ok(());

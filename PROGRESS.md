@@ -738,3 +738,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Windows build precompiles a C++ Update spawn workload. Run Studio --bench --spawn with PURNA_WASM_CACHE pointing to spawn-cache. Offscreen 1440x810 Play records per-frame timings in spawn-result.json. No local compilation.
 
 - Direct Workspace Part appends sync changed physics bodies only. Retry full admission on quota pressure, deletion, reparenting and missing history. Sorted reusable contact buffers retain begin/end ordering. Added quota and event tests. Compare --bench --spawn against 87238d1 on Windows, same adapter.
+
+- Spawn probe now measures physics and script phases separately per rendered frame. Use the same precompiled C++ workload and RTX adapter for A/B. First baseline f748f77 measured 4.38 offscreen FPS in ticks 1401–1560.
