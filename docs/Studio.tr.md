@@ -165,3 +165,9 @@ C++20 içinde mevcut Su nesnesinde `water["TerrainFlow"] = true;`, `water["Sprea
 Her kaynakta en çok 64 × 64 hücre kullanılır. Çok ince engeller örnekler arasına düşebilir. Sabit çarpışma yüzeyleri yarım saniyede bir örneklenir. Her konumda tek zemin yüksekliği vardır. Köprü altları, zeminsiz boşluklar,  ayrı kaynakların birleşmesi modellenmez.
 
 Yüksek basamaklarda su alt yüzeye düşene kadar havadaki hacim ayrıca tutulur. Düşüşü görmek için kaynağın altına yüksek bir platform ve bitişiğine daha alçak bir zemin koy. Yükseklik farkı iki hücre genişliğini geçsin. Özellikler → Akış yönlerini göster ile Play sırasında sarı yön oklarını açabilirsin. İstatistiklerde ıslak hücre sayısı, havadaki su dahil toplam hacim ve hesap süresi görünür.
+
+### Hassas düzenleme ve proje dosyaları
+
+- Özellikler panelinde Konum, Boyut veya Dönüş satırının adına sağ tıkla. Ekseni sıfırla menüsünde X, Y veya Z seç. Çoklu seçimde diğer eksenler her nesnede korunur. Ctrl+Z işlemi geri alır.
+- Taşı, Döndür veya Boyut tutamacını sürüklerken Shift ile yeni hareketi onda bir hassasiyete indir. Alt ile yakalamayı geçici kapat. Tuşu bıraktığında normal yakalama geri gelir.
+- Varlıklar panelinde proje klasörünün alt klasörleri arka planda taranır. Modeller, Dokular veya Ses dosyaları filtresiyle göreli yolda ara. Dışarıdan dosya eklediğinde Yenile'ye bas.

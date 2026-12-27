@@ -7,28 +7,52 @@ pub(super) struct Library {
     root: PathBuf,
     names: Vec<String>,
     filter: String,
+    kind: usize,
+    pending: Option<std::sync::mpsc::Receiver<std::io::Result<Vec<String>>>>,
     query: String,
     hit_revision: Option<u64>,
     hits: Vec<(InstanceId, usize, String)>,
 }
+
+fn kind_of(name: &str) -> usize {
+    match name
+        .rsplit('.')
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "glb" | "gltf" | "obj" => 1,
+        "png" | "jpg" | "jpeg" => 2,
+        "wav" | "ogg" => 3,
+        _ => 0,
+    }
+}
 fn files(root: &Path) -> std::io::Result<Vec<String>> {
     let mut names = Vec::new();
-    for file in std::fs::read_dir(root)? {
-        let file = file?;
-        if file.file_type()?.is_file()
-            && file
-                .path()
-                .extension()
-                .and_then(|v| v.to_str())
-                .is_some_and(|s| {
-                    matches!(
-                        s.to_ascii_lowercase().as_str(),
-                        "glb" | "gltf" | "obj" | "png" | "jpg" | "jpeg" | "wav" | "ogg"
-                    )
-                })
-        {
-            if let Ok(name) = file.file_name().into_string() {
-                names.push(name);
+    let mut folders = vec![root.to_owned()];
+    while let Some(dir) = folders.pop() {
+        let entries = match std::fs::read_dir(&dir) {
+            Ok(v) => v,
+            Err(e) if dir == root => return Err(e),
+            Err(_) => continue,
+        };
+        for file in entries.flatten() {
+            let Ok(ty) = file.file_type() else { continue };
+            let path = file.path();
+            if ty.is_dir() {
+                let name = file.file_name();
+                if !name.to_string_lossy().starts_with('.')
+                    && !matches!(name.to_str(), Some("target" | "node_modules" | "build"))
+                {
+                    folders.push(path);
+                }
+            } else if ty.is_file() && path.extension().is_some() {
+                if let Some(name) = path.strip_prefix(root).ok().and_then(|p| p.to_str()) {
+                    if kind_of(name) > 0 {
+                        names.push(name.replace('\\', "/"));
+                    }
+                }
             }
         }
     }
@@ -121,12 +145,26 @@ impl Editor {
             kit::caption(ui, tr("Project files"));
             if ui.small_button(tr("Refresh")).clicked() || self.panes.library.root != root {
                 self.panes.library.root = root.clone();
-                match files(&root) {
-                    Ok(list) => self.panes.library.names = list,
-                    Err(e) => {
-                        self.panes.library.names.clear();
-                        self.panes.error(e.to_string());
+
+                self.panes.library.names.clear();
+                let (tx, rx) = std::sync::mpsc::channel();
+                self.panes.library.pending = Some(rx);
+                let path = root.clone();
+                let ctx = ui.ctx().clone();
+                std::thread::spawn(move || {
+                    let _ = tx.send(files(&path));
+                    ctx.request_repaint();
+                });
+            }
+            if let Some(rx) = self.panes.library.pending.take() {
+                match rx.try_recv() {
+                    Ok(Ok(list)) => self.panes.library.names = list,
+                    Ok(Err(e)) => self.panes.error(e.to_string()),
+                    Err(std::sync::mpsc::TryRecvError::Empty) => {
+                        self.panes.library.pending = Some(rx);
+                        ui.spinner();
                     }
+                    Err(_) => self.panes.error("Asset scan interrupted".to_owned()),
                 }
             }
         });
@@ -213,10 +251,20 @@ impl Editor {
                     TextEdit::singleline(&mut self.panes.library.filter)
                         .hint_text(tr("Search project")),
                 );
-                let q = self.panes.library.filter.to_lowercase();
+                ui.horizontal_wrapped(|ui| {
+                    for (index, label) in ["All", "Models", "Textures", "Audio files"]
+                        .into_iter()
+                        .enumerate()
+                    {
+                        ui.selectable_value(&mut self.panes.library.kind, index, tr(label));
+                    }
+                });
+                let q = self.panes.library.filter.trim().to_lowercase();
                 for i in 0..self.panes.library.names.len() {
                     let name = self.panes.library.names[i].clone();
-                    if !name.to_lowercase().contains(&q) {
+                    if (self.panes.library.kind != 0 && kind_of(&name) != self.panes.library.kind)
+                        || !name.to_lowercase().contains(&q)
+                    {
                         continue;
                     }
                     ui.horizontal_wrapped(|ui| {
@@ -296,4 +344,21 @@ fn templates_survive_reopen_and_copies_are_independent() -> Result<()> {
     e.model.destroy(tile)?;
     assert!(e.model.child(template, "Tile").is_some());
     Ok(())
+}
+
+#[test]
+fn nested_library_distinguishes_paths_and_formats() {
+    let root = std::env::temp_dir().join(format!("purna-library-{}", std::process::id()));
+    for dir in ["a", "b", "target"] {
+        std::fs::create_dir_all(root.join(dir)).unwrap();
+        std::fs::write(root.join(dir).join("tile.PNG"), []).unwrap();
+    }
+    assert_eq!(files(&root).unwrap(), ["a/tile.PNG", "b/tile.PNG"]);
+    assert_eq!(kind_of("scene.GLB"), 1);
+    assert_eq!(kind_of("speech.ogg"), 3);
+    for dir in ["a", "b", "target"] {
+        std::fs::remove_file(root.join(dir).join("tile.PNG")).unwrap();
+        std::fs::remove_dir(root.join(dir)).unwrap();
+    }
+    std::fs::remove_dir(root).unwrap();
 }

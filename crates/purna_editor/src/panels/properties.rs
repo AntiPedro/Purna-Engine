@@ -125,6 +125,27 @@ fn reference_picker(ui: &mut Ui, m: &DataModel, key: &str, kind: &str, path: &mu
     changed
 }
 impl Editor {
+    fn reset_axis(
+        &mut self,
+        id: InstanceId,
+        key: &str,
+        axis: usize,
+    ) -> std::result::Result<(), purna_core::CoreError> {
+        let mut next = self.model.clone();
+        for &target in self.history.extra.iter().chain(std::iter::once(&id)) {
+            if let (Some(Value::Vector3(mut v)), Some(Value::Vector3(defaults))) = (
+                next.property(target, key).cloned(),
+                next.class(target)
+                    .and_then(|c| c.properties().find(|p| p.name == key))
+                    .map(|p| p.default_value()),
+            ) {
+                v[axis] = defaults[axis];
+                next.set_property(target, key, Value::Vector3(v))?;
+            }
+        }
+        self.model = next;
+        Ok(())
+    }
     fn reset_selection(
         &mut self,
         id: InstanceId,
@@ -1040,6 +1061,7 @@ impl Editor {
                                             });
                                         let mut changed = false;
                                         let mut reset = false;
+                                        let mut axis_reset = None;
                                         label.context_menu(|ui| {
                                             if ui
                                                 .button(tr(if pinned {
@@ -1061,6 +1083,19 @@ impl Editor {
                                                 ui.close_menu();
                                             }
 
+                                            if matches!(v, Value::Vector3(_)) {
+                                                ui.horizontal(|ui| {
+                                                    ui.label(tr("Reset axis"));
+                                                    for (axis, label) in
+                                                        ["X", "Y", "Z"].into_iter().enumerate()
+                                                    {
+                                                        if ui.small_button(label).clicked() {
+                                                            axis_reset = Some(axis);
+                                                            ui.close_menu();
+                                                        }
+                                                    }
+                                                });
+                                            }
                                             if ui.button(tr("Reset to Default")).clicked() {
                                                 reset = true;
                                                 ui.close_menu();
@@ -1097,6 +1132,7 @@ impl Editor {
                                             .inner
                                             || changed
                                             || reset
+                                            || axis_reset.is_some()
                                         {
                                             let image = match &v {
                                                 Value::Text(t)
@@ -1127,7 +1163,9 @@ impl Editor {
                                                         Some((id, path, err.to_string()));
                                                 }
                                             } else {
-                                                let r = if reset {
+                                                let r = if let Some(axis) = axis_reset {
+                                                    self.reset_axis(id, p.name, axis)
+                                                } else if reset {
                                                     self.reset_selection(id, p.name)
                                                 } else if changed {
                                                     self.edit_selection(id, p.name, v)
@@ -1357,5 +1395,32 @@ fn camera_action_reopens_the_same_timeline() -> Result<()> {
     e.camera_track(cam)?;
     assert_eq!(e.selection, Some(track));
     assert_eq!(e.model.children(cam).len(), 1);
+    Ok(())
+}
+
+#[test]
+fn axis_reset_preserves_each_target_and_undo() -> Result<()> {
+    let mut e = Editor::default();
+    let ws = e.model.service(C::Workspace);
+    let a = e.model.create(C::Part, ws)?;
+    let b = e.model.create(C::Part, ws)?;
+    for (id, x) in [(a, 1.), (b, 2.)] {
+        e.model
+            .set_property(id, "Rotation", Value::Vector3([x, 45., 3.]))?;
+    }
+    e.history.extra = vec![b];
+    e.model.begin_edit();
+    e.reset_axis(a, "Rotation", 1)?;
+    for (id, x) in [(a, 1.), (b, 2.)] {
+        assert_eq!(
+            e.model.property(id, "Rotation"),
+            Some(&Value::Vector3([x, 0., 3.]))
+        );
+    }
+    e.model.end_edit().apply(&mut e.model);
+    assert_eq!(
+        e.model.property(b, "Rotation"),
+        Some(&Value::Vector3([2., 45., 3.]))
+    );
     Ok(())
 }

@@ -15,6 +15,9 @@ pub(super) struct History {
     ring: Option<Ring>,
     scale_span: f32,
     delta: f32,
+    drag_input: (f32, f32),
+    fine: bool,
+    free: bool,
     brush_last: Option<Vec3>,
     pub(super) gui_captured: bool,
     pub(super) gui_drag: Vec<(InstanceId, [f32; 4])>,
@@ -143,7 +146,11 @@ impl Editor {
         } else if angle == 0 {
             amount /= d.unit.length();
         }
-        if self.bar.snap[angle] {
+        let (last, applied) = self.history.drag_input;
+        let adjusted = applied + (amount - last) * if self.history.fine { 0.1 } else { 1. };
+        self.history.drag_input = (amount, adjusted);
+        amount = adjusted;
+        if self.bar.snap[angle] && !self.history.free && !self.history.fine {
             let step = self.bar.steps[angle].max(0.001);
             amount = (amount / step).round() * step;
         }
@@ -747,6 +754,7 @@ impl Editor {
                             }
                         }
                     }
+                    self.history.drag_input = (0., 0.);
                     self.history.drag = Some(AxisDrag {
                         axis: h.axis,
                         start,
@@ -815,6 +823,8 @@ impl Editor {
             }
         }
         if let Some(pos) = pointer {
+            self.history.fine = mods.shift;
+            self.history.free = mods.alt;
             self.update_drag(pos);
             if let Some(d) = &self.history.drag {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
@@ -826,7 +836,14 @@ impl Editor {
                         d.key,
                         ["X", "Y", "Z"][d.axis],
                         self.history.delta,
-                        if d.key == "Rotation" { "°" } else { "" }
+                        match (d.key == "Rotation", mods.shift, mods.alt) {
+                            (true, true, _) => "° ×0.1",
+                            (false, true, _) => " stud ×0.1",
+                            (true, _, true) => "° ALT",
+                            (false, _, true) => " stud ALT",
+                            (true, ..) => "°",
+                            _ => " stud",
+                        }
                     ),
                     egui::FontId::monospace(14.),
                     Color32::WHITE,
@@ -1048,5 +1065,42 @@ fn scale_handle_keeps_opposite_edge_fixed_and_scales_group_spacing() -> Result<(
     let (p, h) = bounds(&e.model, b).unwrap();
     assert!((p.x + h.x - 2.).abs() < 0.001);
     assert!((p.x - bounds(&e.model, a).unwrap().0.x - 4.).abs() < 0.001);
+    Ok(())
+}
+
+#[test]
+fn fine_drag_only_scales_new_motion() -> Result<()> {
+    let mut e = Editor::default();
+    let ws = e.model.service(C::Workspace);
+    let a = e.model.create(C::Part, ws)?;
+    let light = e.model.create(C::SpotLight, ws)?;
+    e.model
+        .set_property(a, "Position", Value::Vector3([1., 2., 3.]))?;
+    e.model
+        .set_property(light, "Position", Value::Vector3([4., 5., 6.]))?;
+    e.select(Some(a), false);
+    e.select(Some(light), true);
+    e.bar.snap = [false; 2];
+    e.history.drag = Some(AxisDrag {
+        axis: 0,
+        start: egui::Pos2::ZERO,
+        unit: egui::vec2(10., 0.),
+        direction: Vec3::X,
+        key: "Position",
+        pivot: Vec3::ZERO,
+        positions: vec![],
+        targets: e.transform_targets("Position"),
+    });
+    e.update_drag(egui::pos2(10., 0.));
+
+    e.history.fine = true;
+    e.update_drag(egui::pos2(20., 0.));
+    assert!((e.history.delta - 1.1).abs() < 0.001);
+    e.history.fine = false;
+    e.history.free = true;
+    e.bar.snap[0] = true;
+    e.bar.steps[0] = 5.;
+    e.update_drag(egui::pos2(30., 0.));
+    assert!((e.history.delta - 2.1).abs() < 0.001);
     Ok(())
 }
