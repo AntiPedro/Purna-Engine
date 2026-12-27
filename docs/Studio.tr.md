@@ -178,3 +178,6 @@ Yüksek basamaklarda su alt yüzeye düşene kadar havadaki hacim ayrıca tutulu
 Lighting → Yüksek ayarı 5 yönden ışık toplar. Açık renkli bir duvarın yanına kırmızı Neon parça koy ve Play sırasında taşı. Dolaylı ışık menzili (1–256 stud), gücü (0–4) ve örnek sayısı (1–9) Özellikler üzerinden ayarlanır. C++ tarafında Lighting üzerinde `IndirectRadius`, `IndirectIntensity`, `IndirectSamples` kullan. Yüksek örnek sayısı GPU maliyetini artırır. Sistem en yakın 32 nesnenin yaklaşık şekillerini kullanır.
 
 - Lighting → Geometri kümelerini ele ile en az 512 üçgenli opak, iskeletsiz MeshPart nesnelerinde kamera dışındaki kümeleri atla. FPS / GPU panelinde Mesh triangles çizime gönderilen ve aday üçgen sayılarını gösterir. Karşılaştırmak için kamerayı büyük bir modele yaklaştırıp ayarı açıp kapat. C++ ayarı `service("Lighting")["ClusterCulling"] = true;`. Kaynak model ve çarpışma geometrisi değişmez.
+
+### Darbeyle kırılan blok
+Boş bir Part oluştur, şekli Block olarak bırak. Boyutunu 2 × 2 × 2, yüksekliğini 8 ve Davranış → Kırılma eşiği değerini 1 yap. Sabitlemeyi kapatıp Play'e bas. Zemine çarpınca sekiz parça oluşur. C++ içinde `part["BreakImpulse"] = 1;` aynı ayarı yapar. Eşik 0 iken kırılma kapalıdır. Her kenar en az 0,1 stud olmalı. Alt nesnesi olan, özel geometrili veya Archivable kapalı bloklar kırılmaz.

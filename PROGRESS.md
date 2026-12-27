@@ -699,3 +699,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Graphics 1 — configurable multi-direction single bounce and nearest oriented bounds for reflection candidates. GPU side-light, C++ and project tests. Still 32 proxy shapes, no multi-bounce GI. Next geometry streaming. CI only.
 
 - Geometry — CPU triangle hierarchy for dense opaque static MeshParts. Compacts visible vertices across camera and cascades, CI pixel comparison and C++ switch. No disk paging or GPU-driven LOD yet.
+
+- Physics — BreakImpulse for childless archivable block Parts, eight dynamic shards after contact, original ID retained once. CI only. Arbitrary mesh fracture and cloth still open.

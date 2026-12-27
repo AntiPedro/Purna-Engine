@@ -188,6 +188,7 @@ struct Link {
     previous: Option<(Vector, Rotation)>,
     last: Option<State>,
     touch: bool,
+    break_impulse: f32,
 }
 mod bindings;
 mod npc;
@@ -705,12 +706,22 @@ impl World {
                     query: true,
                     density: 1.,
                     touch: true,
+                    break_impulse: 0.,
                     previous: None,
                     last: None,
                 }
             });
             link.query = flag("CanQuery", true);
             link.touch = flag("CanTouch", true);
+            link.break_impulse = if d.class(id) == Some(C::Part)
+                && link.key.kind == 0
+                && link.key.mesh.is_none()
+                && !me
+            {
+                purna_core::gui::number(d, id, "BreakImpulse", 0.)
+            } else {
+                0.
+            };
             let c = &mut self.sim.colliders[link.col];
             if link.key != key {
                 c.set_shape(key.build());
@@ -854,7 +865,7 @@ impl World {
             car.update_vehicle(STEP, query);
         }
     }
-    fn collect(&mut self) {
+    fn collect(&mut self, fractures: &mut BTreeSet<InstanceId>) {
         let mut current = BTreeSet::new();
         let mut record = |x, y| {
             let a = self.ids[&x];
@@ -869,6 +880,13 @@ impl World {
             .filter(|p| p.has_any_active_contact())
         {
             record(p.collider1, p.collider2);
+            for handle in [p.collider1, p.collider2] {
+                let id = self.ids[&handle];
+                let threshold = self.links[&id].break_impulse;
+                if threshold > 0. && p.total_impulse_magnitude() >= threshold {
+                    fractures.insert(id);
+                }
+            }
         }
         for (a, _, b, _, hit) in self.sim.intersection_pairs() {
             if hit {
@@ -1309,6 +1327,7 @@ impl World {
         }
         self.join_ragdolls(d);
         self.stream(d, player);
+        let mut fractures = BTreeSet::new();
         for substep in 0..count {
             if let Some(l) = player.and_then(|id| self.links.get(&id)) {
                 let rb = &self.sim.bodies[l.body];
@@ -1380,7 +1399,7 @@ impl World {
             self.sim
                 .step_with_events(&ragdoll::SelfCollision(&self.limb_owner), &());
             self.completed_steps += 1;
-            self.collect();
+            self.collect(&mut fractures);
         }
         for &id in &self.mobile {
             let Some(l) = self.links.get_mut(&id) else {
@@ -1407,7 +1426,61 @@ impl World {
         self.show_wheels(d);
         // Do not feed simulation output back into Rapier as external edits.
         self.cursor = d.revision();
+        for id in fractures {
+            if let Some(link) = self.links.get(&id) {
+                let rb = &self.sim.bodies[link.body];
+                let _ = split_block(d, id, *rb.rotation(), rb.linvel(), rb.angvel());
+            }
+        }
     }
+}
+/// Keep the original identity on one shard. Never duplicate scripts or joints.
+fn split_block(
+    d: &mut DataModel,
+    id: InstanceId,
+    rotation: Rotation,
+    velocity: Vector,
+    spin: Vector,
+) -> Result<(), purna_core::CoreError> {
+    let Some(parent) = d.parent(id) else {
+        return Ok(());
+    };
+    let size = Vector::from_array(vector(d, id, "Size")) * 0.5;
+    if size.min_element() < 0.05
+        || !d.children(id).is_empty()
+        || d.property(id, "Archivable") == Some(&Value::Bool(false))
+    {
+        return Ok(());
+    }
+    let center = Vector::from_array(vector(d, id, "Position"));
+    let mut next = d.clone();
+    next.set_property(id, "BreakImpulse", Value::Number(0.))?;
+    next.set_property(id, "Size", Value::Vector3(size.to_array()))?;
+    next.set_property(id, "Anchored", Value::Bool(false))?;
+    for i in 0..8 {
+        let shard = if i == 0 {
+            id
+        } else {
+            let copy = next.clone_tree(id)?;
+            next.reparent(copy, parent)?;
+            copy
+        };
+        let sign = |bit| if i & bit == 0 { -0.5 } else { 0.5 };
+        let offset = rotation * (size * Vector::new(sign(1), sign(2), sign(4)));
+        let speed = velocity + spin.cross(offset) + offset.normalize() * 2.;
+        next.set_property(
+            shard,
+            "Position",
+            Value::Vector3((center + offset).to_array()),
+        )?;
+        next.set_property(
+            shard,
+            "AssemblyLinearVelocity",
+            Value::Vector3(speed.to_array()),
+        )?;
+    }
+    *d = next;
+    Ok(())
 }
 
 #[cfg(test)]

@@ -1334,3 +1334,31 @@ fn terrain_water_descends_ramp_routes_around_wall_and_collects_in_basin() {
     run(&mut w, &mut d, 2);
     assert!(d.water.flows.is_empty());
 }
+
+#[test]
+fn impact_splits_opted_in_block_once_and_preserves_volume() {
+    let mut d = DataModel::new();
+    clear_workspace(&mut d);
+    let floor = block(&mut d, [0., -1., 0.]);
+    d.set_property(floor, "Anchored", Value::Bool(true))
+        .unwrap();
+    d.set_property(floor, "Size", Value::Vector3([60., 2., 60.]))
+        .unwrap();
+    let id = block(&mut d, [0., 8., 0.]);
+    d.set_property(id, "BreakImpulse", Value::Number(1.))
+        .unwrap();
+    let mut world = World::default();
+    run(&mut world, &mut d, 150);
+    let parts: Vec<_> = d
+        .children(d.service(C::Workspace))
+        .iter()
+        .copied()
+        .filter(|&i| d.class(i) == Some(C::Part) && i != floor)
+        .collect();
+    assert_eq!(parts.len(), 8);
+    assert!(parts.contains(&id));
+    for i in parts {
+        assert_eq!(vector(&d, i, "Size"), [1.; 3]);
+        assert_eq!(d.property(i, "BreakImpulse"), Some(&Value::Number(0.)));
+    }
+}

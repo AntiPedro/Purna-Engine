@@ -774,6 +774,7 @@ impl ClassName {
             ClassName::ScreenGui => SCREEN_PROPS,
             ClassName::SpawnLocation => SPAWN_TEAM_PROPS,
             c if c.is_gui_object() => GUI_OBJECT_PROPS,
+            ClassName::Part => BREAK_PROPS,
             ClassName::MeshPart => MESH_ANIMATION_PROPS,
             _ => &[],
         }
@@ -1432,6 +1433,7 @@ const fn p(name: &'static str, category: &'static str, kind: PropKind) -> PropDe
     }
 }
 
+const BREAK_PROPS: &[PropDef] = &[num("BreakImpulse", "Behavior", 0.)];
 const WATER_PROPS: &[PropDef] = &[
     num("WaveSpeed", "Water", 1.),
     num("WaveDirection", "Water", 25.),

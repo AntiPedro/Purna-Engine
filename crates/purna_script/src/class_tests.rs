@@ -1323,3 +1323,9 @@ fn cpp_mesh_cluster_control() {
     );
     assert_eq!(play(src, 0.), ["ok"]);
 }
+
+#[test]
+fn cpp_part_break_impulse() {
+    let src = cpp!(r#"auto p=make("Part"); p["BreakImpulse"]=25; P(num(p,"BreakImpulse"));"#);
+    assert_eq!(play(src, 0.), ["25"]);
+}
