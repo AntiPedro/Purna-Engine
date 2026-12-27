@@ -26,6 +26,36 @@ pub(super) fn catch_up() -> Result<()> {
     render("", "static-probe", 10000, false, &mut results)?;
     render("", "play-probe", 1700, false, &mut results)
 }
+fn spawn_scene() -> Result<DataModel> {
+    let mut model = DataModel::new();
+    let script = model.create(C::Script, model.service(C::ServerScriptService))?;
+    model.set_property(
+        script,
+        "Source",
+        Value::Text(
+            r#"#include <Purna.hpp>
+void Update(float dt) {
+    Instance::New("Part", purna::workspace());
+}
+"#
+            .into(),
+        ),
+    )?;
+    Ok(model)
+}
+
+pub(super) fn prepare_spawn() -> Result<()> {
+    let model = spawn_scene()?;
+    for (name, source) in purna_script::Runtime::play_sources(&model, false)? {
+        purna_script::compile_cpp(&name, &source)?;
+    }
+    Ok(())
+}
+
+pub(super) fn spawn_probe() -> Result<()> {
+    render("", "spawn-probe", 0, false, &mut Vec::new())
+}
+
 fn render(
     path: &str,
     view: &str,
@@ -60,9 +90,20 @@ fn render(
     theme::apply(&ctx, false);
     let mut editor = Editor::default();
     let mut dock = layout();
-    let dynamic = view == "play-probe";
+    let spawn = view == "spawn-probe";
+    let mut samples = Vec::new();
+    let dynamic = view == "play-probe" || spawn;
     let probe = dynamic || view == "static-probe";
     match view {
+        "spawn-probe" => {
+            editor.model = spawn_scene()?;
+            if purna_script::Runtime::play_sources(&editor.model, false)?
+                .iter()
+                .any(|(_, src)| !purna_script::is_cpp_ready(src))
+            {
+                return Err("Use the precompiled spawn probe cache from the Windows build".into());
+            }
+        }
         "bench" | "play-probe" | "static-probe" => {
             let ws = editor.model.service(C::Workspace);
             for i in 0..count - usize::from(!moving && !dynamic) {
@@ -171,7 +212,9 @@ fn render(
     editor.viewport.x4 = x4;
     editor.viewport.bloom = post;
     editor.viewport.grade = post;
-    if bench {
+    if spawn {
+        editor.viewport.camera.eye = purna_renderer::Vec3::new(0., 12., -40.);
+    } else if bench {
         editor.viewport.camera.eye = purna_renderer::Vec3::new(0., 55., -105.);
         editor.viewport.camera.rotate(0.6055, 0.2, false);
     }
@@ -179,7 +222,9 @@ fn render(
         size_in_pixels: [W, H],
         pixels_per_point: 1.,
     };
-    for frame in 0..if probe {
+    for frame in 0..if spawn {
+        780
+    } else if probe {
         35
     } else if path.is_empty() {
         305
@@ -240,6 +285,26 @@ fn render(
             let cpu = begin.elapsed().as_secs_f64() * 1000.;
             let waiting = std::time::Instant::now();
             device.poll(Maintain::Wait);
+            if spawn {
+                let elapsed = begin.elapsed().as_secs_f64() * 1000.;
+                let sim = &editor.play.as_ref().ok_or("Play failed")?.sim;
+                let ws = editor.model.service(C::Workspace);
+                let parts = editor.model.children(ws).len();
+                samples.push((
+                    sim.ticks,
+                    parts,
+                    elapsed,
+                    sim.frame_ms[0],
+                    sim.frame_ms[1],
+                    draw_time,
+                ));
+                if frame % 100 == 99 {
+                    eprintln!(
+                        "spawn frame={frame} ticks={} children={parts} physics={:.2}",
+                        sim.ticks, sim.frame_ms[0]
+                    );
+                }
+            }
             if frame >= 5 {
                 waits += waiting.elapsed().as_secs_f64() * 1000.;
                 times.push(begin.elapsed().as_secs_f64() * 1000.);
@@ -265,6 +330,29 @@ fn render(
         }
     }
     if bench {
+        if spawn {
+            let sim = &editor.play.as_ref().ok_or("Play stopped")?.sim;
+            let ws = editor.model.service(C::Workspace);
+            let spawned = editor
+                .model
+                .children(ws)
+                .iter()
+                .filter(|&&id| {
+                    editor.model.class(id) == Some(C::Part)
+                        && editor.model.property(id, "Anchored") != Some(&Value::Bool(true))
+                })
+                .count();
+            if sim.has_errors() || spawned < 1500 {
+                return Err(format!("Spawn failed: {spawned}, {:?}", sim.output).into());
+            }
+            std::fs::write(
+                "spawn-result.json",
+                serde_json::to_vec(
+                    &serde_json::json!({"adapter":adapter.get_info().name,"spawned":spawned,"columns":["ticks","children","frame_ms","physics_ms","other_sim_ms","draw_ms"],"samples":samples}),
+                )?,
+            )?;
+            return Ok(());
+        }
         if dynamic && !ids.iter().all(|&id|matches!(editor.model.property(id,"Position"),Some(Value::Vector3(p)) if p[1]<60.)) {
             return Err("Not all 1700 Parts fell during Play".into());
         }

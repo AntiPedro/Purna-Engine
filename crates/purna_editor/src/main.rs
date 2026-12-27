@@ -695,11 +695,17 @@ fn main() -> Result<()> {
     session::install_panic_log();
     let mut args = std::env::args().skip(1);
     let cmd = args.next();
+    if cmd.as_deref() == Some("--prepare-spawn") {
+        return capture::prepare_spawn();
+    }
     if cmd.as_deref() == Some("--verify-play") {
         return play::verify_release();
     }
     if cmd.as_deref() == Some("--bench") {
         let case = args.next();
+        if case.as_deref() == Some("--spawn") {
+            return capture::spawn_probe();
+        }
         if case.as_deref() == Some("--catch-up") {
             return capture::catch_up();
         }

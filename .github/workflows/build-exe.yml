@@ -32,6 +32,7 @@ jobs:
         run: |
           ./target/release/purna.exe sdk
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:PURNA_WASM_CACHE = "$PWD/dist/PurnaEngine/spawn-cache"
           ./target/release/purna_editor.exe --verify-play
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Package
@@ -40,6 +41,12 @@ jobs:
           mkdir -p dist/PurnaEngine
           cp target/release/purna.exe target/release/purna_editor.exe dist/PurnaEngine/
           [ -d assets ] && cp -r assets dist/PurnaEngine/assets || true
+      - name: Precompile C++ spawn benchmark for offline testing
+        shell: pwsh
+        run: |
+          $env:PURNA_WASM_CACHE = "$PWD/dist/PurnaEngine/spawn-cache"
+          ./target/release/purna_editor.exe --prepare-spawn
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
           name: PurnaEngine-windows
