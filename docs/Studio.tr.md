@@ -171,3 +171,5 @@ Yüksek basamaklarda su alt yüzeye düşene kadar havadaki hacim ayrıca tutulu
 - Özellikler panelinde Konum, Boyut veya Dönüş satırının adına sağ tıkla. Ekseni sıfırla menüsünde X, Y veya Z seç. Çoklu seçimde diğer eksenler her nesnede korunur. Ctrl+Z işlemi geri alır.
 - Taşı, Döndür veya Boyut tutamacını sürüklerken Shift ile yeni hareketi onda bir hassasiyete indir. Alt ile yakalamayı geçici kapat. Tuşu bıraktığında normal yakalama geri gelir.
 - Varlıklar panelinde proje klasörünün alt klasörleri arka planda taranır. Modeller, Dokular veya Ses dosyaları filtresiyle göreli yolda ara. Dışarıdan dosya eklediğinde Yenile'ye bas.
+
+- FPS / GPU → Kare süresi geçmişi son 120 karenin aktif süresini gösterir. P95 karelerin %95’inin aşmadığı süre, Max en uzun süredir. Boşta bekleme dahil değildir.

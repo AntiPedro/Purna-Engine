@@ -4,6 +4,8 @@ use purna_renderer::{Camera, Renderer, Vec3};
 pub(super) struct Viewport {
     pub camera: Camera,
     pub stats: bool,
+    pub profile: bool,
+    pub samples: std::collections::VecDeque<f64>,
     pub x4: bool,
     pub ocean_preview: bool,
     pub flow_overlay: bool,
@@ -19,6 +21,21 @@ pub(super) struct Viewport {
     pub markers: Vec<InstanceId>,
     /// GUI images loaded from project files.
     pub images: std::collections::HashMap<String, Option<egui::TextureHandle>>,
+}
+fn summary_ms(history: &std::collections::VecDeque<f64>) -> (f64, f64) {
+    let mut values: Vec<_> = history.iter().copied().collect();
+    if values.is_empty() {
+        return (0., 0.);
+    }
+    values.sort_unstable_by(f64::total_cmp);
+    let n = values.len();
+    (values[(n * 95).div_ceil(100) - 1], values[n - 1])
+}
+#[test]
+fn profiler_distinguishes_one_spike_from_typical_frames() {
+    let mut history = std::collections::VecDeque::from([10.; 20]);
+    history[5] = 120.;
+    assert_eq!(summary_ms(&history), (10., 120.));
 }
 impl Viewport {
     pub fn pick(&mut self, model: &DataModel, eye: Vec3, dir: Vec3) -> Option<(InstanceId, f32)> {
@@ -274,10 +291,20 @@ impl Editor {
             } else {
                 text
             };
+            let graph = v.profile && !v.samples.is_empty();
+            let text = if graph {
+                let (p95, peak) = summary_ms(&v.samples);
+                format!(
+                    "{text}\nActive · {} frames  P95 {p95:.1}  Max {peak:.1} ms",
+                    v.samples.len()
+                )
+            } else {
+                text
+            };
             let galley = painter.layout(text, theme::mono(12.), p.fg, f32::INFINITY);
             let card = egui::Rect::from_min_size(
                 egui::pos2(rect.right() - 12. - galley.size().x - 24., rect.top() + 12.),
-                galley.size() + egui::vec2(24., 18.),
+                galley.size() + egui::vec2(24., if graph { 54. } else { 18. }),
             );
             painter.rect_filled(
                 card.translate(egui::vec2(0., 2.)),
@@ -291,6 +318,28 @@ impl Editor {
                 egui::Stroke::new(1.0_f32, p.line),
                 egui::StrokeKind::Inside,
             );
+            if graph {
+                let bottom = card.bottom() - 8.;
+                let left = card.left() + 12.;
+                let dx = (card.width() - 24.) / 120.;
+                for (i, &ms) in v.samples.iter().enumerate() {
+                    let x = left + i as f32 * dx;
+                    let color = if ms > 33.34 {
+                        p.red
+                    } else if ms > 16.67 {
+                        p.warn
+                    } else {
+                        p.ok
+                    };
+                    painter.line_segment(
+                        [
+                            egui::pos2(x, bottom),
+                            egui::pos2(x, bottom - (ms as f32 * 0.75).clamp(1., 32.)),
+                        ],
+                        egui::Stroke::new((dx - 0.5).max(1.), color),
+                    );
+                }
+            }
             painter.galley(card.min + egui::vec2(12., 9.), galley, p.fg);
         }
         let mut controls = vec![];

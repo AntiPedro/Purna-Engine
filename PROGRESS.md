@@ -693,3 +693,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Studio compact layout — flat tabs, 3px controls, smaller Explorer rows, blue tool selection and reserved Run space. Check both themes and scaling on Windows. CI only.
 
 - Studio — Properties vector axis reset with undo, incremental Shift precision and Alt snap bypass, background nested asset scan and type filters. Added editor tests. CI only. Manual checks in docs/Studio.tr.md.
+
+- FPS / GPU → Kare süresi geçmişi son 120 karenin aktif süresini gösterir. P95 karelerin %95’inin aşmadığı süre, Max en uzun süredir. Boşta bekleme dahil değildir.

@@ -578,6 +578,16 @@ impl Client for Studio {
         let gpu = v.metrics().and_then(|scene| scene.gpu_ms);
         let cpu = v.metrics().map(|scene| scene.cpu_ms);
         v.timing = self.trace.record(times, gpu, cpu)?;
+        if v.stats && v.profile {
+            if let Some((_, ms)) = v.timing {
+                if v.samples.len() == 120 {
+                    v.samples.pop_front();
+                }
+                v.samples.push_back(ms);
+            }
+        } else {
+            v.samples.clear();
+        }
         if self.trace.remaining > 0 {
             g.window.request_redraw()
         }

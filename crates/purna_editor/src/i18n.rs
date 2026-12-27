@@ -256,6 +256,7 @@ pub fn tr(key: &str) -> &str {
         "Filter Properties (Ctrl+Shift+P)" => "Özellikleri süz (Ctrl+Shift+P)",
         "Insert Object" => "Nesne ekle",
         "No matching objects" => "Eşleşen nesne yok",
+        "Frame history" => "Kare süresi geçmişi",
         "Reset axis" => "Ekseni sıfırla",
         "Textures" => "Dokular",
         "Models" => "Modeller",

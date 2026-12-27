@@ -601,6 +601,7 @@ impl Editor {
                             ui.checkbox(&mut self.bar.grid, tr("Grid"));
                             ui.checkbox(&mut self.bar.command, tr("Command Bar"));
                             ui.checkbox(&mut self.viewport.stats, "FPS / GPU");
+ if self.viewport.stats{ui.checkbox(&mut self.viewport.profile,tr("Frame history"));}
                             ui.separator();
                             kit::caption(ui,tr("Rendering"));
 if ui.button(tr("Run Benchmark")).clicked(){match std::env::current_exe().and_then(|path| std::process::Command::new(path).arg("--bench").spawn()){Ok(_)=>self.panes.info("Benchmark launched in separate process • bench-result.txt / JSON"), Err(e)=>self.panes.error(e.to_string())} ui.close_menu();}
