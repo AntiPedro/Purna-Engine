@@ -52,6 +52,27 @@ impl<const N: usize> Schedule<N> {
     }
 }
 
+#[cfg(feature = "parallel")]
+fn solver_workers(available: usize, requested: Option<usize>) -> usize {
+    // Leave capacity for the host and graphics driver on larger machines.
+    requested
+        .filter(|n| (2..=16).contains(n))
+        .unwrap_or_else(|| available.saturating_sub(2).clamp(4, 8))
+        .min(available)
+}
+
+#[cfg(all(feature = "parallel", test))]
+#[test]
+fn solver_workers_respect_pool_and_explicit_limit() {
+    assert_eq!(solver_workers(1, None), 1);
+    assert_eq!(solver_workers(4, None), 4);
+    assert_eq!(solver_workers(8, None), 6);
+    assert_eq!(solver_workers(12, None), 8);
+    assert_eq!(solver_workers(12, Some(4)), 4);
+    assert_eq!(solver_workers(6, Some(8)), 6);
+    assert_eq!(solver_workers(32, Some(100)), 8);
+}
+
 /// Share a serial worker for small worlds. Give busy worlds a bounded pool
 /// and use hysteresis so crossing the threshold does not churn threads.
 #[cfg(feature = "parallel")]
@@ -69,12 +90,10 @@ pub(super) fn select_solver_pool(sim: &mut super::PhysicsWorld, entities: usize)
     if entities >= 512 && threads <= 1 && rayon::current_num_threads() > 1 {
         // Bound the solver separately from extraction and other Rayon work.
         // Read once per pool creation, never per substep.
-        let workers = std::env::var("PURNA_SOLVER_THREADS")
+        let requested = std::env::var("PURNA_SOLVER_THREADS")
             .ok()
-            .and_then(|v| v.parse::<usize>().ok())
-            .filter(|n| (2..=16).contains(n))
-            .unwrap_or(4);
-        let _ = sim.configure_thread_pool(rayon::current_num_threads().min(workers));
+            .and_then(|v| v.parse().ok());
+        let _ = sim.configure_thread_pool(solver_workers(rayon::current_num_threads(), requested));
     } else if threads == 0 || (entities < 384 && threads > 1) {
         sim.set_thread_pool(SMALL.clone());
     }

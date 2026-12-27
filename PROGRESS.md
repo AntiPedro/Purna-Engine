@@ -760,3 +760,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - ff6db7c SIMD Windows runs 38.07/30.41 FPS near 1500, baseline pair 37.87. Reverted package flag. Avoid full extraction on append plus nested motion and track motion-only revisions for dense Part transforms. Validate material changes against fresh extraction.
 
 - Dense interpolation batches BVH updates and reuses pose storage. Play publishes motion fields with one lookup each. PURNA_SOLVER_THREADS (2..16, default 4 capped by Rayon) lets us compare solver workers without changing script rate, collisions or solver accuracy. 4245a1a Windows default 27.89 FPS p95 41.56 ms, 4 global workers 36.75 FPS p95 35.25 ms. Run paired trials.
+
+- 3edb447 Windows i5-11400H / RTX 3050 Ti Laptop, offscreen C++ spawn 60 Hz, ticks 1401–1560. Solver 4 workers 39.74/37.94 FPS, 6 workers 41.37, 8 workers 43.45/51.96. Scale default to up to 8 for large worlds. Still below stable 60. Profile GPU completion and animation next. CI builds only.
