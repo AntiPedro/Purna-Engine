@@ -1,7 +1,7 @@
 // Adapted from yuxbie/engine (Sentez Engine), owner's permission
 use super::*;
 /// Height of one Explorer row.
-const ROW: f32 = 24.;
+const ROW: f32 = 21.;
 impl Editor {
     pub(crate) fn explorer(&mut self, ui: &mut Ui) {
         kit::search_field(ui, &mut self.query, tr("Search"));

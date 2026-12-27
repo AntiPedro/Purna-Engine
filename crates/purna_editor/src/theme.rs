@@ -26,12 +26,12 @@ use std::sync::Arc;
 
 static LIGHT: AtomicBool = AtomicBool::new(false);
 
-/// Corner radius of buttons, inputs and rows (Sentez: 12).
-pub const R_CONTROL: u8 = 12;
-/// Corner radius of menus and popups (Sentez: 16).
-pub const R_MENU: u8 = 16;
+/// Corner radius of buttons, inputs and rows.
+pub const R_CONTROL: u8 = 3;
+/// Corner radius of menus and popups.
+pub const R_MENU: u8 = 4;
 /// Corner radius of windows and modals.
-pub const R_CARD: u8 = 16;
+pub const R_CARD: u8 = 5;
 /// Dock panels are flat and edge to edge.
 pub const R_PANEL: u8 = 0;
 
@@ -317,11 +317,11 @@ pub fn apply(ctx: &egui::Context, light: bool) {
     };
     ctx.set_visuals(v);
     ctx.style_mut(|s| {
-        s.spacing.item_spacing = egui::vec2(8.0, 6.0);
-        s.spacing.button_padding = egui::vec2(12.0, 5.0);
-        s.spacing.interact_size = egui::vec2(34.0, 26.0);
+        s.spacing.item_spacing = egui::vec2(5.0, 3.0);
+        s.spacing.button_padding = egui::vec2(8.0, 3.0);
+        s.spacing.interact_size = egui::vec2(30.0, 23.0);
         s.spacing.menu_margin = Margin::same(6);
-        s.spacing.window_margin = Margin::same(16);
+        s.spacing.window_margin = Margin::same(10);
         s.spacing.indent = 14.0;
         s.spacing.icon_width = 16.0;
         s.spacing.icon_width_inner = 8.0;
@@ -363,14 +363,14 @@ pub fn dock_style(base: &egui::Style) -> egui_dock::Style {
     style.dock_area_padding = None;
     style.main_surface_border_stroke = Stroke::NONE;
     style.main_surface_border_rounding = CornerRadius::ZERO;
-    style.tab_bar.height = 36.;
+    style.tab_bar.height = 28.;
     style.tab_bar.show_scroll_bar_on_overflow = false;
     style.tab_bar.bg_fill = p.side;
     style.tab_bar.hline_color = p.line;
     style.tab_bar.corner_radius = CornerRadius::ZERO;
     style.tab.hline_below_active_tab_name = false;
     style.tab.minimum_width = Some(56.);
-    style.tab.tab_body.inner_margin = Margin::same(8);
+    style.tab.tab_body.inner_margin = Margin::same(5);
     style.tab.tab_body.bg_fill = p.bg;
     style.tab.tab_body.stroke = Stroke::NONE;
     style.tab.tab_body.corner_radius = CornerRadius::ZERO;
@@ -387,8 +387,8 @@ pub fn dock_style(base: &egui::Style) -> egui_dock::Style {
     style.buttons.add_tab_border_color = Color32::TRANSPARENT;
     style.buttons.close_tab_bg_fill = p.hover;
     style.overlay.selection_color = Pal::alpha(p.fg, 36);
-    // Tabs are soft pills inside the strip: the active one gets a plate.
-    let pill = CornerRadius::same(R_CONTROL);
+    // Flat tabs share an edge with their panel.
+    let tab_radius = CornerRadius::ZERO;
     for (tab, text, fill) in [
         (&mut style.tab.active, p.fg, p.hover),
         (&mut style.tab.focused, p.fg, p.hover),
@@ -405,7 +405,7 @@ pub fn dock_style(base: &egui::Style) -> egui_dock::Style {
         tab.bg_fill = fill;
         tab.text_color = text;
         tab.outline_color = Color32::TRANSPARENT;
-        tab.corner_radius = pill;
+        tab.corner_radius = tab_radius;
     }
     style
 }

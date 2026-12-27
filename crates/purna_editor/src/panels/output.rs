@@ -97,8 +97,8 @@ impl Editor {
             ui.horizontal(|ui| {
                 let r = ui.add(
                     TextEdit::singleline(&mut s.cmd)
-                        .desired_width((ui.available_width() - 80.).max(10.))
-                        .margin(egui::Margin::symmetric(10, 6))
+                        .desired_width((ui.available_width() - 96.).max(10.))
+                        .margin(egui::Margin::symmetric(7, 4))
                         .font(theme::mono(12.5))
                         .hint_text("C++ statement • Enter to execute"),
                 );

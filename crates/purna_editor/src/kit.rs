@@ -11,9 +11,9 @@ use egui::{
     Stroke, StrokeKind, Ui, Vec2,
 };
 
-/// Rounds a float radius into egui's integer corner radius.
+/// Limit shared Studio controls to the theme radius.
 pub fn cr(r: f32) -> CornerRadius {
-    CornerRadius::same(r.round().clamp(0.0, 255.0) as u8)
+    CornerRadius::same(r.round().clamp(0.0, f32::from(theme::R_CONTROL)) as u8)
 }
 
 /// Embedded Lucide icons (ISC licence, see `data/ASSETS-LICENSES.md`).
@@ -184,14 +184,14 @@ pub enum Kind {
     Ghost,
 }
 
-/// Pill-shaped text button with an optional leading icon.
+/// Compact text button with an optional leading icon.
 pub fn button(ui: &mut Ui, label: &str, icon_name: Option<&str>, kind: Kind) -> Response {
     let p = theme::pal();
     let font = theme::font_m(13.0);
     let galley = ui
         .painter()
         .layout_no_wrap(label.to_owned(), font.clone(), Color32::WHITE);
-    let (pad, h, isz, gap) = (14.0, 30.0, 15.0, 6.0);
+    let (pad, h, isz, gap) = (9.0, 26.0, 14.0, 5.0);
     let mut w = pad * 2.0 + galley.size().x;
     if icon_name.is_some() {
         w += isz + if label.is_empty() { 0.0 } else { gap };
@@ -437,7 +437,7 @@ pub fn chip(ui: &mut Ui, text: &str, icon_name: Option<&str>) -> Response {
     if icon_name.is_some() {
         w += isz + 6.0;
     }
-    let (rect, resp) = ui.allocate_exact_size(vec2(w, 28.0), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(vec2(w, 24.0), Sense::click());
     ui.painter().rect_filled(
         rect,
         cr(14.0),
@@ -503,6 +503,18 @@ mod tests {
         });
     }
 
+    #[test]
+    fn compact_controls_keep_square_corners_and_fit_command_row() {
+        assert_eq!(super::cr(18.), egui::CornerRadius::same(3));
+        assert_eq!(super::cr(0.), egui::CornerRadius::ZERO);
+        let ctx = egui::Context::default();
+        theme::apply(&ctx, false);
+        run(&ctx, |ui| {
+            let r = super::button(ui, "Run", Some("play"), super::Kind::Primary);
+            assert!(r.rect.width() + ui.spacing().item_spacing.x + 14. <= 96.);
+            assert!(r.rect.height() >= 24.);
+        });
+    }
     /// Regression: the search field used `with_layout`, which claimed the whole
     /// remaining panel height, so Explorer / Properties rows were pushed away.
     #[test]

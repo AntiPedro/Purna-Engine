@@ -58,8 +58,8 @@ fn ribbon_button(ui: &mut Ui, label: &str, selected: bool) -> bool {
     let caption = ui
         .painter()
         .layout_no_wrap(tr(label).to_owned(), theme::font_m(11.5), p.fg);
-    let width = (caption.size().x + 16.).max(54.);
-    let (rect, r) = ui.allocate_exact_size(egui::vec2(width, 54.), egui::Sense::click());
+    let width = (caption.size().x + 10.).max(44.);
+    let (rect, r) = ui.allocate_exact_size(egui::vec2(width, 44.), egui::Sense::click());
     let hot = r.hovered() && ui.is_enabled();
     let t = kit::ease(ui.ctx(), r.id.with("hot"), hot);
     let on = kit::ease(ui.ctx(), r.id.with("on"), selected);
@@ -75,27 +75,32 @@ fn ribbon_button(ui: &mut Ui, label: &str, selected: bool) -> bool {
             .rect_filled(plate, kit::cr(11.), theme::Pal::alpha(p.hover, alpha(t)));
     }
     if on > 0.01 {
+        let accent = if theme::is_light() {
+            egui::Color32::from_rgb(19, 92, 178)
+        } else {
+            egui::Color32::from_rgb(72, 161, 255)
+        };
         ui.painter().rect_filled(
             plate,
             kit::cr(11.),
-            theme::Pal::alpha(p.fg, alpha(on * if theme::is_light() { 0.1 } else { 0.13 })),
+            theme::Pal::alpha(accent, alpha(on * 0.17)),
         );
         ui.painter().rect_stroke(
             plate,
             kit::cr(11.),
-            egui::Stroke::new(1.0_f32, theme::Pal::alpha(p.fg, alpha(on * 0.22))),
+            egui::Stroke::new(1.0_f32, theme::Pal::alpha(accent, alpha(on * 0.72))),
             egui::StrokeKind::Inside,
         );
     }
     icon(ui, label, 20.).paint_at(
         ui,
         egui::Rect::from_center_size(
-            rect.center_top() + egui::vec2(0., 18. - 1.5 * t),
+            rect.center_top() + egui::vec2(0., 13. - t),
             egui::Vec2::splat(20.),
         ),
     );
     ui.painter().text(
-        rect.center_bottom() - egui::vec2(0., 11.),
+        rect.center_bottom() - egui::vec2(0., 9.),
         egui::Align2::CENTER_CENTER,
         tr(label),
         theme::font_m(11.5),
@@ -229,7 +234,7 @@ impl Editor {
                     self.bar.tool = tool
                 }
             }
-            kit::vline(ui, 42.);
+            kit::vline(ui, 34.);
             choose(ui, "space", &mut self.bar.space, &["Local", "World"]);
             ui.vertical(|ui| {
                 for (i, suffix) in [" studs", "°"].iter().enumerate() {
@@ -246,7 +251,7 @@ impl Editor {
                     });
                 }
             });
-            kit::vline(ui, 42.);
+            kit::vline(ui, 34.);
         }
         if matches!(tab, "Home" | "Model") {
             if ribbon_button(ui, "Water", false) {
@@ -451,7 +456,7 @@ impl Editor {
             }
         }
         if matches!(tab, "Home" | "Model") {
-            kit::vline(ui, 42.);
+            kit::vline(ui, 34.);
             for name in ["Group", "Ungroup", "Duplicate", "Lock", "Anchor"] {
                 let key = match name {
                     "Lock" => "Locked",
@@ -475,7 +480,7 @@ impl Editor {
                     self.result(r)
                 }
             }
-            kit::vline(ui, 42.);
+            kit::vline(ui, 34.);
         }
         for p in [
             Panel::Explorer,
@@ -516,14 +521,14 @@ impl Editor {
                 egui::Frame::new()
                     .fill(p.canvas)
                     .inner_margin(egui::Margin {
-                        left: 14,
-                        right: 14,
-                        top: 8,
+                        left: 8,
+                        right: 8,
+                        top: 3,
                         bottom: 0,
                     }),
             )
             .show(ctx, |ui| {
-            ui.spacing_mut().item_spacing.y = 4.;
+            ui.spacing_mut().item_spacing.y = 2.;
             egui::menu::bar(ui, |ui| {
                 ui.add(icon(ui, "Purna", 20.));
                 ui.add_space(4.);
@@ -686,7 +691,7 @@ if ui.button(tr("Run Benchmark")).clicked(){match std::env::current_exe().and_th
                 egui::Frame::new()
                     .fill(p.surface)
                     .corner_radius(kit::cr(18.))
-                    .inner_margin(egui::Margin::symmetric(6, 3))
+                    .inner_margin(egui::Margin::symmetric(4, 1))
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 4.;
@@ -770,18 +775,18 @@ if ui.button(tr("Run Benchmark")).clicked(){match std::env::current_exe().and_th
                     .on_hover_text(tr("Window"));
                 });
             });
-            ui.add_space(4.);
+            ui.add_space(1.);
             egui::Frame::new()
                 .fill(egui::Color32::TRANSPARENT)
                 .corner_radius(kit::cr(theme::R_PANEL as f32))
-                .inner_margin(egui::Margin::symmetric(2, 5))
+                .inner_margin(egui::Margin::symmetric(2, 2))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     egui::ScrollArea::horizontal().id_salt(("tools",self.bar.tab))
                         .auto_shrink([false, true])
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
-                                ui.set_height(54.);
+                                ui.set_height(44.);
                                 self.ribbon(ui, d)
                             });
                         });
@@ -796,7 +801,7 @@ if ui.button(tr("Run Benchmark")).clicked(){match std::env::current_exe().and_th
                         left: 16,
                         right: 16,
                         top: 3,
-                        bottom: 6,
+                        bottom: 2,
                     }),
             )
             .show(ctx, |ui| {

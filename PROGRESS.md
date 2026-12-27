@@ -689,3 +689,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Terrain flow follow-up — timed waterfall sheets, landing foam, swell and wakes, editor arrows and flow timing/volume. Added flight-time and mass regression. CI only, no local build.
 
 - CI cleanup — removed redundant flow vertex default and typed arrow stroke. Windows Play/Stop and GPU checks passed on 4b77309.
+
+- Studio compact layout — flat tabs, 3px controls, smaller Explorer rows, blue tool selection and reserved Run space. Check both themes and scaling on Windows. CI only.
