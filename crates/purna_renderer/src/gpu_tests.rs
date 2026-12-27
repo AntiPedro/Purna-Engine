@@ -1086,3 +1086,46 @@ fn mesh_clusters_cached_ranges_match_fresh_after_visibility_changes() {
         assert!(frame == expected, "camera x={x}");
     }
 }
+
+#[test]
+fn project_texture_normal_map_changes_lighting_after_reopen() {
+    use purna_core::asset::{MeshAsset, Section};
+    let Some(g) = gpu() else { return };
+    let mut m = empty_scene();
+    let id = red_part(&mut m, C::MeshPart, [0., 0., 6.], [1.; 3]);
+    let tri = [[-3., -3., 0.], [3., -3., 0.], [0., 3., 0.]];
+    let vertices: Vec<_> = tri.iter().chain(tri.iter().rev()).copied().collect();
+    let uvs = vertices
+        .iter()
+        .map(|[x, y, _]| [x / 6. + 0.5, y / 6. + 0.5])
+        .collect();
+    m.set_geometry(id, vertices.into()).unwrap();
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    image::RgbaImage::from_pixel(2, 2, image::Rgba([128, 250, 160, 255]))
+        .write_to(&mut bytes, image::ImageFormat::Png)
+        .unwrap();
+    let mut asset = MeshAsset {
+        uvs,
+        sections: vec![Section {
+            count: 6,
+            roughness: 1.,
+            ..Default::default()
+        }],
+        textures: vec![bytes.into_inner().into()],
+        rig: None,
+    };
+    let mut r = Renderer::new(&g.d);
+    m.set_asset(id, asset.clone()).unwrap();
+    let flat = render(&g, &mut r, &m, test_camera(), [96, 64]);
+    asset.sections[0].normal_texture = Some(0);
+    m.set_asset(id, asset).unwrap();
+    let reopened = DataModel::from_purna(&m.to_purna().unwrap()).unwrap();
+    let mapped = render(
+        &g,
+        &mut Renderer::new(&g.d),
+        &reopened,
+        test_camera(),
+        [96, 64],
+    );
+    assert_ne!(flat[32 * 96 + 48], mapped[32 * 96 + 48]);
+}

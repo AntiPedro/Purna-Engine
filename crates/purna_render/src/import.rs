@@ -453,7 +453,7 @@ fn gltf_soup(bytes: &[u8], root: &Path) -> Result<Soup, String> {
                 }};
             }
             use gltf::accessor::DataType;
-            let raw: Vec<[f32; 3]> = match a.data_type() {
+            let mut raw: Vec<[f32; 3]> = match a.data_type() {
                 DataType::U16 => positions!(u16),
                 DataType::I16 => positions!(i16),
                 DataType::U8 => positions!(u8),
@@ -464,6 +464,26 @@ fn gltf_soup(bytes: &[u8], root: &Path) -> Result<Soup, String> {
                     .collect(),
                 _ => return Err("Unsupported position component type".into()),
             };
+            // Bake the authored shape before applying node transforms or skinning.
+            if let Some(weights) = node
+                .as_ref()
+                .and_then(|n| n.weights())
+                .or_else(|| mesh.weights())
+            {
+                for (&weight, (delta, _, _)) in weights.iter().zip(reader.read_morph_targets()) {
+                    let Some(delta) = delta else { continue };
+                    if weight == 0. {
+                        continue;
+                    }
+                    if !weight.is_finite() || delta.len() != raw.len() {
+                        return Err("Invalid morph target".into());
+                    }
+                    for (position, offset) in raw.iter_mut().zip(delta) {
+                        *position =
+                            (Vec3::from(*position) + Vec3::from(offset) * weight).to_array();
+                    }
+                }
+            }
             let positions: Vec<_> =
                 crate::map_vertices(&raw, |&p| transform.transform_point3(Vec3::from_array(p)));
             let skin_data = match binding {
@@ -912,4 +932,20 @@ fn baked_texture_transform_expands_quantized_uvs() {
     let soup = gltf_soup(doc.to_string().as_bytes(), Path::new(".")).unwrap();
     assert!((soup.uvs[1][0] - 1.1).abs() < 0.001);
     assert!((soup.uvs[2][1] - 1.2).abs() < 0.001);
+}
+
+#[test]
+fn morph_defaults_are_overridden_per_instance_before_transform() {
+    let doc = serde_json::json!({
+        "asset":{"version":"2.0"},
+        "buffers":[{"byteLength":36,"uri":"data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAA"}],
+        "bufferViews":[{"buffer":0,"byteLength":36}],
+        "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]}],
+        "meshes":[{"weights":[0.5],"primitives":[{"attributes":{"POSITION":0},"targets":[{"POSITION":0}]}]}],
+        "nodes":[{"mesh":0},{"mesh":0,"weights":[1],"translation":[3,0,0]}],
+        "scenes":[{"nodes":[0,1]}],"scene":0
+    });
+    let vertices = gltf_mesh(doc.to_string().as_bytes(), Path::new(".")).unwrap();
+    assert!(vertices.contains(&Vec3::new(1.5, 0., 0.)));
+    assert!(vertices.contains(&Vec3::new(5., 0., 0.)));
 }
