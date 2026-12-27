@@ -529,7 +529,10 @@ impl Client for Studio {
             }
         });
         let mut renderer = egui_wgpu::Renderer::new(&g.device, g.format(), None, 1, false);
-        let viewport = viewport::Viewport::new(&g.device, &mut renderer);
+        let mut viewport = viewport::Viewport::new(&g.device, &mut renderer);
+        if let Some((scene, _)) = &mut viewport.scene {
+            scene.stream_textures();
+        }
         let trace = trace::Trace::from_args()?;
         let model = match &trace.scene {
             Some(path) => DataModel::from_purna(&std::fs::read_to_string(path)?)?,

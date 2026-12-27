@@ -15,11 +15,16 @@ struct Input { @location(0) p:vec3f,@location(1) n:vec3f,@location(2) uv:vec2f,@
 @group(2) @binding(1) var user_sampler:sampler;
 // Materials whose maps do not fit in the vertex data; mirrors `Record` in textures.rs.
 struct MaterialRecord { layers:vec4u, factors:vec4f, emissive:vec4f, uv:array<vec4f,10> }
-@group(2) @binding(2) var<storage,read> records:array<MaterialRecord>;
+struct MaterialTable { resident:vec4u, records:array<MaterialRecord> }
+@group(2) @binding(2) var<storage,read> table:MaterialTable;
+fn available(layer:u32)->bool {
+    let slot=max(layer,1u)-1u;
+    return layer>0u && (table.resident[slot/32u] & (1u<<(slot%32u)))!=0u;
+}
 struct Coords { at:vec2f, du:vec2f, dv:vec2f }
 fn record_coords(id:u32,map:u32,c:Coords)->Coords {
-    let a=records[id].uv[map*2u];
-    let b=records[id].uv[map*2u+1u];
+    let a=table.records[id].uv[map*2u];
+    let b=table.records[id].uv[map*2u+1u];
     return Coords(vec2f(dot(a.xy,c.at),dot(b.xy,c.at))+vec2f(a.z,b.z),
                   vec2f(dot(a.xy,c.du),dot(b.xy,c.du)),
                   vec2f(dot(a.xy,c.dv),dot(b.xy,c.dv)));
@@ -290,8 +295,8 @@ fn reflected_light(pos:vec3f,dir:vec3f,blur:f32)->vec3f {
             var normal_at=stored;
             var mr_at=stored;
             if recorded {
-                let layers=records[id].layers;
-                let factors=records[id].factors;
+                let layers=table.records[id].layers;
+                let factors=table.records[id].factors;
                 color_layer=layers.x;
                 normal_layer=layers.y;
                 mr_layer=layers.z;
@@ -301,10 +306,10 @@ fn reflected_light(pos:vec3f,dir:vec3f,blur:f32)->vec3f {
                 color_at=record_coords(id,0u,stored);
                 normal_at=record_coords(id,1u,stored);
                 mr_at=record_coords(id,2u,stored);
-                emission=records[id].emissive.rgb;
-                let glow_layer=u32(records[id].emissive.w);
-                if glow_layer>0u { emission*=user_sample(glow_layer,record_coords(id,3u,stored)).rgb; }
-                if layers.w>0u {
+                emission=table.records[id].emissive.rgb;
+                let glow_layer=u32(table.records[id].emissive.w);
+                if available(glow_layer) { emission*=user_sample(glow_layer,record_coords(id,3u,stored)).rgb; }
+                if available(layers.w) {
                     let shade=user_sample(layers.w,record_coords(id,4u,stored)).r;
                     ambient_occlusion=mix(1.,shade,factors.w);
                 }
@@ -312,7 +317,7 @@ fn reflected_light(pos:vec3f,dir:vec3f,blur:f32)->vec3f {
                 base.a=f32((bits>>26u)&31u)/31.;
                 surface.a=f32((bits>>21u)&31u)/31.;
             }
-            if mr_layer>0u {
+            if available(mr_layer) {
                 let mr=user_sample(mr_layer,mr_at);
                 base.a*=mr.g;
                 surface.a*=mr.b;
@@ -321,7 +326,7 @@ fn reflected_light(pos:vec3f,dir:vec3f,blur:f32)->vec3f {
             let nu=normal_at.du;
             let nv=normal_at.dv;
             let det=nu.x*nv.y-nu.y*nv.x;
-            if normal_layer>0u && abs(det)>1e-12 {
+            if available(normal_layer) && abs(det)>1e-12 {
                 var tn=user_sample(normal_layer,normal_at).xyz*2.-1.;
                 tn=vec3f(tn.xy*normal_scale,tn.z);
                 let raw=(dx*nv.y-dy*nu.y)*sign(det);
@@ -334,7 +339,7 @@ fn reflected_light(pos:vec3f,dir:vec3f,blur:f32)->vec3f {
                 }
             }
         }
-        if color_layer>0u {
+        if available(color_layer) {
             let sampled=user_sample(color_layer,color_at);
             if (flags&2u)!=0u {
                 let decal=(flags&4u)!=0u;

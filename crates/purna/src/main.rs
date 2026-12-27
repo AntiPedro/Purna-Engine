@@ -319,6 +319,7 @@ impl Client for Game {
             play,
             scene: {
                 let mut scene = Renderer::new(&g.device);
+                scene.stream_textures();
                 scene.interactive_water(true);
                 scene
             },

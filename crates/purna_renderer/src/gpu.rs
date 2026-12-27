@@ -939,7 +939,12 @@ impl Renderer {
         }
         Ok(())
     }
-    /// Draw the current model. The optional timer never blocks CPU submission.
+    /// Decode model textures off the draw thread in interactive applications.
+    pub fn stream_textures(&mut self) {
+        self.textures.stream();
+    }
+
+    /// Resolve relative texture references against this project.
     pub fn set_project_dir(&mut self, root: &std::path::Path) {
         if self.textures.set_root(root) {
             self.prepared = None;
@@ -956,6 +961,7 @@ impl Renderer {
         grid: bool,
         measure: bool,
     ) -> purna_gfx::Result<()> {
+        self.textures.poll(d, q);
         if let Some(texture) = &self.pending_atlas {
             materials::upload(q, texture)?;
             self.pending_atlas = None;

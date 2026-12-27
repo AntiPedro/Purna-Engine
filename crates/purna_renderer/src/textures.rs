@@ -49,7 +49,59 @@ fn needs_record(s: &Section) -> bool {
         || s.uv_transforms.is_some()
 }
 
+type Levels = Vec<image::RgbaImage>;
+struct Stream {
+    jobs: std::sync::mpsc::Sender<(Image, Kind, u32)>,
+    ready: std::sync::mpsc::Receiver<(u32, Option<Levels>)>,
+}
+
+fn decode(bytes: &Image, kind: Kind) -> Option<Levels> {
+    let decoded = image::load_from_memory(bytes).ok()?;
+    let mut level = image::imageops::resize(
+        &decoded.into_rgba8(),
+        SIDE,
+        SIDE,
+        image::imageops::FilterType::Triangle,
+    );
+    if kind == Kind::Opaque {
+        for pixel in level.pixels_mut() {
+            pixel.0[3] = 255;
+        }
+    }
+    if kind == Kind::Data {
+        // Encode linear channels for the shared sRGB array before mip filtering.
+        static ENCODE: std::sync::LazyLock<[u8; 256]> = std::sync::LazyLock::new(|| {
+            std::array::from_fn(|i| {
+                let v = i as f32 / 255.;
+                let s = if v <= 0.0031308 {
+                    12.92 * v
+                } else {
+                    1.055 * v.powf(1. / 2.4) - 0.055
+                };
+                (s * 255.).round() as u8
+            })
+        });
+        for pixel in level.pixels_mut() {
+            for c in &mut pixel.0[..3] {
+                *c = ENCODE[usize::from(*c)];
+            }
+            pixel.0[3] = 255;
+        }
+    }
+
+    let mut levels = Vec::with_capacity(LEVELS as usize);
+    for _ in 1..LEVELS {
+        let next = half_size(&level);
+        levels.push(level);
+        level = next;
+    }
+    levels.push(level);
+    Some(levels)
+}
+
 pub(super) struct Textures {
+    stream: Option<Stream>,
+    resident: [u32; 4],
     layout: BindGroupLayout,
     sampler: Sampler,
     texture: Texture,
@@ -176,7 +228,7 @@ impl Textures {
         let texture = array(d, 1);
         let materials = d.create_buffer(&BufferDescriptor {
             label: Some("materials"),
-            size: (MAX_MATERIALS * std::mem::size_of::<Record>()) as u64,
+            size: 16 + (MAX_MATERIALS * std::mem::size_of::<Record>()) as u64,
             usage: BufferUsages::STORAGE | BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -184,6 +236,8 @@ impl Textures {
         Self {
             materials,
             records: HashMap::new(),
+            stream: None,
+            resident: [0; 4],
             layout,
             sampler,
             texture,
@@ -286,7 +340,7 @@ impl Textures {
         if index >= MAX_MATERIALS {
             return None;
         }
-        let offset = (index * std::mem::size_of::<Record>()) as u64;
+        let offset = 16 + (index * std::mem::size_of::<Record>()) as u64;
         q.write_buffer(&self.materials, offset, bytemuck::bytes_of(record));
         self.records.insert(key, index as u32);
         Some(index as u32)
@@ -300,49 +354,61 @@ impl Textures {
         if self.used >= MAX_LAYERS {
             return 0;
         }
-        let Ok(decoded) = image::load_from_memory(bytes) else {
-            self.layers.insert(key, (bytes.clone(), 0));
-            return 0;
-        };
-        if self.used >= self.texture.depth_or_array_layers() {
-            self.grow(d, q, (self.used * 2).min(MAX_LAYERS));
+        let slot = self.used;
+        let queued = self
+            .stream
+            .as_ref()
+            .is_some_and(|s| s.jobs.send((bytes.clone(), kind, slot)).is_ok());
+        if !queued {
+            let Some(levels) = decode(bytes, kind) else {
+                self.layers.insert(key, (bytes.clone(), 0));
+                return 0;
+            };
+            self.install(d, q, slot, levels);
         }
-        let mut level = image::imageops::resize(
-            &decoded.into_rgba8(),
-            SIDE,
-            SIDE,
-            image::imageops::FilterType::Triangle,
-        );
-        if kind == Kind::Opaque {
-            for pixel in level.pixels_mut() {
-                pixel.0[3] = 255;
-            }
+        self.used += 1;
+        let layer = self.used as u8;
+        self.layers.insert(key, (bytes.clone(), layer));
+        layer
+    }
+
+    pub fn stream(&mut self) {
+        if self.stream.is_some() {
+            return;
         }
-        if kind == Kind::Data {
-            // Encode linear channels for the shared sRGB array before mip filtering.
-            static ENCODE: std::sync::LazyLock<[u8; 256]> = std::sync::LazyLock::new(|| {
-                std::array::from_fn(|i| {
-                    let v = i as f32 / 255.;
-                    let s = if v <= 0.0031308 {
-                        12.92 * v
-                    } else {
-                        1.055 * v.powf(1. / 2.4) - 0.055
-                    };
-                    (s * 255.).round() as u8
-                })
-            });
-            for pixel in level.pixels_mut() {
-                for c in &mut pixel.0[..3] {
-                    *c = ENCODE[usize::from(*c)];
+        // Each slot is requested once, so the input queue cannot exceed MAX_LAYERS.
+        let (jobs, rx) = std::sync::mpsc::channel::<(Image, Kind, u32)>();
+        let (tx, ready) = std::sync::mpsc::sync_channel(2);
+        if std::thread::Builder::new()
+            .name("texture-decode".into())
+            .spawn(move || {
+                while let Ok((bytes, kind, slot)) = rx.recv() {
+                    let levels = decode(&bytes, kind);
+                    if tx.send((slot, levels)).is_err() {
+                        break;
+                    }
                 }
-                pixel.0[3] = 255;
-            }
+            })
+            .is_ok()
+        {
+            self.stream = Some(Stream { jobs, ready });
         }
-        for mip in 0..LEVELS {
-            let side = (SIDE >> mip).max(1);
-            if mip > 0 {
-                level = half_size(&level);
-            }
+    }
+
+    pub fn poll(&mut self, d: &Device, q: &Queue) {
+        if let Some((slot, Some(levels))) =
+            self.stream.as_ref().and_then(|s| s.ready.try_recv().ok())
+        {
+            self.install(d, q, slot, levels);
+        }
+    }
+
+    fn install(&mut self, d: &Device, q: &Queue, slot: u32, levels: Levels) {
+        if slot >= self.texture.depth_or_array_layers() {
+            self.grow(d, q, (slot + 1).next_power_of_two());
+        }
+        for (mip, level) in (0..LEVELS).zip(levels) {
+            let side = level.width();
             q.write_texture(
                 TexelCopyTextureInfo {
                     texture: &self.texture,
@@ -350,7 +416,7 @@ impl Textures {
                     origin: Origin3d {
                         x: 0,
                         y: 0,
-                        z: self.used,
+                        z: slot,
                     },
                     aspect: TextureAspect::All,
                 },
@@ -367,10 +433,10 @@ impl Textures {
                 },
             );
         }
-        self.used += 1;
-        let layer = self.used as u8;
-        self.layers.insert(key, (bytes.clone(), layer));
-        layer
+
+        // Publish only after all mip uploads. Cached vertices keep their slot IDs.
+        self.resident[(slot / 32) as usize] |= 1 << (slot % 32);
+        q.write_buffer(&self.materials, 0, bytemuck::bytes_of(&self.resident));
     }
 
     fn grow(&mut self, d: &Device, q: &Queue, layers: u32) {
@@ -384,7 +450,7 @@ impl Textures {
                 Extent3d {
                     width: side,
                     height: side,
-                    depth_or_array_layers: self.used,
+                    depth_or_array_layers: self.texture.depth_or_array_layers(),
                 },
             );
         }

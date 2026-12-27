@@ -1299,3 +1299,28 @@ fn material_maps_follow_their_own_uv_transforms() {
     assert!(mixed[2] > red[2].saturating_add(30), "{red:?} {mixed:?}");
     assert!(mixed[0] > blue[0].saturating_add(30), "{blue:?} {mixed:?}");
 }
+
+#[test]
+fn project_texture_async_first_frame_falls_back_then_matches_sync() {
+    let Some(g) = gpu() else { return };
+    let mut m = empty_scene();
+    let id = red_part(&mut m, C::Part, [0., 0., 6.], [6., 6., 1.]);
+    m.set_property(id, "Color", Value::Color3([1.; 3])).unwrap();
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    image::RgbaImage::from_pixel(4, 4, image::Rgba([0, 255, 0, 255]))
+        .write_to(&mut bytes, image::ImageFormat::Png)
+        .unwrap();
+    m.set_property(id, "TextureId", Value::Text("green.png".into()))
+        .unwrap();
+    m.set_texture_image(id, bytes.into_inner().into()).unwrap();
+    let sample = |r: &mut Renderer| render(&g, r, &m, test_camera(), [96, 64])[32 * 96 + 48];
+    let expected = sample(&mut Renderer::new(&g.d));
+    let mut r = Renderer::new(&g.d);
+    r.stream_textures();
+    assert_ne!(sample(&mut r), expected);
+    let start = std::time::Instant::now();
+    while sample(&mut r) != expected {
+        assert!(start.elapsed().as_secs() < 10, "texture never became ready");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}

@@ -730,3 +730,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
   - Test edilmedi: gerçek GPU, Windows/macOS yerelde, GL arka ucu, editörde gözle bakış, Blender vb. çıktısı gerçek bir GLB, dolu tablo/dolu doku dizisi yolları.
   - Sınırlar: tek UV seti (ör. UV1'deki AO atlanır); 64 doku katmanı artık daha çabuk dolar ve sığmayan harita sessizce çizilmez; emissive diğer yüzeyleri ve yansımaları aydınlatmaz; occlusion yansımaları kısmaz; haritaları farklı dönüşümlü modelde SurfaceAppearance ham UV görür.
   - Sıradaki madde: 2, asenkron doku yükleme. Decode hâlâ `Textures::upload` içinde, çizim iş parçacığında.
+
+- Studio and player now decode, resize and build imported texture mips on a worker with two buffered results. One completed layer per draw, GPU residency mask, synchronous capture path. Added software Vulkan fallback-to-final pixel test. CI only. Relative file reads and atlas growth still run on draw, 64 reserved slots including failed async decodes. Check a multi-map GLB while orbiting.
