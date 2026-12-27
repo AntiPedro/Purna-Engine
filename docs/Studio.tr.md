@@ -191,3 +191,7 @@ Part üzerine bir görsel ata. Görünüm → Doku karo boyutu değerini 4 yapar
 - Eski 300 bin köşe sınırı kaldırıldı. Boyut bellek ve grafik aygıtı kapasitesine bağlı. Kaydet sırasında gömülü dokular Textures klasörüne de çıkarılır. Dosya adı çakışırsa farklı içerik için numaralı kopya oluşturulur. Model içindeki renk dokusunun UV dönüşümünü almak için önceki sürümde eklenmiş modeli yeniden ata.
 
 - MeshPart → Model yolunu yapıştır → Aç ile tam dosya yolunu kullanabilirsin. Windows klasör listesini hazırlarken editörde çalışabilirsin. Seçimi değiştirmek veya İptal düğmesi işlemin sonucunu yok sayar. Açık dosya penceresini ayrıca kapat.
+
+## 2D ve 3D görünümü
+
+Üst çubukta **2D** ile ekran arayüzünü tek başına düzenleyebilirsin. UI sekmesinden ScreenGui ve içine Frame ekle. Tuvalde seçip sürükle, boyutlandır ve cihaz önizlemesinde kontrol et. **3D** aynı sahneyi önceki kamera konumunda açar. Play her iki görünümde de dünyayı ve arayüzü birlikte çalıştırır. Görünüm seçimi proje verisini değiştirmez.

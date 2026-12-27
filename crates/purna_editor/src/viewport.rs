@@ -173,6 +173,22 @@ impl Editor {
         if rect.width() < 1. || rect.height() < 1. {
             return;
         }
+        if self.bar.canvas && self.play.is_none() {
+            let painter = ui.painter_at(rect);
+            painter.rect_filled(rect, 0., Color32::from_rgb(31, 35, 42));
+            let step = 24.;
+            let line = (1., Color32::from_white_alpha(12));
+            for x in 0..(rect.width() / step) as usize {
+                painter.vline(rect.left() + x as f32 * step, rect.y_range(), line);
+            }
+            for y in 0..(rect.height() / step) as usize {
+                painter.hline(rect.x_range(), rect.top() + y as f32 * step, line);
+            }
+            if !self.gui_overlay(ui, rect, &response) && response.clicked() {
+                self.select(None, false);
+            }
+            return;
+        }
         let size = rect.size() * ui.ctx().pixels_per_point();
         v.size = Some([size.x.round() as u32, size.y.round() as u32]);
         let fly = response.dragged_by(egui::PointerButton::Secondary);

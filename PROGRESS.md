@@ -754,3 +754,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - 60/120/240 Hz spawn baseline (4b2b09a, Windows RTX 3050 Ti Laptop offscreen, last 80 frames) 19.40/17.95/17.17 FPS. Compact awake motion jobs, reuse ray tree for distant block appends, cache gameplay/effect membership. Verify via GitHub CI and rerun spawn benchmark.
 
 - e42b4a7 Windows spawn repeat 60 Hz 39.93 FPS, p95 26.53 ms. Split editor/submit/wait costs, cache Sound and ClickDetector membership, evaluate SIMD in Windows package. Keep fixed script ticks and GPU completion barrier.
+
+- Studio 2D isolates ScreenGui editing and skips world rendering. 3D restores the camera. Play remains combined. Check device preview and drag in both modes. No standalone 2D physics or new language.

@@ -128,9 +128,14 @@ impl Editor {
         }
         let viewport = &mut self.viewport;
         let screen = Some(ui_designer::SCREENS[self.designer.screen].1).filter(|s| s[0] > 0.);
-        let layers = purna_hud::preview_layers(&self.model, camera, view, screen, |m, eye, dir| {
-            viewport.pick(m, eye, dir)
-        });
+        let canvas = self.bar.canvas && self.play.is_none();
+        let layers = if canvas {
+            vec![purna_hud::screen_layer(&self.model, view, screen)]
+        } else {
+            purna_hud::preview_layers(&self.model, camera, view, screen, |m, eye, dir| {
+                viewport.pick(m, eye, dir)
+            })
+        };
         let picks = purna_hud::picks(&self.model, &layers, response.hover_pos());
         let editing = self.play.as_ref().and_then(|s| s.sim.focus());
         let base = ui.painter_at(view);
@@ -153,7 +158,7 @@ impl Editor {
                 })
         };
         let source = source.unwrap_or(purna_hud::EffectSource::Scene);
-        if let Some((scene, _)) = &mut self.viewport.scene {
+        if let Some((scene, _)) = self.viewport.scene.as_mut().filter(|_| !canvas) {
             scene.sprites = purna_hud::particle_sprites(&self.model, &source, camera);
             purna_hud::paint_world(
                 &self.model,

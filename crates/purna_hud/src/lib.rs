@@ -507,6 +507,12 @@ pub fn preview_layers(
     }
     world.sort_by(|a, b| b.0.total_cmp(&a.0));
     let mut layers: Vec<Layer> = world.into_iter().map(|w| w.1).collect();
+    layers.push(screen_layer(m, view, screen));
+    layers
+}
+
+/// Device-space canvas without world-space labels or occlusion queries.
+pub fn screen_layer(m: &DataModel, view: Rect, screen: Option<[f32; 2]>) -> Layer {
     let size = screen.unwrap_or([view.width(), view.height()]);
     let zoom = if screen.is_some() {
         (view.width() / size[0])
@@ -516,12 +522,11 @@ pub fn preview_layers(
         1.
     };
     let origin = view.center() - vec2(size[0], size[1]) * zoom * 0.5;
-    layers.push(Layer {
+    Layer {
         canvas: size,
         map: Map::Screen(origin.to_vec2(), zoom),
         items: gui::screen(m, size),
-    });
-    layers
+    }
 }
 
 /// What the pointer is over. Points are in the canvas space of the hit layer.
@@ -806,4 +811,13 @@ fn scaled_hud_text_respects_limits_in_both_directions() {
     let item = &gui::screen(&m, [640., 480.])[0];
     assert_eq!(font_size(&m, item, "Go", 1.), 22.);
     assert_eq!(font_size(&m, item, &"x".repeat(200), 1.), 12.);
+}
+
+#[test]
+fn isolated_canvas_fits_and_centers_device_pixels() {
+    let view = Rect::from_min_size(egui::pos2(20., 10.), vec2(600., 400.));
+    let layers = [screen_layer(&DataModel::new(), view, Some([400., 200.]))];
+    assert_eq!(screen_canvas(&layers), [400., 200.]);
+    assert_eq!(screen_point(&layers, [200., 100.]), view.center());
+    assert_eq!(screen_point(&layers, [0., 0.]), egui::pos2(20., 60.));
 }

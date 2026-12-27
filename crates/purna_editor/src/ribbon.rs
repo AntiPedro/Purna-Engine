@@ -1,6 +1,7 @@
 use super::*;
 pub(super) struct Bar {
     tab: &'static str,
+    pub canvas: bool,
     pub radius: f32,
     pub terrain_material: usize,
     pub tool: &'static str,
@@ -16,6 +17,7 @@ impl Default for Bar {
     fn default() -> Self {
         Self {
             tab: "Home",
+            canvas: false,
             tool: "Select",
             radius: 8.,
             terrain_material: 4,
@@ -410,6 +412,12 @@ impl Editor {
             });
         }
         for &c in classes {
+            if self.bar.canvas
+                && self.play.is_none()
+                && matches!(c, C::BillboardGui | C::SurfaceGui)
+            {
+                continue;
+            }
             if ribbon_button(
                 ui,
                 if c == C::ScreenGui && tab == "Home" {
@@ -749,6 +757,10 @@ if ui.button(tr("Run Benchmark")).clicked(){match std::env::current_exe().and_th
                             }
                         });
                     });
+                if self.play.is_none() && ui.push_id("scene-dimension",|ui| kit::segmented(ui,&mut self.bar.canvas,&[(true,"2D"),(false,"3D")])).inner{
+                    self.bar.tab=if self.bar.canvas{"UI"}else{"Home"};
+                    if let Some(tab)=d.find_tab(&Panel::Scene){ d.set_active_tab(tab); }
+                }
                 let names = ["Home", "Model", "Avatar", "UI", "Script"];
                 let labels: Vec<&str> = names.iter().map(|n| tr(n)).collect();
                 let total = kit::segmented_width(ui, &labels);
@@ -760,6 +772,7 @@ if ui.button(tr("Run Benchmark")).clicked(){match std::env::current_exe().and_th
                 }else{
                     choose(ui,"ribbon-section",&mut self.bar.tab,&names);
                 }
+                if matches!(self.bar.tab,"Model"|"Avatar"|"Home"){ self.bar.canvas=false; }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     egui::menu::menu_custom_button(
                         ui,
