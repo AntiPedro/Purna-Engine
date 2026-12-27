@@ -593,7 +593,7 @@ fn gltf_soup(bytes: &[u8], root: &Path) -> Result<Soup, String> {
             };
             let start = soup.positions.len();
             let corner_start = rig.as_ref().map_or(0, |r| r.corners.len());
-            if indices.len() % 3 != 0 || indices.len() > MAX - start {
+            if !indices.len().is_multiple_of(3) || indices.len() > MAX - start {
                 return Err("Invalid glTF triangle count".into());
             }
             for i in &indices {

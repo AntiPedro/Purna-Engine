@@ -724,4 +724,4 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 
 - Bake glTF position morph defaults before joint and node transforms, including node overrides. Animated weights still pending. Added a two-instance regression and normal-map readback after project reopen. CI only.
 
-- Animated glTF morph weights — CPU path (`pose`, `pose_blended`), saved in the project, older projects load unchanged. Ran only `cargo test -p purna_render` (15 passed). Workspace tests, renderer/editor/script builds and visual check not run. `Animation` GPU skinning ignores morphs, normals follow the existing path, culling bounds are not widened for morphs.
+- Animated glTF morph weights — CPU path (`pose`, `pose_blended`), saved in the project, older projects load unchanged. Linux: workspace `cargo check --all-targets`, `purna_core` + `purna_render` tests and `purna_render` clippy passed. Other tests, workspace clippy and visual check not run. `Animation` GPU skinning ignores morphs, normals follow the existing path, culling bounds are not widened for morphs.
