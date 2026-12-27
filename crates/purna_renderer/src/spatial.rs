@@ -200,3 +200,50 @@ fn refits_after_motion() {
     tree.update(0, (Vec3::X * 9., Vec3::ONE));
     assert_eq!(hit(&tree), Some((1, 7.)));
 }
+
+/// Small pose sets update paths immediately. Once the traversal cost approaches
+/// a full tree walk, defer the remaining branches until the end of the batch.
+#[derive(Default)]
+pub(super) struct Refit {
+    writes: usize,
+    deferred: bool,
+}
+impl Refit {
+    pub fn set(&mut self, tree: &mut Tree, slot: usize, bounds: (Vec3, Vec3)) {
+        self.writes += 1;
+        self.deferred |= self.writes > tree.leaves.len() / 8;
+        if self.deferred {
+            tree.leaf(slot, bounds)
+        } else {
+            tree.update(slot, bounds)
+        }
+    }
+    pub fn finish(self, tree: &mut Tree) {
+        if self.deferred {
+            tree.refit();
+        }
+    }
+}
+
+#[test]
+fn dense_pose_batch_moves_and_restores_ray_hits() {
+    let boxes = vec![(Vec3::X * 25., Vec3::ONE); 256];
+    let mut tree = Tree::build(&boxes);
+    for moved in [true, false] {
+        let mut batch = Refit::default();
+        for (i, &base) in boxes.iter().enumerate() {
+            batch.set(
+                &mut tree,
+                i,
+                if moved {
+                    (Vec3::Z * i as f32, Vec3::ONE)
+                } else {
+                    base
+                },
+            );
+        }
+        batch.finish(&mut tree);
+        let hit = tree.ray(-Vec3::Z * 3., Vec3::Z, |_, near| Some(near));
+        assert_eq!(hit, moved.then_some((0, 2.)));
+    }
+}

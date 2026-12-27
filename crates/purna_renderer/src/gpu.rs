@@ -878,12 +878,14 @@ impl Renderer {
     ) {
         if !self.display.is_empty() {
             self.prepared = None;
-            for (slot, shown) in std::mem::take(&mut self.display).into_iter().enumerate() {
+            let mut batch = spatial::Refit::default();
+            for (slot, shown) in self.display.drain(..).enumerate() {
                 if shown.is_some() && slot < self.world.ids.len() {
                     let b = self.world.slot_bounds(slot);
-                    self.world.tree.update(slot, b);
+                    batch.set(&mut self.world.tree, slot, b);
                 }
             }
+            batch.finish(&mut self.world.tree);
         }
         let mut poses = poses.peekable();
         if poses.peek().is_none() {
@@ -892,6 +894,7 @@ impl Renderer {
         self.world.sync(model);
         self.prepared = None;
         self.display.resize(self.world.ids.len(), None);
+        let mut batch = spatial::Refit::default();
         for (id, pos, rot) in poses {
             let Some(&slot) = self.world.slots.get(&id) else {
                 continue;
@@ -910,10 +913,13 @@ impl Renderer {
             let (a, ah) = self.world.slot_bounds(slot);
             let (b, bh) = self.world.bounds_under(slot, transform);
             let (lo, hi) = ((a - ah).min(b - bh), (a + ah).max(b + bh));
-            self.world
-                .tree
-                .update(slot, ((lo + hi) * 0.5, (hi - lo) * 0.5));
+            batch.set(
+                &mut self.world.tree,
+                slot,
+                ((lo + hi) * 0.5, (hi - lo) * 0.5),
+            );
         }
+        batch.finish(&mut self.world.tree);
     }
     /// Drive a single editor-preview geometry, including its shadow passes.
     pub fn animate(

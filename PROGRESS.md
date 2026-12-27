@@ -758,3 +758,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Studio 2D isolates ScreenGui editing and skips world rendering. 3D restores the camera. Play remains combined. Check device preview and drag in both modes. No standalone 2D physics or new language.
 
 - ff6db7c SIMD Windows runs 38.07/30.41 FPS near 1500, baseline pair 37.87. Reverted package flag. Avoid full extraction on append plus nested motion and track motion-only revisions for dense Part transforms. Validate material changes against fresh extraction.
+
+- Dense interpolation batches BVH updates and reuses pose storage. Play publishes motion fields with one lookup each. PURNA_SOLVER_THREADS (2..16, default 4 capped by Rayon) lets us compare solver workers without changing script rate, collisions or solver accuracy. 4245a1a Windows default 27.89 FPS p95 41.56 ms, 4 global workers 36.75 FPS p95 35.25 ms. Run paired trials.

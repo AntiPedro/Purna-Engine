@@ -646,6 +646,30 @@ impl DataModel {
         if !node.class.is_base_part() {
             return;
         }
+        // During Play there is no undo journal. Update each property in one
+        // lookup and publish one revision after the complete row is visible.
+        if self.journal.is_none() {
+            let Some(node) = self.nodes[id.0].as_mut() else {
+                return;
+            };
+            let mut wrote = false;
+            for (key, value) in FIELDS.into_iter().zip(state) {
+                if value.iter().all(|v| v.is_finite()) {
+                    if let Some(Value::Vector3(old)) = node.props.get_mut(key) {
+                        if *old != value {
+                            *old = value;
+                            wrote = true;
+                        }
+                    }
+                }
+            }
+            if wrote {
+                let edit = self.last_edit[id.0];
+                self.touch(id, false);
+                self.last_edit[id.0] = edit;
+            }
+            return;
+        }
         let mut changed = 0u8;
         for (i, &key) in FIELDS.iter().enumerate() {
             if state[i].iter().all(|v| v.is_finite())
@@ -1162,4 +1186,32 @@ fn motion_publication_is_reversible_and_skips_invalid_vectors() {
     assert_eq!(m.tree_revision(), tree);
     m.end_edit().apply(&mut m);
     assert_eq!(m.property(id, "Position"), old.as_ref());
+}
+
+#[test]
+fn play_motion_has_same_values_and_change_tracking_as_edit() {
+    let mut play = DataModel::new();
+    let id = play
+        .create(ClassName::Part, play.service(ClassName::Workspace))
+        .unwrap();
+    let mut edit = play.clone();
+    edit.begin_edit();
+    for m in [&mut play, &mut edit] {
+        let start = m.revision();
+        let state = [[0.5; 3], [f32::INFINITY; 3], [1.; 3], [2.; 3]];
+        m.publish_motion(id, state);
+        let revision = m.revision();
+        assert!(m.motion_only_since(id, start));
+        m.publish_motion(id, state);
+        assert_eq!(revision, m.revision());
+        assert_eq!(m.changed_since(start), Some(BTreeSet::from([id])));
+    }
+    for field in [
+        "Position",
+        "Rotation",
+        "AssemblyLinearVelocity",
+        "AssemblyAngularVelocity",
+    ] {
+        assert_eq!(play.property(id, field), edit.property(id, field));
+    }
 }

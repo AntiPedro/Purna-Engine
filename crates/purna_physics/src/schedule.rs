@@ -67,7 +67,14 @@ pub(super) fn select_solver_pool(sim: &mut super::PhysicsWorld, entities: usize)
     });
     let threads = sim.thread_pool().map_or(0, |p| p.current_num_threads());
     if entities >= 512 && threads <= 1 && rayon::current_num_threads() > 1 {
-        let _ = sim.configure_thread_pool(rayon::current_num_threads().min(4));
+        // Bound the solver separately from extraction and other Rayon work.
+        // Read once per pool creation, never per substep.
+        let workers = std::env::var("PURNA_SOLVER_THREADS")
+            .ok()
+            .and_then(|v| v.parse::<usize>().ok())
+            .filter(|n| (2..=16).contains(n))
+            .unwrap_or(4);
+        let _ = sim.configure_thread_pool(rayon::current_num_threads().min(workers));
     } else if threads == 0 || (entities < 384 && threads > 1) {
         sim.set_thread_pool(SMALL.clone());
     }
