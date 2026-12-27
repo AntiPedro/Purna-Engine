@@ -1,5 +1,5 @@
 // Surface shading adapted from AntiPedro/water `water.wgsl`: same cascades, foam, scattering and glitter.
-struct Surface { vp: mat4x4f, eye: vec4f, sun: vec4f, models: array<mat4x4f, 4>, inv: mat4x4f, origin: vec4f, settings:array<vec4f,4>, swell:array<array<vec4f,2>,4>, colors:array<vec4f,4>, optics:array<vec4f,4>, rings:array<vec4f,32>, travel:array<vec4f,32> }
+struct Surface { vp: mat4x4f, eye: vec4f, sun: vec4f, models: array<mat4x4f, 4>, inv: mat4x4f, origin: vec4f, settings:array<vec4f,4>, swell:array<array<vec4f,6>,4>, flow:array<vec4f,4>, colors:array<vec4f,4>, optics:array<vec4f,4>, rings:array<vec4f,32>, travel:array<vec4f,32> }
 @group(0) @binding(0) var<uniform> G: Surface;
 @group(0) @binding(1) var t_disp: texture_2d_array<f32>;
 @group(0) @binding(2) var t_deriv: texture_2d_array<f32>;
@@ -54,9 +54,11 @@ fn vs(@builtin(vertex_index) index: u32, @builtin(instance_index) volume: u32) -
  d.y+=ripple(p).r;
   d *= smoothstep(0.0, 0.06, rim) * gain / METRES;
   // Match the fixed-step field at the displaced world coordinates.
-  let sx=G.swell[volume][0];
-  let sz=G.swell[volume][1];
-  let surface=sx.w*sin(dot(sx.xy,w.xz)-sx.z)+sz.w*sin(dot(sz.xy,w.xz)-sz.z);
+  var surface=0.;
+  for(var component=0u;component<6u;component++){
+    let mode=G.swell[volume][component];
+    surface+=mode.w*sin(dot(mode.xy,w.xz)-mode.z);
+  }
   d.y=clamp(d.y*0.09+(surface+clamp(wake,-1.5,1.5))*smoothstep(0.,0.06,rim),-size.y*0.42,size.y*0.42);
   d.x=clamp(d.x,-rim*size.x*0.9,rim*size.x*0.9);
   d.z=clamp(d.z,-rim*size.z*0.9,rim*size.z*0.9);
@@ -170,10 +172,16 @@ fn fs(input:V,@builtin(front_facing) front:bool)->@location(0) vec4f{
   let f0 = textureSample(t_disp, s_repeat, i.q / CASCADE.x, 0).a;
   let f1 = textureSample(t_disp, s_repeat, i.q / CASCADE.y, 1).a;
   let f2 = textureSample(t_disp, s_repeat, i.q / CASCADE.z, 2).a;
-  let cover = clamp(((f0 + f1 * 0.75 + f2 * 0.3 * detail) * 1.25*i.config.x + rip.b * 1.1 + max(abs(i.wake)-0.5,0.)*1.5)*i.config.y, 0.0, 1.0);
-  let fuv = i.world.xz + slope * 0.15;
+  // Compression and impacts produce foam. Absolute height would mark every trough.
+  let drift=G.flow[i.volume];
+  let advected=i.world.xz-(drift.xy+drift.zw*0.065)*time;
+  let shear=vec2f(vnoise(advected*0.42+time*0.041),vnoise(advected.yx*0.29-time*0.053))-0.5;
+  let fuv=advected+shear*0.75+slope*0.21;
+  let breaking=ss(0.12,0.78,f0*0.56+f1*0.52+f2*0.27*detail);
+  let slip=ss(0.16,0.58,length(slope))*ss(0.008,0.12,i.crest);
+  let cover=clamp(((breaking*0.44+slip*0.23)*i.config.x+min(1.,rip.b)*0.89)*i.config.y,0.,0.92);
   let ta = textureSample(t_foam, s_repeat, fuv * 0.11 + vec2f(time * 0.004, 0.0));
-  let tb = textureSample(t_foam, s_repeat, fuv * 0.37 - vec2f(0.0, time * 0.012));
+  let tb = textureSample(t_foam, s_repeat, mat2x2f(0.8,0.6,-0.6,0.8)*fuv * 0.37 - vec2f(0.0, time * 0.012));
   let pattern = ta.r * 0.45 + tb.r * 0.3 + ta.g * 0.25 + (tb.g - 0.5) * 0.3;
   let foam = ss(0.95 - cover, 1.28 - cover, pattern + cover * 0.28) * ss(0.02, 0.2, cover);
   let foam_detail = 0.75 + 0.35 * tb.b;
@@ -266,7 +274,9 @@ fn fs(input:V,@builtin(front_facing) front:bool)->@location(0) vec4f{
   if (dot(T, T) > 0.0) {
     let cos_t = max(dot(T, N), 0.0);
     let F = 0.02 + 0.98 * pow(max(1.0 - cos_t, 0.0), 5.0);
-    let sky = sky_color(normalize(vec3f(T.x, abs(T.y), T.z)), 0.5) * vec3f(0.65, 0.9, 1.0);
+    let refracted_uv=clamp(suv+N.xz*0.035,vec2f(0.),vec2f(1.));
+    let outside=textureSampleLevel(t_scene,s_clamp,refracted_uv,0.).rgb;
+    let sky=mix(outside,sky_color(normalize(vec3f(T.x,abs(T.y),T.z)),0.5),0.18)*vec3f(0.65,0.9,1.);
     col = mix(sky, refl_col, F);
   }
   let sun_in = refract(-sun_dir, vec3f(0.0, 1.0, 0.0), 0.75);

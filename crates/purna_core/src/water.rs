@@ -74,20 +74,37 @@ impl SurfaceEvents {
     }
 }
 
-/// Two long waves in world studs. Each row is [kx, kz, phase, amplitude].
-/// Sea uploads the very same rows used for fixed-step buoyancy.
-pub fn swell(m: &crate::DataModel, id: InstanceId, time: f64) -> [[f32; 4]; 2] {
+/// Six directional components in studs, shared by the renderer and buoyancy.
+pub type Swell = [[f32; 4]; 6];
+pub fn swell(m: &crate::DataModel, id: InstanceId, time: f64) -> Swell {
     let speed = crate::gui::number(m, id, "WaveSpeed", 1.).clamp(0., 5.);
-    let a = crate::gui::number(m, id, "WaveHeight", 1.).clamp(0., 4.);
-    let phase = |rate: f64| (time * f64::from(speed) * rate % std::f64::consts::TAU) as f32;
+    let scale = crate::gui::number(m, id, "WaveHeight", 1.).clamp(0., 4.);
+    let heading = crate::gui::number(m, id, "WaveDirection", 25.).to_radians();
+    let t = time * f64::from(speed);
     [
-        [0.31, 0.17, phase(2.65), 0.42 * a],
-        [-0.13, 0.48, phase(3.7), 0.19 * a],
+        (0.226, 0., 2.11, 0.251, 0.7),
+        (0.337, 0.43, 2.71, 0.166, 2.4),
+        (0.472, -0.51, 3.27, 0.119, 4.2),
+        (0.697, 0.85, 3.94, 0.075, 1.5),
+        (0.91, -1.05, 4.67, 0.057, 3.3),
+        (1.31, 0.17, 5.21, 0.032, 5.5),
     ]
+    .map(|(k, angle, rate, weight, offset)| {
+        let (s, c) = (heading + angle).sin_cos();
+        let phase = (t * rate + offset) % std::f64::consts::TAU;
+        [k * c, k * s, phase as f32, scale * weight]
+    })
 }
-pub fn sample_swell(waves: [[f32; 4]; 2], x: f32, z: f32) -> f32 {
+pub fn sample_swell(waves: Swell, x: f32, z: f32) -> f32 {
     waves
         .into_iter()
         .map(|[kx, kz, phase, amp]| amp * (kx * x + kz * z - phase).sin())
         .sum()
+}
+pub fn current(m: &crate::DataModel, id: InstanceId) -> [f32; 3] {
+    let speed = crate::gui::number(m, id, "CurrentSpeed", 0.).clamp(0., 60.);
+    let (s, c) = crate::gui::number(m, id, "CurrentDirection", 0.)
+        .to_radians()
+        .sin_cos();
+    [speed * c, 0., speed * s]
 }

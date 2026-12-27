@@ -1268,3 +1268,26 @@ fn water_swell_carries_a_floating_part_up_and_down() {
         "{low} .. {high}"
     );
 }
+
+#[test]
+fn water_current_carries_swimmers_and_floating_bodies() {
+    for player in [false, true] {
+        let mut d = DataModel::new();
+        let lake = d.create(C::Water, d.service(C::Workspace)).unwrap();
+        d.set_property(lake, "Size", Value::Vector3([80., 20., 80.]))
+            .unwrap();
+        d.set_property(lake, "Position", Value::Vector3([0., 20., 0.]))
+            .unwrap();
+        d.set_property(lake, "CurrentSpeed", Value::Number(8.))
+            .unwrap();
+        d.set_property(lake, "CurrentDirection", Value::Number(90.))
+            .unwrap();
+        let id = block(&mut d, [0., 24., 0.]);
+        let mut world = World::default();
+        for _ in 0..60 {
+            world.advance(&mut d, player.then_some(id), 1. / 60., [0.; 2], false);
+        }
+        let [x, _, z] = vector(&d, id, "Position");
+        assert!(z > 1. && x.abs() < 0.2, "{player} {x} {z}");
+    }
+}

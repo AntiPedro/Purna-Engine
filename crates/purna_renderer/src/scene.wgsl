@@ -25,14 +25,19 @@ struct Out { @builtin(position) pos:vec4f, @location(0) world:vec3f, @location(1
     let detailed=clock<0. && params.w>0.5;
     var crest=0.;
     if i.n.y>0.9 && !detailed {
-        let a=dot(p.xz,vec2f(0.31,0.17))-t*2.65;
-        let b=dot(p.xz,vec2f(-0.13,0.48))-t*3.7;
+        let h=obj.normal[0].w;
+        let ka=vec2f(cos(h),sin(h))*0.226;
+        let kb=vec2f(cos(h+0.43),sin(h+0.43))*0.337;
+        let kc=vec2f(cos(h-0.51),sin(h-0.51))*0.472;
+        let a=dot(p.xz,ka)-t*2.11-0.7;
+        let b=dot(p.xz,kb)-t*2.71-2.4;
+        let c=dot(p.xz,kc)-t*3.27-4.2;
         let rim=0.5-max(abs(i.p.x),abs(i.p.z));
         let gain=params.x*smoothstep(0.,0.06,rim);
         let limit=length(obj.model[1].xyz)*0.42;
-        crest=clamp(gain*(0.42*sin(a)+0.19*sin(b)),-limit,limit);
+        crest=clamp(gain*(0.251*sin(a)+0.166*sin(b)+0.119*sin(c)),-limit,limit);
         p.y+=crest;
-        let slope=gain*(vec2f(0.31,0.17)*0.42*cos(a)+vec2f(-0.13,0.48)*0.19*cos(b));
+        let slope=gain*(ka*0.251*cos(a)+kb*0.166*cos(b)+kc*0.119*cos(c));
         n=normalize(n-vec3f(slope.x,0.,slope.y));
     }
     return Out(s.vp*p,p.xyz,n,obj.tint,select(100.,101.,detailed),vec2f(i.p.y+0.5,i.n.y),vec4f(crest,params.z,0.,0.),i.extra,params.xy);
@@ -208,7 +213,7 @@ fn reflected_light(pos:vec3f,dir:vec3f,blur:f32)->vec3f {
         let reflected=reflect(-view,normal);
         let env=sky_light(normalize(vec3f(reflected.x,abs(reflected.y),reflected.z)));
         let tint=mix(linear(v.tint.rgb),env,0.12+0.72*fresnel);
-        let foam=saturate((v.color.x-0.4)*v.color.y)*smoothstep(0.3,0.75,noise(v.world.xz*3.+t*0.2));
+        let foam=saturate((v.color.x-0.52)*v.color.y)*smoothstep(0.53,0.86,noise(v.world.xz*3.+t*0.2));
         return vec4f(mix(tint+vec3f(0.68*spec),vec3f(0.8,0.95,1.),foam),saturate(v.tint.a+fresnel*0.3));
     }
     let face=normalize(v.normal);

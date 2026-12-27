@@ -276,7 +276,8 @@ struct Surface {
     inv: [f32; 16],
     origin: [f32; 4],
     settings: [[f32; 4]; MAX_VOLUMES],
-    swell: [[[f32; 4]; 2]; MAX_VOLUMES],
+    swell: [purna_core::water::Swell; MAX_VOLUMES],
+    flow: [[f32; 4]; MAX_VOLUMES],
     colors: [[f32; 4]; MAX_VOLUMES],
     optics: [[f32; 4]; MAX_VOLUMES],
     rings: [[f32; 4]; 32],
@@ -558,7 +559,8 @@ impl Sea {
             pass.set_bind_group(0, &self.waves[self.ocean.cur], &[]);
             pass.dispatch_workgroups(64, 64, 1);
         }
-        let mut swell = [[[0.; 4]; 2]; MAX_VOLUMES];
+        let mut swell = [[[0.; 4]; 6]; MAX_VOLUMES];
+        let mut flow = [[0.; 4]; MAX_VOLUMES];
         for (waves, &(id, _)) in swell.iter_mut().zip(volumes) {
             *waves = purna_core::water::swell(
                 model,
@@ -576,6 +578,9 @@ impl Sea {
         let reflect = purna_core::gui::flag(model, lighting, "ReflectionsEnabled", true);
         for (i, &(id, _)) in volumes.iter().take(MAX_VOLUMES).enumerate() {
             let [r, g, b] = purna_core::gui::vector(model, id, "Color");
+            let [x, _, z] = purna_core::water::current(model, id);
+            let (sin, cos) = value(id, "WaveDirection", 25.).to_radians().sin_cos();
+            flow[i] = [x * 0.28, z * 0.28, cos, sin];
             colors[i] = [r, g, b, 1. - value(id, "Transparency", 0.35).clamp(0., 1.)];
             optics[i] = [
                 value(id, "Reflectance", 0.).clamp(0., 1.),
@@ -585,6 +590,7 @@ impl Sea {
             ];
         }
         let surface = Surface {
+            flow,
             colors,
             optics,
             swell,

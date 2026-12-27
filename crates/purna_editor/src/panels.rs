@@ -462,6 +462,9 @@ fn edit_value(ui: &mut Ui, name: &str, kind: &PropKind, value: &mut Value) -> bo
             let water_max = match name {
                 "WaveHeight" => Some(4.),
                 "WaveSpeed" => Some(5.),
+                "WaveDirection" | "CurrentDirection" => Some(360.),
+                "CurrentSpeed" => Some(60.),
+                "UnderwaterVisibility" => Some(250.),
                 "ImpactStrength" | "RippleDamping" => Some(10.),
                 "WaterDrag" | "WaterDensity" => Some(20.),
                 "SpreadSpeed" => Some(50.),
@@ -472,8 +475,9 @@ fn edit_value(ui: &mut Ui, name: &str, kind: &PropKind, value: &mut Value) -> bo
             };
             if let Some(max) = water_max {
                 let suffix = match name {
-                    "SpreadSpeed" | "RippleSpeed" => " stud/s",
-                    "SpreadDistance" => " stud",
+                    "WaveDirection" | "CurrentDirection" => "°",
+                    "CurrentSpeed" | "SpreadSpeed" | "RippleSpeed" => " stud/s",
+                    "UnderwaterVisibility" | "SpreadDistance" => " stud",
                     "WaveSpeed" => "×",
                     _ => "",
                 };
@@ -481,7 +485,13 @@ fn edit_value(ui: &mut Ui, name: &str, kind: &PropKind, value: &mut Value) -> bo
                     .add(
                         egui::DragValue::new(n)
                             .speed(if max > 10. { 0.1 } else { 0.02 })
-                            .range(0.0..=max)
+                            .range(
+                                (if name == "UnderwaterVisibility" {
+                                    1.
+                                } else {
+                                    0.
+                                })..=max,
+                            )
                             .suffix(suffix)
                             .max_decimals(2),
                     )

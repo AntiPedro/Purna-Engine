@@ -681,3 +681,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Windows su beklemesi: Vulkan önceliği (PURNA_BACKEND=dx12 ile DX12 önceliği), sadeleştirilmiş FFT ve işlem içi spektrum/köpük önbelleği. Editörde ayrıntı açık, kapalıysa Play sonrası eski uyarı görünmez. Windows CI su geçişini de denetliyor.
 
 - Properties su/transform önceliği, birimler ve aralıklar. Bekleme sırasında 24×24 hareketli su yüzeyi, ayrıntılı suda renk, şeffaflık ve ekran alanı yansıması. Dört hacimden sonraki sular hızlı yüzeyle çizilir.
+
+- Water — bounded underwater absorption and lighting, directional swells, foam from compression and impacts, currents for swimming and buoyancy, River preset. CI captures surface/interior images. No local build or tests per request. Check shoreline and camera transitions on Windows.

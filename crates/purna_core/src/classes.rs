@@ -1434,6 +1434,10 @@ const fn p(name: &'static str, category: &'static str, kind: PropKind) -> PropDe
 
 const WATER_PROPS: &[PropDef] = &[
     num("WaveSpeed", "Water", 1.),
+    num("WaveDirection", "Water", 25.),
+    num("CurrentDirection", "Water", 0.),
+    num("CurrentSpeed", "Water", 0.),
+    num("UnderwaterVisibility", "Water", 22.),
     num("WaveHeight", "Water", 1.),
     num("FoamAmount", "Water", 1.),
     num("ImpactStrength", "Water", 1.),

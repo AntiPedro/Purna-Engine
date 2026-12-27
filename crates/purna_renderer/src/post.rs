@@ -62,7 +62,7 @@ impl Post {
         });
         let uniform = d.create_buffer(&BufferDescriptor {
             label: Some("post effects"),
-            size: std::mem::size_of::<[f32; 20]>() as u64,
+            size: std::mem::size_of::<[f32; 68]>() as u64,
             usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -91,7 +91,10 @@ impl Post {
             uniform,
         }
     }
-    pub fn set(&self, q: &Queue, effects: &[f32; 20]) {
+    pub fn set(&self, q: &Queue, effects: &[f32; 20], water: Option<&[f32; 48]>) {
+        if let Some(data) = water {
+            q.write_buffer(&self.uniform, 80, bytemuck::cast_slice(data));
+        }
         q.write_buffer(&self.uniform, 0, bytemuck::cast_slice(effects));
     }
     pub fn encode(&self, enc: &mut CommandEncoder, out: &TextureView, mode: u32) {
@@ -110,4 +113,55 @@ impl Post {
         pass.set_bind_group(0, &self.group, &[]);
         pass.draw(0..3, mode..mode + 1);
     }
+}
+
+/// Water is bounded. Never attenuate the entire ray once it has left the volume.
+pub(super) fn immersion(
+    model: &purna_core::DataModel,
+    volumes: &[(purna_core::InstanceId, glam::Mat4)],
+    eye: glam::Vec3,
+    vp: glam::Mat4,
+    sun: [f32; 4],
+    seconds: f64,
+) -> Option<[f32; 48]> {
+    for &(id, transform) in volumes {
+        let inv = transform.inverse();
+        let p = inv.transform_point3(eye);
+        if !p.is_finite() || p.x.abs() > 0.5 || p.z.abs() > 0.5 || p.y < -0.5 {
+            continue;
+        }
+        let h = transform.y_axis.truncate().length();
+        let n = |name, default| purna_core::gui::number(model, id, name, default);
+        let wake = model.water.height(
+            id,
+            [eye.x, eye.z],
+            n("RippleSpeed", 12.).clamp(0., 60.),
+            n("RippleDamping", 1.5).clamp(0., 10.),
+        );
+        let swell = purna_core::water::sample_swell(
+            purna_core::water::swell(model, id, seconds),
+            eye.x,
+            eye.z,
+        );
+        let rim = ((0.5 - p.x.abs().max(p.z.abs())) / 0.06).clamp(0., 1.);
+        let depth = (0.5 - p.y) * h
+            + ((swell + wake) * rim * rim * (3. - 2. * rim)).clamp(-0.42 * h, 0.42 * h);
+        if depth <= 0. {
+            continue;
+        }
+        let mut data = [0.; 48];
+        data[..16].copy_from_slice(&vp.inverse().to_cols_array());
+        data[16..32].copy_from_slice(&inv.to_cols_array());
+        data[32..36].copy_from_slice(&eye.extend((seconds % 3600.) as f32).to_array());
+        data[36..40].copy_from_slice(&[
+            depth,
+            n("UnderwaterVisibility", 22.).clamp(1., 250.),
+            h,
+            0.,
+        ]);
+        data[40..43].copy_from_slice(&purna_core::gui::vector(model, id, "Color"));
+        data[44..].copy_from_slice(&sun);
+        return Some(data);
+    }
+    None
 }

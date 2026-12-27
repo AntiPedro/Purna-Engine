@@ -1232,6 +1232,7 @@ impl Renderer {
                             if world.materials[i] == 100. {
                                 let prop =
                                     |name| purna_core::gui::number(model, world.ids[i], name, 1.);
+                                cols[3] = prop("WaveDirection").to_radians();
                                 cols[12] = prop("WaveHeight").clamp(0., 4.);
                                 cols[13] = prop("WaveSpeed").clamp(0., 5.);
                                 cols[14] = prop("FoamAmount").clamp(0., 6.);
@@ -1384,7 +1385,21 @@ impl Renderer {
         // After `world.sync`, so the sun matches this frame's ClockTime.
         let sun = glam::Vec4::from(self.world.light).truncate().normalize();
         let (effects, active) = effects::post_effects(model, vp, camera.eye, sun);
-        let mode = u32::from(self.bloom)
+        let seconds = if model.water.seconds > 0. {
+            model.water.seconds
+        } else {
+            self.preview_time.elapsed().as_secs_f64()
+        };
+        let water_view = post::immersion(
+            model,
+            &self.volumes,
+            camera.eye,
+            vp,
+            self.world.light,
+            seconds,
+        );
+        let mode = (u32::from(water_view.is_some()) << 4)
+            | u32::from(self.bloom)
             | (u32::from(self.grade) << 1)
             | (u32::from(active) << 2)
             | (u32::from(lighting_on("AmbientOcclusion")) << 3);
@@ -1399,7 +1414,7 @@ impl Renderer {
             ));
         }
         if let Some(p) = &self.post {
-            p.set(q, &effects);
+            p.set(q, &effects, water_view.as_ref());
         }
         if !self.sprites.is_empty() && self.particles.is_none() {
             let samples = if self.msaa.is_some() { 4 } else { 1 };

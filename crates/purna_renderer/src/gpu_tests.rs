@@ -798,3 +798,71 @@ fn water_preview_moves_and_obeys_zero_wave_height() {
     // Compare the centre, away from the scrolling side-wall caustics.
     assert_eq!(flat[48 * 128 + 64], still[48 * 128 + 64]);
 }
+
+#[test]
+fn water_camera_inside_attenuates_red_and_clears_on_exit() {
+    let Some(g) = gpu() else { return };
+    let mut m = empty_scene();
+    red_part(&mut m, C::Part, [0., 0., 12.], [8., 8., 1.]);
+    let mut r = Renderer::new(&g.d);
+    r.interactive_water(false);
+    let eye = test_camera();
+    let center = 32 * 96 + 48;
+    let dry = render(&g, &mut r, &m, eye, [96, 64])[center];
+    let lake = m.create(C::Water, m.service(C::Workspace)).unwrap();
+    m.set_property(lake, "Position", Value::Vector3([0.; 3]))
+        .unwrap();
+    m.set_property(lake, "Size", Value::Vector3([64., 20., 64.]))
+        .unwrap();
+    let wet = render(&g, &mut r, &m, eye, [96, 64])[center];
+    assert!(wet[0] < dry[0] && wet[2] > dry[2], "{dry:?} {wet:?}");
+    m.set_property(lake, "UnderwaterVisibility", Value::Number(3.))
+        .unwrap();
+    let murky = render(&g, &mut r, &m, eye, [96, 64])[center];
+    assert!(murky[0] < wet[0]);
+    m.set_property(lake, "Position", Value::Vector3([100., 0., 0.]))
+        .unwrap();
+    assert_eq!(dry, render(&g, &mut r, &m, eye, [96, 64])[center]);
+}
+#[test]
+fn water_large_surface_review() {
+    let Some(g) = gpu() else { return };
+    let mut m = empty_scene();
+    let ws = m.service(C::Workspace);
+    let lake = m.create(C::Water, ws).unwrap();
+    for (name, value) in [
+        ("Position", Value::Vector3([0., -4., 0.])),
+        ("Size", Value::Vector3([110., 8., 115.])),
+        ("WaveHeight", Value::Number(1.5)),
+        ("FoamAmount", Value::Number(1.8)),
+    ] {
+        m.set_property(lake, name, value).unwrap();
+    }
+    let floor = m.create(C::Part, ws).unwrap();
+    m.set_property(floor, "Position", Value::Vector3([0., -9., 0.]))
+        .unwrap();
+    m.set_property(floor, "Size", Value::Vector3([200., 2., 200.]))
+        .unwrap();
+    for x in [-13., 4., 15.] {
+        red_part(&mut m, C::Part, [x, -3., 18.], [3., 15., 3.]);
+    }
+    let mut r = Renderer::new(&g.d);
+    m.water.advance(2.5);
+    for (name, y, z, pitch) in [("surface", 28., -49., -0.61), ("inside", -3., -6., 0.03)] {
+        let camera = Camera {
+            eye: Vec3::new(0., y, z),
+            pitch,
+            ..test_camera()
+        };
+        let pixels = render(&g, &mut r, &m, camera, [640, 360]);
+        assert!(pixels.windows(2).any(|p| p[0] != p[1]));
+        image::save_buffer(
+            std::env::temp_dir().join(format!("purna_{name}.png")),
+            &pixels.concat(),
+            640,
+            360,
+            image::ExtendedColorType::Rgba8,
+        )
+        .unwrap();
+    }
+}

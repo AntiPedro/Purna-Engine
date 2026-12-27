@@ -842,10 +842,11 @@ impl Editor {
                         self.changed(result);
                     }
                     ui.horizontal_wrapped(|ui| {
-                        for (label, height, foam, speed, drag, spread) in [
-                            ("Pool", 0.08, 0.4, 7., 2., 0.),
-                            ("Lake", 0.55, 0.8, 11., 1., 1.),
-                            ("Ocean", 1.5, 1.8, 18., 0.85, 2.),
+                        for (label, height, foam, speed, drag, spread, current, visibility) in [
+                            ("Pool", 0.08, 0.4, 7., 2., 0., 0., 90.),
+                            ("Lake", 0.55, 0.8, 11., 1., 1., 0., 26.),
+                            ("River", 0.35, 1., 12., 1.5, 0., 5.5, 14.),
+                            ("Ocean", 1.5, 1.8, 18., 0.85, 2., 0.6, 22.),
                         ] {
                             if ui.button(tr(label)).clicked() {
                                 for (key, n) in [
@@ -854,6 +855,8 @@ impl Editor {
                                     ("RippleSpeed", speed),
                                     ("WaterDrag", drag),
                                     ("SpreadSpeed", spread),
+                                    ("CurrentSpeed", current),
+                                    ("UnderwaterVisibility", visibility),
                                 ] {
                                     let r = self.edit_selection(id, key, Value::Number(n));
                                     self.changed(r);

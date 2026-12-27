@@ -1269,3 +1269,16 @@ fn water_spread_parameters_are_scriptable() {
     );
     assert_eq!(play(src, 0.), ["3 9"]);
 }
+
+#[test]
+fn cpp_water_optics_and_direction() {
+    let src = cpp!(
+        r#"
+ auto w=make("Water");
+ w["CurrentDirection"]=90; w["CurrentSpeed"]=3;
+ w["WaveDirection"]=45; w["UnderwaterVisibility"]=14;
+ P(num(w,"CurrentDirection"),num(w,"CurrentSpeed"),num(w,"WaveDirection"),num(w,"UnderwaterVisibility"));
+ "#
+    );
+    assert_eq!(play(src, 0.), ["90 3 45 14"]);
+}

@@ -144,3 +144,12 @@ Water eklediğinde önce hafif, hareketli bir önizleme görürsün. Düzenlerke
 **Yüzdürme** için Anchored kapalı, Density değeri WaterDensity değerinden düşük bir Part bırak. WaveHeight ile ana dalga genliğini, WaveSpeed ile hızını ayarla. Ana dalgalar ve temas halkaları fizik ile ortaktır. İnce FFT ayrıntıları yalnızca görüntüyü etkiler.
 
 Windows'ta önce Vulkan denenir. Gerekirse PURNA_BACKEND=dx12 ortam değişkeniyle DirectX 12 öncelikli aç. Ayrıntılı su düzenleme sırasında da varsayılan olarak açık. Önizleme hemen görünür. Ayrıntılar hazırlanırken çalışmaya devam edebilirsin.
+
+### Su altı ve akıntı
+
+Su nesnesini seçip Özellikler bölümünden Nehir ayarını uygula. Play sırasında
+sabitlenmemiş hafif bir parçayı suya bırak. Akıntı hızı stud/s cinsindendir.
+Akıntı yönünde 0° dünya +X, 90° dünya +Z yönüdür. Dalga yönünü ayrıca
+ayarlayabilirsin. Su altı görüşünü düşürürsen kamera suya girdiğinde uzaktaki
+nesneler daha hızlı renk kaybeder. Akıntı su hacmi içindeki cisimleri taşır.
+Su yatağını araziden otomatik çıkarmaz.

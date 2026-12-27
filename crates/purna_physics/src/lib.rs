@@ -949,6 +949,7 @@ impl World {
                     n("RippleSpeed", 12.).clamp(0., 60.),
                     n("RippleDamping", 1.5).clamp(0., 10.),
                     purna_core::water::swell(d, id, d.water.seconds),
+                    Vector::from_array(purna_core::water::current(d, id)),
                 )
             })
             .collect();
@@ -1000,7 +1001,7 @@ impl World {
                 let side = |bit: u32| if i & bit == 0 { -0.5 } else { 0.5 };
                 let offset = Vector::new(half.x * side(1), half.y * side(2), half.z * side(4));
                 let p = pose * (local.center() + offset);
-                let Some(&(wid, water, density, resistance, _, speed, decay, swell)) =
+                let Some(&(wid, water, density, resistance, _, speed, decay, swell, current)) =
                     waters.iter().find(|(_, w, ..)| {
                         p.x >= w.mins.x
                             && p.x <= w.maxs.x
@@ -1023,7 +1024,7 @@ impl World {
                     * (3. - 2. * t))
                     .clamp(-span.y * 0.42, span.y * 0.42);
                 let sub = ((water.maxs.y + wave - p.y + r) / (2. * r)).clamp(0., 1.);
-                let v = rb.velocity_at_point(p);
+                let v = rb.velocity_at_point(p) - current;
                 let drag =
                     Vector::new(v.x * 1.1, v.y * 2.4, v.z * 1.1) * (mass * resistance * sub / 8.);
                 // Water is 1.5 here, so default parts float and dense materials still sink.
@@ -1052,11 +1053,16 @@ impl World {
                 }
             }
         }
-        let swimming = self
+        let water = self
             .sim
             .query_pipeline_with_filter(QueryFilter::default().exclude_rigid_body(body))
             .intersect_point(pose.translation)
-            .any(|(h, _)| d.class(self.ids[&h]) == Some(C::Water));
+            .filter_map(|(h, _)| self.ids.get(&h).copied())
+            .find(|id| self.water_ids.contains(id));
+        let swimming = water.is_some();
+        let current = water.map_or(Vector::ZERO, |id| {
+            Vector::from_array(purna_core::water::current(d, id))
+        });
         self.swimming = swimming;
         if self.jump && self.ground && !swimming {
             self.vertical = motion.jump_power;
@@ -1091,6 +1097,7 @@ impl World {
             let speed = if swimming { speed * 0.65 } else { speed };
             Vector::new(motion.dir[0], 0., motion.dir[1]).clamp_length_max(1.) * speed
                 + Vector::Y * self.vertical
+                + current
         };
         self.velocity = desired;
         let controller = KinematicCharacterController {
