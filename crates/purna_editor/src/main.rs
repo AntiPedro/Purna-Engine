@@ -504,7 +504,30 @@ impl Client for Studio {
         let ctx = egui::Context::default();
         theme::apply(&ctx, theme::is_light());
         let window = g.window.clone();
-        ctx.set_request_repaint_callback(move |_| window.request_redraw());
+        // Delayed egui requests (including autosave) must not turn an idle
+        // viewport into an uncapped redraw loop.
+        let (tx, rx) = std::sync::mpsc::channel::<std::time::Instant>();
+        let wake = std::sync::Arc::downgrade(&window);
+        std::thread::spawn(move || {
+            while let Ok(mut due) = rx.recv() {
+                while let Ok(next) =
+                    rx.recv_timeout(due.saturating_duration_since(std::time::Instant::now()))
+                {
+                    due = due.min(next);
+                }
+                let Some(window) = wake.upgrade() else {
+                    break;
+                };
+                window.request_redraw();
+            }
+        });
+        ctx.set_request_repaint_callback(move |request| {
+            if request.delay.is_zero() {
+                window.request_redraw();
+            } else if let Some(due) = std::time::Instant::now().checked_add(request.delay) {
+                let _ = tx.send(due);
+            }
+        });
         let mut renderer = egui_wgpu::Renderer::new(&g.device, g.format(), None, 1, false);
         let viewport = viewport::Viewport::new(&g.device, &mut renderer);
         let trace = trace::Trace::from_args()?;
@@ -578,6 +601,13 @@ impl Client for Studio {
         let gpu = v.metrics().and_then(|scene| scene.gpu_ms);
         let cpu = v.metrics().map(|scene| scene.cpu_ms);
         v.timing = self.trace.record(times, gpu, cpu)?;
+        let [start, acquired, drawn, end] = times;
+        v.frame_breakdown = [
+            (acquired - start).as_secs_f64() * 1000.,
+            self.trace.ui_ms,
+            self.trace.scene_ms,
+            (end - drawn).as_secs_f64() * 1000.,
+        ];
         if v.stats && v.profile {
             if let Some((_, ms)) = v.timing {
                 if v.samples.len() == 120 {

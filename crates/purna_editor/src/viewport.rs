@@ -5,6 +5,7 @@ pub(super) struct Viewport {
     pub camera: Camera,
     pub stats: bool,
     pub profile: bool,
+    pub frame_breakdown: [f64; 4],
     pub samples: std::collections::VecDeque<f64>,
     pub x4: bool,
     pub ocean_preview: bool,
@@ -294,6 +295,12 @@ impl Editor {
             let [drawn, total] = scene.cluster_triangles;
             let text = if total > 0 {
                 format!("{text}\nMesh triangles {drawn} / {total}")
+            } else {
+                text
+            };
+            let text = if v.profile {
+                let [acquire, ui_ms, scene_ms, present] = v.frame_breakdown;
+                format!("{text}\nAcquire {acquire:.1}  UI {ui_ms:.1}  Draw {scene_ms:.1}  Present {present:.1} ms")
             } else {
                 text
             };

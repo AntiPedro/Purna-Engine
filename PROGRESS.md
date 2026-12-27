@@ -705,3 +705,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Textures — stud tiling on blocks, UV angle and offsets, 8x anisotropic filtering, linear alpha-aware mip reduction. Recycle mesh buffers and compute batch keys once. CI only. No local FPS or GPU timing comparison.
 
 - Windows native open dialog for MeshPart and textures. Removed 16 MiB file and buffer gates, added WebP source mapping and integer glTF positions. CI fixture >16 MiB. Existing pixel, triangle and aggregate texture budgets retained. User model not uploaded.
+
+- GLB — KHR_texture_transform on base color UVs, removed 300k geometry caps, added project Textures copies and embedded material count. Dense cluster scan, delayed redraw scheduling and frame timing breakdown. CI only, actual user GPU unmeasured.

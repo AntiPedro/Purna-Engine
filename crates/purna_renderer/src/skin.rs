@@ -16,7 +16,11 @@ impl Skin {
         if geometry.is_empty()
             || geometry.len() != clip.influences.len()
             || !geometry.len().is_multiple_of(3)
-            || geometry.len() > 300000
+            || geometry.len() as u64 * 40 > u64::from(d.limits().max_storage_buffer_binding_size)
+            || std::mem::size_of_val(clip.influences.as_slice()) as u64
+                > u64::from(d.limits().max_storage_buffer_binding_size)
+            || (geometry.len() / 3).div_ceil(64)
+                > d.limits().max_compute_workgroups_per_dimension as usize
         {
             return Err("Mismatched skin geometry".into());
         }

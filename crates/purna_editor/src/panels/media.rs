@@ -204,7 +204,14 @@ impl Editor {
                     Some(Value::Text(s)) => s.clone(),
                     _ => String::new(),
                 };
-                ui.strong(format!("{} · PNG / JPG", tr("Texture")));
+                if let Some(asset) = self.model.asset(id).filter(|a| !a.textures.is_empty()) {
+                    ui.weak(format!(
+                        "{} · {}",
+                        tr("Model textures"),
+                        asset.textures.len()
+                    ));
+                }
+                ui.strong(format!("{} · PNG / JPG / WebP", tr("Texture")));
                 if ui
                     .add_sized(
                         [ui.available_width(), 27.],

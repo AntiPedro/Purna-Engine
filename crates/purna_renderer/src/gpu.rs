@@ -1380,6 +1380,7 @@ impl Renderer {
             let mut mesh_spans = std::collections::HashMap::new();
             let mut remaps = std::collections::HashMap::new();
             let mut selected = Vec::new();
+            let mut mask = Vec::new();
             self.cluster_triangles = [0; 2];
             let mut append = |list: Vec<usize>, scene: bool, clip: Mat4, pass: usize| {
                 let begin = batches.len();
@@ -1512,7 +1513,26 @@ impl Renderer {
                                     }
                                     // Restore source order for coplanar faces. Upload each used vertex
                                     // only once across the camera and all four shadow cascades.
-                                    selected.sort_unstable();
+                                    if selected.len() == count {
+                                        selected.clear();
+                                        selected.extend(0..count);
+                                    } else if selected.len() > count / 8 {
+                                        // Dense views: a linear scan avoids sorting many thousands
+                                        // of triangle IDs per shadow cascade and camera move.
+                                        mask.clear();
+                                        mask.resize(count, false);
+                                        for &tri in &selected {
+                                            mask[tri] = true;
+                                        }
+                                        selected.clear();
+                                        selected.extend(
+                                            mask.iter()
+                                                .enumerate()
+                                                .filter_map(|(i, &keep)| keep.then_some(i)),
+                                        );
+                                    } else {
+                                        selected.sort_unstable();
+                                    }
                                     let remap = remaps
                                         .entry(key)
                                         .or_insert_with(|| vec![u32::MAX; packed.vertices.len()]);

@@ -890,7 +890,7 @@ impl DataModel {
     }
     pub fn set_geometry(&mut self, id: InstanceId, v: Geometry) -> Result<(), CoreError> {
         if self.class(id) != Some(ClassName::MeshPart)
-            || v.len() > 300000
+            || v.len() > u32::MAX as usize
             || v.is_empty()
             || !v.len().is_multiple_of(3)
             || !v.iter().flatten().all(|x| x.is_finite())
@@ -1055,4 +1055,18 @@ fn part_texture_is_embedded_cloned_and_released_when_reassigned() {
     assert!(loaded.texture_image(part).is_none());
     loaded.end_edit().apply(&mut loaded);
     assert!(loaded.texture_image(part).is_some());
+}
+
+#[test]
+fn mesh_above_old_corner_limit_reopens() {
+    let mut m = DataModel::new();
+    let id = m
+        .create(ClassName::MeshPart, m.service(ClassName::Workspace))
+        .unwrap();
+    m.set_geometry(id, vec![[0.; 3]; 300_003].into()).unwrap();
+    let saved = DataModel::from_purna(&m.to_purna().unwrap()).unwrap();
+    let mesh = saved
+        .child(saved.service(ClassName::Workspace), "MeshPart")
+        .unwrap();
+    assert_eq!(saved.geometry(mesh).unwrap().len(), 300_003);
 }

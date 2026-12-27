@@ -6,7 +6,8 @@ use purna_core::asset::{
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
-const MAX: usize = 300_000;
+// Indices and section ranges in project files are u32.
+const MAX: usize = u32::MAX as usize;
 /// Triangle geometry normalized to unit bounds, with what its materials carried.
 pub struct Geometry {
     /// Unindexed local triangle vertices.
@@ -224,7 +225,7 @@ fn obj_soup(text: &str, root: Option<&Path>) -> Result<Soup, String> {
                     let corner = (vertex, uv.unwrap_or_default());
                     if let (Some(a), Some(b)) = (first, prev) {
                         if soup.positions.len() >= MAX {
-                            return Err("Over 100k triangles".into());
+                            return Err("Triangle indices exceed u32 range".into());
                         }
                         for (p, uv) in [a, b, corner] {
                             soup.positions.push(p);
@@ -267,7 +268,7 @@ fn read_document(bytes: &[u8]) -> Result<gltf::Gltf, String> {
         required.retain(|v| {
             !matches!(
                 v.as_str(),
-                Some("KHR_mesh_quantization" | "EXT_texture_webp")
+                Some("KHR_mesh_quantization" | "EXT_texture_webp" | "KHR_texture_transform")
             )
         });
     }
@@ -421,7 +422,7 @@ fn gltf_soup(bytes: &[u8], root: &Path) -> Result<Soup, String> {
                 .get(&gltf::Semantic::Positions)
                 .ok_or("Missing positions")?;
             if a.count() > MAX {
-                return Err("Over 300k vertices".into());
+                return Err("Vertex indices exceed u32 range".into());
             }
             if a.dimensions() != gltf::accessor::Dimensions::Vec3 {
                 return Err("Invalid position dimensions".into());
@@ -483,9 +484,22 @@ fn gltf_soup(bytes: &[u8], root: &Path) -> Result<Soup, String> {
             let source = prim.material();
             let material = source.pbr_metallic_roughness();
             let info = material.base_color_texture();
-            let coords: Option<Vec<[f32; 2]>> = reader
-                .read_tex_coords(info.as_ref().map_or(0, |i| i.tex_coord()))
-                .map(|c| c.into_f32().collect());
+            let mapping = info.as_ref().and_then(|i| i.texture_transform());
+            let set = mapping
+                .as_ref()
+                .and_then(|t| t.tex_coord())
+                .unwrap_or_else(|| info.as_ref().map_or(0, |i| i.tex_coord()));
+            let mut coords: Option<Vec<[f32; 2]>> =
+                reader.read_tex_coords(set).map(|c| c.into_f32().collect());
+            if let (Some(t), Some(uvs)) = (mapping, &mut coords) {
+                let [sx, sy] = t.scale();
+                let [ox, oy] = t.offset();
+                let (s, c) = t.rotation().sin_cos();
+                for uv in uvs {
+                    let [x, y] = *uv;
+                    *uv = [ox + c * sx * x - s * sy * y, oy + s * sx * x + c * sy * y];
+                }
+            }
             let mut section = Section::default();
             // Primitives without a material keep the plain defaults, not glTF's metallic ones.
             if source.index().is_some() {
@@ -502,12 +516,12 @@ fn gltf_soup(bytes: &[u8], root: &Path) -> Result<Soup, String> {
                 });
             }
             let indices: Vec<u32> = match reader.read_indices() {
-                Some(indices) => indices.into_u32().take(MAX + 1).collect(),
+                Some(indices) => indices.into_u32().collect(),
                 None => (0..positions.len() as u32).collect(),
             };
             let start = soup.positions.len();
-            if indices.len() % 3 != 0 || start + indices.len() > MAX {
-                return Err("Invalid glTF triangle count or over 100k triangles".into());
+            if indices.len() % 3 != 0 || indices.len() > MAX - start {
+                return Err("Invalid glTF triangle count".into());
             }
             for i in &indices {
                 soup.positions
@@ -845,4 +859,34 @@ fn large_glb_quantized_positions_and_webp_source() {
     let soup = gltf_soup(&glb, Path::new(".")).unwrap();
     assert_eq!(soup.positions[1], Vec3::new(100., 0., 0.));
     assert_eq!(soup.textures.len(), 1);
+}
+
+#[test]
+fn baked_texture_transform_expands_quantized_uvs() {
+    use base64::Engine;
+    let mut data = Vec::new();
+    for p in [[0f32, 0., 0.], [1., 0., 0.], [0., 1., 0.]] {
+        for x in p {
+            data.extend(x.to_le_bytes());
+        }
+    }
+    for v in [0u16, 0, 4096, 0, 0, 4096] {
+        data.extend(v.to_le_bytes());
+    }
+    let uri = format!(
+        "data:application/octet-stream;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(data)
+    );
+    let doc = serde_json::json!({
+    "asset":{"version":"2.0"},"extensionsRequired":["KHR_texture_transform"],
+    "buffers":[{"byteLength":48,"uri":uri}],
+    "bufferViews":[{"buffer":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":12}],
+    "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]},{"bufferView":1,"componentType":5123,"normalized":true,"count":3,"type":"VEC2"}],
+    "textures":[{"source":0}],"images":[{"uri":"missing.png"}],
+    "materials":[{"pbrMetallicRoughness":{"baseColorTexture":{"index":0,"extensions":{"KHR_texture_transform":{"scale":[16,16],"offset":[0.1,0.2]}}}}}],
+    "meshes":[{"primitives":[{"attributes":{"POSITION":0,"TEXCOORD_0":1},"material":0}]}]
+    });
+    let soup = gltf_soup(doc.to_string().as_bytes(), Path::new(".")).unwrap();
+    assert!((soup.uvs[1][0] - 1.1).abs() < 0.001);
+    assert!((soup.uvs[2][1] - 1.2).abs() < 0.001);
 }

@@ -193,6 +193,72 @@ fn copy_assets(scene: &str, from: &Path, to: &Path) -> Result<()> {
     }
     Ok(())
 }
+/// Portable projects retain embedded bytes. Publish editable copies beside the
+/// project, without overwriting unrelated images or following a folder symlink.
+fn publish_textures(m: &DataModel, dir: &Path) -> Result<()> {
+    let folder = dir.join("Textures");
+    let mut stack = vec![m.root()];
+    let mut seen = std::collections::HashSet::new();
+    while let Some(id) = stack.pop() {
+        stack.extend_from_slice(m.children(id));
+        let embedded = m.texture_image(id).into_iter();
+        let materials = m.asset(id).into_iter().flat_map(|a| a.textures.iter());
+        for image in embedded.chain(materials) {
+            if !seen.insert(std::sync::Arc::as_ptr(image)) {
+                continue;
+            }
+            fs::create_dir_all(&folder)?;
+            if folder.symlink_metadata()?.file_type().is_symlink() {
+                return Err("Textures must be a project directory".into());
+            }
+            let ext = if image.starts_with(b"RIFF") {
+                "webp"
+            } else if image.starts_with(&[255, 216]) {
+                "jpg"
+            } else {
+                "png"
+            };
+            let source = ["TextureId", "Texture", "ColorMap"]
+                .into_iter()
+                .find_map(|key| match m.property(id, key) {
+                    Some(Value::Text(s)) if !s.is_empty() => Path::new(s).file_stem()?.to_str(),
+                    _ => None,
+                });
+            let stem = source
+                .unwrap_or("material")
+                .chars()
+                .filter(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | ' '))
+                .take(64)
+                .collect::<String>();
+            let stem = if stem.is_empty() { "image" } else { &stem };
+            for n in 0..=10000 {
+                let name = if n == 0 {
+                    format!("{stem}.{ext}")
+                } else {
+                    format!("{stem}-{n}.{ext}")
+                };
+                let out = folder.join(name);
+                if let Ok(meta) = out.symlink_metadata() {
+                    if meta.is_file()
+                        && meta.len() == image.len() as u64
+                        && fs::read(&out)? == **image
+                    {
+                        break;
+                    }
+                    if n == 10000 {
+                        return Err("Too many conflicting texture names".into());
+                    }
+                    continue;
+                }
+                let mut temp = tempfile::NamedTempFile::new_in(&folder)?;
+                temp.write_all(image)?;
+                temp.persist_noclobber(out)?;
+                break;
+            }
+        }
+    }
+    Ok(())
+}
 fn atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     let parent = path
         .parent()
@@ -387,6 +453,7 @@ impl Editor {
             tmp.write_all(bytes)?;
             tmp.persist_noclobber(asset)?;
         }
+        publish_textures(&self.model, dir)?;
         atomic(path, data.as_bytes())?;
         self.clear_backup();
         self.mark_saved();
@@ -853,5 +920,23 @@ fn bundle_includes_only_referenced_local_media() -> Result<()> {
     assert_eq!(fs::read(folder.path().join("coin.wav"))?, [1, 2, 3]);
     assert!(folder.path().join("texture.PNG").exists());
     assert!(!folder.path().join("private.wav").exists());
+    Ok(())
+}
+
+#[test]
+fn texture_folder_preserves_conflicting_files_and_reuses_identical_images() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut m = DataModel::new();
+    let id = m.create(C::Part, m.service(C::Workspace))?;
+    m.set_property(id, "TextureId", Value::Text("tile.png".into()))?;
+    m.set_texture_image(id, vec![1, 2, 3].into())?;
+    let folder = dir.path().join("Textures");
+    fs::create_dir(&folder)?;
+    fs::write(folder.join("tile.png"), [4])?;
+    publish_textures(&m, dir.path())?;
+    publish_textures(&m, dir.path())?;
+    assert_eq!(fs::read(folder.join("tile.png"))?, [4]);
+    assert_eq!(fs::read(folder.join("tile-1.png"))?, [1, 2, 3]);
+    assert_eq!(fs::read_dir(folder)?.count(), 2);
     Ok(())
 }

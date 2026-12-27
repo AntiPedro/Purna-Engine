@@ -241,6 +241,7 @@ pub fn tr(key: &str) -> &str {
         "Zero uses UVs. Positive values tile block faces in studs." => {
             "0 UV kullanır. Pozitif değer blok yüzeylerindeki karo boyutunu stud olarak belirler."
         }
+        "Model textures" => "Model dokuları",
         "TextureRotation" => "Doku açısı",
         "TextureOffsetU" => "Yatay kaydırma",
         "TextureOffsetV" => "Dikey kaydırma",
