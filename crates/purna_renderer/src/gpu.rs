@@ -216,7 +216,21 @@ impl Packed {
                 } else {
                     v.uv
                 };
-                v.uv = std::array::from_fn(|i| uv[i] * map.repeat[i] + map.offset[i]);
+                let uv = if let Some([x, y, z]) = map.tiles {
+                    let span = match side {
+                        0 => [z, y],
+                        1 => [x, z],
+                        _ => [x, y],
+                    };
+                    let uv = box_uv(v.p, v.n);
+                    [uv[0] * span[0], uv[1] * span[1]]
+                } else {
+                    uv
+                };
+                let [s, c] = map.rotation;
+                let [x, y] = uv.map(|v| v - 0.5);
+                let turned = [x * c - y * s + 0.5, x * s + y * c + 0.5];
+                v.uv = std::array::from_fn(|i| turned[i] * map.repeat[i] + map.offset[i]);
                 v.color = map.tint.map(byte);
                 v.extra = [
                     layer,
@@ -491,7 +505,7 @@ struct Prepared {
     index_data: Vec<u32>,
     object_groups: [BindGroup; 2],
     bytes: Vec<u8>,
-    mesh_bytes: Vec<u8>,
+    mesh_vertices: Vec<Vertex>,
     batches: Vec<(std::ops::Range<u32>, std::ops::Range<u32>)>,
     shadow_ranges: [std::ops::Range<usize>; 4],
     scene_end: usize,
@@ -767,6 +781,7 @@ impl Renderer {
             mag_filter: FilterMode::Linear,
             min_filter: FilterMode::Linear,
             mipmap_filter: FilterMode::Linear,
+            anisotropy_clamp: 8,
             ..Default::default()
         });
         let group = d.create_bind_group(&BindGroupDescriptor {
@@ -1319,23 +1334,26 @@ impl Renderer {
                         .as_ref()
                         .is_some_and(|a| a.rig.is_some())
             };
-            let batch_key = |i: usize| {
-                (
-                    if model.water.flows.contains_key(&world.ids[i]) {
-                        usize::MAX - 1 - i
-                    } else if world.materials[i] == 100. {
-                        usize::MAX
-                    } else {
-                        world.shapes[i]
-                    },
-                    levels[i],
-                    world.looks[i].key(),
-                    world.geometry[i]
-                        .as_ref()
-                        .map_or(0, |g| std::sync::Arc::as_ptr(g) as usize),
-                    clustered(i).then_some(i),
-                )
-            };
+            let batch_keys: Vec<_> = (0..world.ids.len())
+                .map(|i| {
+                    (
+                        if model.water.flows.contains_key(&world.ids[i]) {
+                            usize::MAX - 1 - i
+                        } else if world.materials[i] == 100. {
+                            usize::MAX
+                        } else {
+                            world.shapes[i]
+                        },
+                        levels[i],
+                        world.looks[i].key(),
+                        world.geometry[i]
+                            .as_ref()
+                            .map_or(0, |g| std::sync::Arc::as_ptr(g) as usize),
+                        clustered(i).then_some(i),
+                    )
+                })
+                .collect();
+            let batch_key = |i: usize| batch_keys[i];
             let distance = |i: usize| {
                 world.transforms[i]
                     .w_axis
@@ -1389,7 +1407,7 @@ impl Renderer {
                                     geometry.map_or(world.shapes[i], |g| {
                                         std::sync::Arc::as_ptr(g) as usize
                                     }),
-                                    look.key(),
+                                    current.2,
                                     current.1,
                                 );
                                 let cached = self.packed.get(&key).map(|e| e.1.clone());
@@ -1616,7 +1634,7 @@ impl Renderer {
                     })
                 })
             };
-            if old.is_none_or(|p| p.mesh_bytes != data) {
+            if old.is_none_or(|p| bytemuck::cast_slice::<Vertex, u8>(&p.mesh_vertices) != data) {
                 q.write_buffer(&buffer, 0, data);
             }
             if let Some(p) = old.filter(|p| p.bytes.len() == inst.len()) {
@@ -1663,6 +1681,12 @@ impl Renderer {
             self.packed.retain(|key, (g, _)| {
                 (streaming.is_none() && g.is_none()) || resident.contains(key)
             });
+            let previous = self
+                .prepared
+                .take()
+                .map(|p| p.mesh_vertices)
+                .unwrap_or_default();
+            let mesh_vertices = std::mem::replace(&mut self.vertices, previous);
             self.prepared = Some(Prepared {
                 skin_offset,
                 indirect,
@@ -1675,7 +1699,7 @@ impl Renderer {
                 shadow_ranges,
                 scene_end,
                 shadows_dirty,
-                mesh_bytes: data.to_vec(),
+                mesh_vertices,
                 batches,
                 transparent,
             });

@@ -449,6 +449,28 @@ impl Editor {
 fn edit_value(ui: &mut Ui, name: &str, kind: &PropKind, value: &mut Value) -> bool {
     match (kind, value) {
         (PropKind::Bool(_), Value::Bool(b)) => kit::switch(ui, b).changed(),
+        (PropKind::Number(_), Value::Number(n)) if name == "TextureTileSize" => ui
+            .add(
+                egui::DragValue::new(n)
+                    .speed(0.05)
+                    .range(0.0..=10000.)
+                    .suffix(" stud"),
+            )
+            .on_hover_text(tr(
+                "Zero uses UVs. Positive values tile block faces in studs.",
+            ))
+            .changed(),
+        (PropKind::Number(_), Value::Number(n)) if name == "TextureRotation" => ui
+            .add(egui::DragValue::new(n).speed(0.5).suffix("°"))
+            .changed(),
+        (PropKind::Number(_), Value::Number(n))
+            if matches!(
+                name,
+                "TextureOffsetU" | "TextureOffsetV" | "TextureRepeatU" | "TextureRepeatV"
+            ) =>
+        {
+            ui.add(egui::DragValue::new(n).speed(0.01)).changed()
+        }
         (PropKind::Number(_), Value::Number(n))
             if matches!(name, "IndirectSamples" | "ReflectionSamples") =>
         {

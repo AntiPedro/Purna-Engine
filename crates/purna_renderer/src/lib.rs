@@ -164,6 +164,8 @@ struct SurfaceMap {
     image: Option<std::sync::Arc<Vec<u8>>>,
     face: Option<usize>,
     repeat: [f32; 2],
+    rotation: [f32; 2],
+    tiles: Option<[f32; 3]>,
     offset: [f32; 2],
     tint: [f32; 4],
     overlay: bool,
@@ -193,7 +195,17 @@ impl SurfaceMap {
             gui::number(m, id, "TextureRepeatU", 1.),
             gui::number(m, id, "TextureRepeatV", 1.),
         ];
-        let mut offset = [0.; 2];
+        let mut offset = [
+            gui::number(m, id, "TextureOffsetU", 0.),
+            gui::number(m, id, "TextureOffsetV", 0.),
+        ];
+        let (sin, cos) = gui::number(m, id, "TextureRotation", 0.)
+            .to_radians()
+            .sin_cos();
+        let tile = gui::number(m, id, "TextureTileSize", 0.);
+        let tiles =
+            (tile > 0. && m.class(id) == Some(C::Part) && gui::choice(m, id, "Shape", 0) == 0)
+                .then(|| gui::vector(m, id, "Size").map(|s| s.abs() / tile.max(0.01)));
         if m.class(id) == Some(C::Texture) {
             let [x, y, z] = gui::vector(m, m.parent(id)?, "Size").map(f32::abs);
             let spans = match face? % 3 {
@@ -218,6 +230,8 @@ impl SurfaceMap {
             image: m.texture_image(id).cloned(),
             face,
             repeat,
+            rotation: [sin, cos],
+            tiles,
             offset,
             tint,
             overlay: key != "ColorMap" || m.property(id, "AlphaMode") == Some(&Enum(0)),
@@ -250,6 +264,8 @@ impl Look {
             map.image.as_ref().map(std::sync::Arc::as_ptr).hash(&mut h);
             map.face.hash(&mut h);
             map.repeat.map(f32::to_bits).hash(&mut h);
+            map.rotation.map(f32::to_bits).hash(&mut h);
+            map.tiles.map(|v| v.map(f32::to_bits)).hash(&mut h);
             map.offset.map(f32::to_bits).hash(&mut h);
             map.tint.map(f32::to_bits).hash(&mut h);
             map.overlay.hash(&mut h);

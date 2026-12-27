@@ -971,3 +971,41 @@ fn mesh_clusters_keep_pixels_and_reduce_visible_triangles() {
         assert!(r.submitted[1] < total, "{} / {}", r.submitted[1], total);
     }
 }
+
+#[test]
+fn project_texture_rotation_and_offset_refresh_cached_mesh() {
+    let Some(g) = gpu() else { return };
+    let mut m = empty_scene();
+    let id = red_part(&mut m, C::Part, [0., 0., 6.], [6., 6., 1.]);
+    m.set_property(id, "Color", Value::Color3([1.; 3])).unwrap();
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    image::RgbaImage::from_fn(32, 32, |x, _| {
+        if x < 16 {
+            image::Rgba([255, 0, 0, 255])
+        } else {
+            image::Rgba([0, 255, 0, 255])
+        }
+    })
+    .write_to(&mut bytes, image::ImageFormat::Png)
+    .unwrap();
+    m.set_property(id, "TextureId", Value::Text("split.png".into()))
+        .unwrap();
+    m.set_texture_image(id, bytes.into_inner().into()).unwrap();
+    let mut r = Renderer::new(&g.d);
+    let mut frame = |m: &DataModel| render(&g, &mut r, m, test_camera(), [96, 64]);
+    let original = frame(&m);
+    m.set_property(id, "TextureRotation", Value::Number(90.))
+        .unwrap();
+    let rotated = frame(&m);
+    let changes = |a: &[[u8; 4]], b: &[[u8; 4]]| {
+        a.iter()
+            .zip(b)
+            .filter(|(x, y)| red(**x) != red(**y))
+            .count()
+    };
+    assert!(changes(&original, &rotated) > 300);
+    m.set_property(id, "TextureOffsetU", Value::Number(0.5))
+        .unwrap();
+    let saved = DataModel::from_purna(&m.to_purna().unwrap()).unwrap();
+    assert!(changes(&rotated, &frame(&saved)) > 300);
+}

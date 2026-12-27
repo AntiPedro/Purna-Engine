@@ -238,6 +238,13 @@ pub fn tr(key: &str) -> &str {
         "Use model dimensions" => "Modelin boyutunu kullan",
         "TextureId" => "Doku dosyası",
         "TextureRepeatU" => "Yatay tekrar",
+        "Zero uses UVs. Positive values tile block faces in studs." => {
+            "0 UV kullanır. Pozitif değer blok yüzeylerindeki karo boyutunu stud olarak belirler."
+        }
+        "TextureRotation" => "Doku açısı",
+        "TextureOffsetU" => "Yatay kaydırma",
+        "TextureOffsetV" => "Dikey kaydırma",
+        "TextureTileSize" => "Doku karo boyutu",
         "TextureRepeatV" => "Dikey tekrar",
         "Camera animation" => "Kamera animasyonu",
         "Record viewport camera" => "Görünüm kamerasını kaydet",

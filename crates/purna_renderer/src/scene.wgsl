@@ -183,7 +183,8 @@ fn reflected_light(pos:vec3f,dir:vec3f,blur:f32)->vec3f {
     let line=abs(fract(uv+0.5)-0.5)/width;
     let mask=(1.-smoothstep(0.,0.8,min(line.x,line.y)))*(1.-smoothstep(24.,85.,distance(grid_pos,s.eye.xyz)))*s.eye.w;
     let footprint=max(length(dpdx(v.world)),length(dpdy(v.world)));
-    let lod=log2(max(1.,footprint*16.));
+    let dx=dpdx(v.world)/8.;
+    let dy=dpdy(v.world)/8.;
     // Derivatives must be taken in uniform control flow.
     let du=dpdx(v.uv);
     let dv=dpdy(v.uv);
@@ -246,8 +247,10 @@ fn reflected_light(pos:vec3f,dir:vec3f,blur:f32)->vec3f {
         base=textureLoad(atlas,vec2i(0),layer,0);
         surface=textureLoad(atlas,vec2i(0),layer+1,0);
     } else {
-        base=textureSampleLevel(atlas,repeat_uv,material_uv,layer,lod);
-        surface=textureSampleLevel(atlas,repeat_uv,material_uv,layer+1,lod);
+        let gx=vec2f(dot(dx,tangent),dot(dx,bitangent));
+        let gy=vec2f(dot(dy,tangent),dot(dy,bitangent));
+        base=textureSampleGrad(atlas,repeat_uv,material_uv,layer,gx,gy);
+        surface=textureSampleGrad(atlas,repeat_uv,material_uv,layer+1,gx,gy);
     }
     let own=(v.extra.w&1u)!=0u;
     var alpha=v.tint.a;

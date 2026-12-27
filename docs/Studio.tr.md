@@ -181,3 +181,7 @@ Lighting → Yüksek ayarı 5 yönden ışık toplar. Açık renkli bir duvarın
 
 ### Darbeyle kırılan blok
 Boş bir Part oluştur, şekli Block olarak bırak. Boyutunu 2 × 2 × 2, yüksekliğini 8 ve Davranış → Kırılma eşiği değerini 1 yap. Sabitlemeyi kapatıp Play'e bas. Zemine çarpınca sekiz parça oluşur. C++ içinde `part["BreakImpulse"] = 1;` aynı ayarı yapar. Eşik 0 iken kırılma kapalıdır. Her kenar en az 0,1 stud olmalı. Alt nesnesi olan, özel geometrili veya Archivable kapalı bloklar kırılmaz.
+
+### Blok ve model dokuları
+
+Part üzerine bir görsel ata. Görünüm → Doku karo boyutu değerini 4 yaparsan düz blokta 4 stud başına bir karo düşer. Bloğu uzattığında karo boyutu sabit kalır. 0 değeri mevcut UV koordinatlarını korur. MeshPart kendi UV haritasını kullanır. Doku açısı derece, yatay ve dikey kaydırma karo birimindedir. C++ üzerinden `part["TextureTileSize"]=4;`, `part["TextureRotation"]=90;`, `part["TextureOffsetU"]=0.5;` ve `part["TextureOffsetV"]=0.25;` kullanabilirsin.

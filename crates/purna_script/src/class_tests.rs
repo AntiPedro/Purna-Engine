@@ -1329,3 +1329,12 @@ fn cpp_part_break_impulse() {
     let src = cpp!(r#"auto p=make("Part"); p["BreakImpulse"]=25; P(num(p,"BreakImpulse"));"#);
     assert_eq!(play(src, 0.), ["25"]);
 }
+
+#[test]
+fn cpp_texture_mapping_controls() {
+    let src = cpp!(
+        r#"auto p=make("Part");p["TextureRotation"]=90;p["TextureTileSize"]=4;p["TextureOffsetU"]=1;p["TextureOffsetV"]=2;
+ P(num(p,"TextureRotation"),num(p,"TextureTileSize"),num(p,"TextureOffsetU"),num(p,"TextureOffsetV"));"#
+    );
+    assert_eq!(play(src, 0.), ["90 4 1 2"]);
+}

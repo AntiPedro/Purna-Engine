@@ -24,6 +24,46 @@ pub(super) struct Textures {
     files: HashMap<String, Option<Image>>,
 }
 
+/// Box-filter in linear light, weighting RGB by coverage to avoid dark halos.
+fn half_size(src: &image::RgbaImage) -> image::RgbaImage {
+    use std::sync::LazyLock;
+    static LINEAR: LazyLock<[f32; 256]> = LazyLock::new(|| {
+        std::array::from_fn(|i| {
+            let v = i as f32 / 255.;
+            if v <= 0.04045 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        })
+    });
+    static SRGB: LazyLock<[u8; 4097]> = LazyLock::new(|| {
+        std::array::from_fn(|i| {
+            let v = i as f32 / 4096.;
+            let s = if v <= 0.0031308 {
+                v * 12.92
+            } else {
+                1.055 * v.powf(1. / 2.4) - 0.055
+            };
+            (s * 255.).round() as u8
+        })
+    });
+    image::RgbaImage::from_fn(src.width() / 2, src.height() / 2, |x, y| {
+        let mut sum = [0.; 3];
+        let mut alpha = 0u32;
+        for j in 0..2 {
+            for i in 0..2 {
+                let pixel = src.get_pixel(x * 2 + i, y * 2 + j);
+                alpha += u32::from(pixel[3]);
+                for c in 0..3 {
+                    sum[c] += LINEAR[pixel[c] as usize] * f32::from(pixel[3]);
+                }
+            }
+        }
+        let [r, g, b] = sum.map(|v| SRGB[(v * 4096. / alpha.max(1) as f32).round() as usize]);
+        image::Rgba([r, g, b, ((alpha + 2) / 4) as u8])
+    })
+}
 fn array(d: &Device, layers: u32) -> Texture {
     d.create_texture(&TextureDescriptor {
         label: Some("model textures"),
@@ -80,6 +120,7 @@ impl Textures {
             mag_filter: FilterMode::Linear,
             min_filter: FilterMode::Linear,
             mipmap_filter: FilterMode::Linear,
+            anisotropy_clamp: 8,
             ..Default::default()
         });
         let texture = array(d, 1);
@@ -129,13 +170,13 @@ impl Textures {
         if let Some((_, layer)) = self.layers.get(&key) {
             return *layer;
         }
+        if self.used >= MAX_LAYERS {
+            return 0;
+        }
         let Ok(decoded) = image::load_from_memory(bytes) else {
             self.layers.insert(key, (bytes.clone(), 0));
             return 0;
         };
-        if self.used >= MAX_LAYERS {
-            return 0;
-        }
         if self.used >= self.texture.depth_or_array_layers() {
             self.grow(d, q, (self.used * 2).min(MAX_LAYERS));
         }
@@ -148,12 +189,7 @@ impl Textures {
         for mip in 0..LEVELS {
             let side = (SIDE >> mip).max(1);
             if mip > 0 {
-                level = image::imageops::resize(
-                    &level,
-                    side,
-                    side,
-                    image::imageops::FilterType::Triangle,
-                );
+                level = half_size(&level);
             }
             q.write_texture(
                 TexelCopyTextureInfo {
@@ -204,4 +240,17 @@ impl Textures {
         self.texture = next;
         self.group = bind(d, &self.layout, &self.texture, &self.sampler);
     }
+}
+
+#[test]
+fn project_texture_mips_keep_linear_brightness_and_transparent_edges() {
+    let mut src = image::RgbaImage::from_pixel(2, 2, image::Rgba([0, 0, 0, 255]));
+    for x in 0..2 {
+        src.put_pixel(x, 0, image::Rgba([255; 4]));
+    }
+    assert_eq!(half_size(&src).get_pixel(0, 0).0, [188, 188, 188, 255]);
+    for x in 0..2 {
+        src.put_pixel(x, 1, image::Rgba([255, 0, 0, 0]));
+    }
+    assert_eq!(half_size(&src).get_pixel(0, 0).0, [255, 255, 255, 128]);
 }
