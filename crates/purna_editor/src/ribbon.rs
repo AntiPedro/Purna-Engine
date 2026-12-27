@@ -829,22 +829,7 @@ if ui.button(tr("Run Benchmark")).clicked(){match std::env::current_exe().and_th
                         ),
                     );
                     dot(ui);
-                    let ws = self.model.service(C::Workspace);
-                    if self.viewport.tree != self.model.tree_revision() {
-                        self.viewport.tree = self.model.tree_revision();
-                        self.viewport.parts = parts(&self.model, ws);
-                        self.viewport.markers.clear();
-                        let mut stack = vec![ws];
-                        while let Some(id) = stack.pop() {
-                            stack.extend_from_slice(self.model.children(id));
-                            if matches!(
-                                self.model.class(id),
-                                Some(C::Camera | C::SpawnLocation | C::SpotLight | C::PointLight)
-                            ) {
-                                self.viewport.markers.push(id);
-                            }
-                        }
-                    }
+                    self.viewport.refresh_counts(&self.model);
                     note(ui, format!("{} parts", self.viewport.parts));
                     dot(ui);
                     let [x, y, z] = self.viewport.camera.eye.to_array();
@@ -910,13 +895,57 @@ fn dot(ui: &mut Ui) {
     ui.painter()
         .circle_filled(rect.center(), 1.5, theme::pal().line);
 }
-fn parts(m: &DataModel, id: InstanceId) -> usize {
-    m.children(id)
-        .iter()
-        .map(|&child| {
-            usize::from(m.class(child).is_some_and(|c| c.is_base_part())) + parts(m, child)
-        })
-        .sum()
+impl viewport::Viewport {
+    fn refresh_counts(&mut self, model: &DataModel) {
+        if self.tree == model.tree_revision() {
+            return;
+        }
+        let ws = model.service(C::Workspace);
+        let children = model.children(ws);
+        if model.only_part_appends_since(self.tree) && children.len() >= self.workspace_children {
+            self.parts += children.len() - self.workspace_children;
+        } else {
+            self.parts = 0;
+            self.markers.clear();
+            let mut stack = vec![ws];
+            while let Some(id) = stack.pop() {
+                stack.extend_from_slice(model.children(id));
+                let class = model.class(id);
+                self.parts += usize::from(class.is_some_and(|c| c.is_base_part()));
+                if matches!(
+                    class,
+                    Some(C::Camera | C::SpawnLocation | C::SpotLight | C::PointLight)
+                ) {
+                    self.markers.push(id);
+                }
+            }
+        }
+        self.workspace_children = children.len();
+        self.tree = model.tree_revision();
+    }
+}
+
+#[test]
+fn appended_parts_do_not_lose_nested_markers() -> Result<()> {
+    let mut m = DataModel::new();
+    let ws = m.service(C::Workspace);
+    let group = m.create(C::Model, ws)?;
+    let part = m.create(C::Part, group)?;
+    let light = m.create(C::PointLight, part)?;
+    let mut view = viewport::Viewport::default();
+    view.refresh_counts(&m);
+    let initial = view.parts;
+    for _ in 0..1000 {
+        m.create(C::Part, ws)?;
+    }
+    view.refresh_counts(&m);
+    assert_eq!(view.parts, initial + 1000);
+    assert!(view.markers.contains(&light));
+    m.destroy(group)?;
+    view.refresh_counts(&m);
+    assert_eq!(view.parts, initial + 999);
+    assert!(!view.markers.contains(&light));
+    Ok(())
 }
 #[cfg(test)]
 mod tests {

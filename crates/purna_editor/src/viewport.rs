@@ -15,7 +15,11 @@ pub(super) struct Viewport {
     pub no_shadows: bool,
     pub size: Option<[u32; 2]>,
     pub(super) scene: Option<(Renderer, egui::TextureId)>,
-    pub timing: Option<(f64, f64)>,
+    timing: Option<(f64, f64)>,
+    meter: trace::FrameMeter,
+    meter_mode: (bool, bool, bool),
+    stats_text: String,
+    pub workspace_children: usize,
     cpu: f32,
     pub parts: usize,
     pub tree: u64,
@@ -38,7 +42,62 @@ fn profiler_distinguishes_one_spike_from_typical_frames() {
     history[5] = 120.;
     assert_eq!(summary_ms(&history), (10., 120.));
 }
+#[test]
+fn history_retains_raw_spikes_between_meter_updates() {
+    let mut v = Viewport {
+        stats: true,
+        profile: true,
+        ..Default::default()
+    };
+    let start = std::time::Instant::now();
+    v.record_frame(start, None, false);
+    for i in 1..=100 {
+        let active = if i == 51 { 75. } else { 2. };
+        v.record_frame(
+            start + std::time::Duration::from_millis(i * 10 + if i >= 51 { 70 } else { 0 }),
+            Some(active),
+            false,
+        );
+    }
+    assert_eq!(v.samples.len(), 100);
+    assert_eq!(summary_ms(&v.samples), (2., 75.));
+    assert!(v.timing.unwrap().0 < 100.);
+    v.record_frame(start + std::time::Duration::from_secs(2), Some(4.), true);
+    assert_eq!(v.samples.len(), 1);
+    assert!(v.timing.is_none());
+}
+
 impl Viewport {
+    pub(super) fn record_frame(
+        &mut self,
+        end: std::time::Instant,
+        active: Option<f64>,
+        playing: bool,
+    ) {
+        let mode = (playing, self.profile, self.stats);
+        if mode != self.meter_mode {
+            self.meter_mode = mode;
+            self.meter = Default::default();
+            self.timing = None;
+            self.stats_text.clear();
+            self.samples.clear();
+        }
+        if let Some(reading) = self.meter.sample(end, active.unwrap_or(0.)) {
+            self.timing = Some(reading);
+            self.stats_text.clear();
+        }
+        if self.stats && self.profile {
+            if let Some(ms) = active {
+                if self.samples.len() == 120 {
+                    self.samples.pop_front();
+                }
+                self.samples.push_back(ms);
+            }
+        } else {
+            self.samples.clear();
+        }
+    }
+
     pub fn pick(&mut self, model: &DataModel, eye: Vec3, dir: Vec3) -> Option<(InstanceId, f32)> {
         self.scene.as_mut()?.0.pick(model, eye, dir)
     }
@@ -244,77 +303,88 @@ impl Editor {
         }
         if v.stats && !self.full_play {
             let p = theme::pal();
-            let ms = scene
-                .gpu_ms
-                .map_or_else(|| "yok".to_owned(), |t| format!("{t:.2} ms"));
-            let text = format!(
-                "{}  CPU {:.2} ms  GPU {ms}\n{} parts  {} draws  {} triangles\n{}",
-                v.timing.map_or_else(
-                    || "FPS — • — ms".to_owned(),
-                    |(fps, ms)| format!("FPS {fps:.1} • active {ms:.2} ms")
-                ),
-                v.cpu,
-                v.parts,
-                scene.submitted[0],
-                scene.submitted[1],
-                scene.passes.map_or(String::new(), |[a, b]| format!(
-                    "Shadow {a:.2}  Scene {b:.2} ms"
-                ))
-            );
-            let text = if let Some(play) = &self.play {
-                let [physics, other] = play.sim.frame_ms;
-                format!("{text}\nPhysics {physics:.2} ms  Other sim {other:.2} ms")
-            } else {
-                text
-            };
-            let text = if !self.model.water.flows.is_empty() {
-                let cells = self
-                    .model
-                    .water
-                    .flows
-                    .values()
-                    .map(|g| g.depth.iter().filter(|&&d| d > 0.002).count())
-                    .sum::<usize>();
-                let volume = self
-                    .model
-                    .water
-                    .flows
-                    .values()
-                    .map(|g| g.volume())
-                    .sum::<f32>();
-                format!(
-                    "{text}\n{} {:.2} ms  {} {cells}  {} {volume:.1} stud³",
-                    tr("TerrainFlow"),
-                    self.model.water.flow_ms,
-                    tr("Wet cells"),
-                    tr("Water volume")
-                )
-            } else {
-                text
-            };
-            let [drawn, total] = scene.cluster_triangles;
-            let text = if total > 0 {
-                format!("{text}\nMesh triangles {drawn} / {total}")
-            } else {
-                text
-            };
-            let text = if v.profile {
-                let [acquire, ui_ms, scene_ms, present] = v.frame_breakdown;
-                format!("{text}\nAcquire {acquire:.1}  UI {ui_ms:.1}  Draw {scene_ms:.1}  Present {present:.1} ms")
-            } else {
-                text
-            };
             let graph = v.profile && !v.samples.is_empty();
-            let text = if graph {
-                let (p95, peak) = summary_ms(&v.samples);
-                format!(
-                    "{text}\nActive · {} frames  P95 {p95:.1}  Max {peak:.1} ms",
-                    v.samples.len()
-                )
-            } else {
-                text
-            };
-            let galley = painter.layout(text, theme::mono(12.), p.fg, f32::INFINITY);
+            if v.stats_text.is_empty() {
+                let ms = scene
+                    .gpu_ms
+                    .map_or_else(|| "yok".to_owned(), |t| format!("{t:.2} ms"));
+                let text = format!(
+                    "{}  CPU {:.2} ms  GPU {ms}\n{} parts  {} draws  {} triangles\n{}",
+                    v.timing.map_or_else(
+                        || "FPS — • — ms".to_owned(),
+                        |(fps, ms)| format!("FPS {fps:.1} • active {ms:.2} ms")
+                    ),
+                    v.cpu,
+                    v.parts,
+                    scene.submitted[0],
+                    scene.submitted[1],
+                    scene.passes.map_or(String::new(), |[a, b]| format!(
+                        "Shadow {a:.2}  Scene {b:.2} ms"
+                    ))
+                );
+                let text = if let Some(play) = &self.play {
+                    let [physics, other] = play.sim.frame_ms;
+                    let text = format!("{text}\nPhysics {physics:.2} ms  Other sim {other:.2} ms");
+                    if v.profile {
+                        let [sync, control, solver, contacts, publish, client, server, post, events] =
+                            play.sim.phase_ms;
+                        format!("{text}\nSync {sync:.1}  Control {control:.1}  Solver {solver:.1}  Contacts {contacts:.1} ms\nWrite {publish:.1}  Scripts {:.1}  Post {post:.1}  Events {events:.1} ms",client+server)
+                    } else {
+                        text
+                    }
+                } else {
+                    text
+                };
+                let text = if !self.model.water.flows.is_empty() {
+                    let cells = self
+                        .model
+                        .water
+                        .flows
+                        .values()
+                        .map(|g| g.depth.iter().filter(|&&d| d > 0.002).count())
+                        .sum::<usize>();
+                    let volume = self
+                        .model
+                        .water
+                        .flows
+                        .values()
+                        .map(|g| g.volume())
+                        .sum::<f32>();
+                    format!(
+                        "{text}\n{} {:.2} ms  {} {cells}  {} {volume:.1} stud³",
+                        tr("TerrainFlow"),
+                        self.model.water.flow_ms,
+                        tr("Wet cells"),
+                        tr("Water volume")
+                    )
+                } else {
+                    text
+                };
+                let [drawn, total] = scene.cluster_triangles;
+                let text = if total > 0 {
+                    format!("{text}\nMesh triangles {drawn} / {total}")
+                } else {
+                    text
+                };
+                let text = if v.profile {
+                    let [acquire, ui_ms, scene_ms, present] = v.frame_breakdown;
+                    format!("{text}\nAcquire {acquire:.1}  UI {ui_ms:.1}  Draw {scene_ms:.1}  Present {present:.1} ms")
+                } else {
+                    text
+                };
+                let text = if graph {
+                    let (p95, peak) = summary_ms(&v.samples);
+                    format!(
+                        "{text}\nActive · {} frames  P95 {p95:.1}  Max {peak:.1} ms",
+                        v.samples.len()
+                    )
+                } else {
+                    text
+                };
+                v.stats_text = text;
+            }
+            let galley =
+                painter.layout(v.stats_text.clone(), theme::mono(12.), p.fg, f32::INFINITY);
             let card = egui::Rect::from_min_size(
                 egui::pos2(rect.right() - 12. - galley.size().x - 24., rect.top() + 12.),
                 galley.size() + egui::vec2(24., if graph { 54. } else { 18. }),

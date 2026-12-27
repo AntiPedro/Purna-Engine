@@ -603,7 +603,7 @@ impl Client for Studio {
         let v = &mut self.editor.viewport;
         let gpu = v.metrics().and_then(|scene| scene.gpu_ms);
         let cpu = v.metrics().map(|scene| scene.cpu_ms);
-        v.timing = self.trace.record(times, gpu, cpu)?;
+        let raw = self.trace.record(times, gpu, cpu)?;
         let [start, acquired, drawn, end] = times;
         v.frame_breakdown = [
             (acquired - start).as_secs_f64() * 1000.,
@@ -611,16 +611,7 @@ impl Client for Studio {
             self.trace.scene_ms,
             (end - drawn).as_secs_f64() * 1000.,
         ];
-        if v.stats && v.profile {
-            if let Some((_, ms)) = v.timing {
-                if v.samples.len() == 120 {
-                    v.samples.pop_front();
-                }
-                v.samples.push_back(ms);
-            }
-        } else {
-            v.samples.clear();
-        }
+        v.record_frame(end, raw.map(|(_, ms)| ms), self.editor.play.is_some());
         if self.trace.remaining > 0 {
             g.window.request_redraw()
         }

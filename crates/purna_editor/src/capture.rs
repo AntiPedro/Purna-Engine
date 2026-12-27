@@ -285,6 +285,12 @@ fn render(
             let cpu = begin.elapsed().as_secs_f64() * 1000.;
             let waiting = std::time::Instant::now();
             device.poll(Maintain::Wait);
+            let end = std::time::Instant::now();
+            editor.viewport.record_frame(
+                end,
+                Some((end - begin).as_secs_f64() * 1000.),
+                editor.play.is_some(),
+            );
             if spawn {
                 let elapsed = begin.elapsed().as_secs_f64() * 1000.;
                 let sim = &editor.play.as_ref().ok_or("Play failed")?.sim;
