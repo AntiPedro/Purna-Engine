@@ -86,7 +86,11 @@ impl Hud {
         play.set_screen([view.width(), view.height()]);
         let at = mouse.at.map(|[x, y]| egui::pos2(x, y));
         let pick = |m: &DataModel, eye: Vec3, dir: Vec3| purna_renderer::pick(m, eye, dir, None);
-        let layers = purna_hud::layers(m, camera, view, pick);
+        let layers = if play.canvas().is_some() {
+            vec![purna_hud::screen_layer(m, view, None)]
+        } else {
+            purna_hud::layers(m, camera, view, pick)
+        };
         let picks = purna_hud::picks(m, &layers, at);
         let buttons = Buttons {
             inside: at.is_some(),
@@ -96,7 +100,7 @@ impl Hud {
             wheel: std::mem::take(&mut mouse.wheel).into(),
         };
         self.pointer.update(play, m, &picks, buttons);
-        if let Some(p) = at.filter(|_| play.detectors && !picks.opaque) {
+        if let Some(p) = at.filter(|_| play.canvas().is_none() && play.detectors && !picks.opaque) {
             let n = (p - view.center()) / view.size() * 2.;
             let far = camera
                 .matrix(view.aspect_ratio())
@@ -117,7 +121,12 @@ impl Hud {
         }
 
         // Rebuilt so that changes made by the signal handlers show in this frame.
-        let layers = purna_hud::layers(m, camera, view, pick);
+        let canvas = play.canvas();
+        let layers = if canvas.is_some() {
+            vec![purna_hud::screen_layer(m, view, None)]
+        } else {
+            purna_hud::layers(m, camera, view, pick)
+        };
         let hovered = purna_hud::picks(m, &layers, at).button.map(|b| b.0.id);
         let mut raw = egui::RawInput {
             screen_rect: Some(view),
@@ -130,18 +139,20 @@ impl Hud {
         let images = &mut self.images;
         let out = self.ctx.run(raw, |ctx| {
             let painter = ctx.layer_painter(egui::LayerId::background());
-            purna_hud::paint_world(
-                m,
-                purna_hud::EffectSource::Play(play),
-                scene,
-                camera,
-                view,
-                &painter,
-                images,
-            );
-            if let Some(data) = play.canvas() {
+            if canvas.is_none() {
+                purna_hud::paint_world(
+                    m,
+                    purna_hud::EffectSource::Play(play),
+                    scene,
+                    camera,
+                    view,
+                    &painter,
+                    images,
+                );
+            }
+            if let Some(data) = &canvas {
                 self.canvas
-                    .paint(&painter, view, std::path::Path::new("."), &data);
+                    .paint(&painter, view, std::path::Path::new("."), data);
                 self.canvas.warnings.clear();
             }
             purna_hud::paint(m, &painter, view, &layers, images, hovered, None, None);
@@ -165,7 +176,11 @@ impl Hud {
                         view: target,
                         resolve_target: None,
                         ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Load,
+                            load: if canvas.is_some() {
+                                wgpu::LoadOp::Clear(wgpu::Color::BLACK)
+                            } else {
+                                wgpu::LoadOp::Load
+                            },
                             store: wgpu::StoreOp::Store,
                         },
                     })],

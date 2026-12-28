@@ -764,3 +764,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - 3edb447 Windows i5-11400H / RTX 3050 Ti Laptop, offscreen C++ spawn 60 Hz, ticks 1401–1560. Solver 4 workers 39.74/37.94 FPS, 6 workers 41.37, 8 workers 43.45/51.96. Scale default to up to 8 for large worlds. Still below stable 60. Profile GPU completion and animation next. CI builds only.
 
 - Canvas2D C++ frame batches, nearest PNG regions, CSV maps, camera and original pixel glyphs shared by Studio and player. WasKeyPressed, loop/fade helpers, sound warnings and Ctrl+S restart in Play script view. Project media beside .purna. GitHub-only build/test. Verify export and native audio on Windows.
+
+- Fixed PNG reader Option limits found by GitHub. New Pixel Orchard 2D starter has a bundled sprite sheet, CSV and sound, plus Play and rendering tests. Skip the scene pass for opaque canvases. Check A/D and E in Play, Save As and export.

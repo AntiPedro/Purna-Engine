@@ -173,6 +173,10 @@ impl Editor {
         if rect.width() < 1. || rect.height() < 1. {
             return;
         }
+        if self.play.as_ref().is_some_and(|s| s.sim.canvas().is_some()) {
+            self.gui_overlay(ui, rect, &response);
+            return;
+        }
         if self.bar.canvas && self.play.is_none() {
             let painter = ui.painter_at(rect);
             painter.rect_filled(rect, 0., Color32::from_rgb(31, 35, 42));

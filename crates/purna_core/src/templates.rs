@@ -51,12 +51,13 @@ impl Template {
     }
 }
 /// Ready-to-play starting points offered by the editor's File > New menu.
-pub const STARTERS: [&str; 5] = [
+pub const STARTERS: [&str; 6] = [
     "Empty World",
     "Obby",
     "Coin Run",
     "Motion Run",
     "Patrol Lab",
+    "Pixel Orchard 2D",
 ];
 
 /// A starter project and the files (sounds) that belong next to it.
@@ -85,6 +86,26 @@ pub fn starter(index: usize) -> Result<Starter, CoreError> {
         1 => (obby(false)?, &[]),
         3 => (obby(true)?, &[]),
         4 => (patrol()?, &[]),
+        5 => (
+            crate::games::from_cpp_sources(&[(
+                "Orchard.client.cpp",
+                include_str!("../../../examples/pixel_orchard/Orchard.client.cpp"),
+            )])?,
+            &[
+                (
+                    "orchard.png",
+                    include_bytes!("../../../examples/pixel_orchard/orchard.png"),
+                ),
+                (
+                    "orchard.csv",
+                    include_bytes!("../../../examples/pixel_orchard/orchard.csv"),
+                ),
+                (
+                    "coin.wav",
+                    include_bytes!("../../../examples/coin_run/coin.wav"),
+                ),
+            ],
+        ),
         2 => (
             crate::games::from_cpp_sources(&[
                 (

@@ -630,3 +630,27 @@ fn physics_rates_survive_roundtrip_without_changing_script_ticks(
     }
     Ok(())
 }
+
+#[test]
+fn pixel_orchard_plays_with_input_and_restores_project() -> Result<(), Box<dyn std::error::Error>> {
+    let mut d = purna_core::templates::starter(5)?.model;
+    let scene = d.to_purna()?;
+    let mut play = Play::start(&mut d, Mode::Test)?;
+    play.advance(&mut d, 1. / 60., &Input::default());
+    assert!(!play.has_errors(), "{:?}", play.output);
+    let frame = play.canvas().ok_or("no client canvas")?;
+    assert!(frame.contains("orchard.csv\torchard.png"));
+    assert!(frame.contains("BAHÇE"));
+    play.advance(
+        &mut d,
+        1. / 60.,
+        &Input {
+            keys: vec!["E", "D"],
+            ..Default::default()
+        },
+    );
+    assert_ne!(play.canvas().unwrap(), frame);
+    play.stop(&mut d);
+    assert_eq!(scene, d.to_purna()?);
+    Ok(())
+}

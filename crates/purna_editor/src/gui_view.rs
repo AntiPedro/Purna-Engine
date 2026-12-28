@@ -128,7 +128,10 @@ impl Editor {
         }
         let viewport = &mut self.viewport;
         let screen = Some(ui_designer::SCREENS[self.designer.screen].1).filter(|s| s[0] > 0.);
-        let canvas = self.bar.canvas && self.play.is_none();
+        let canvas = self
+            .play
+            .as_ref()
+            .map_or(self.bar.canvas, |s| s.sim.canvas().is_some());
         let layers = if canvas {
             vec![purna_hud::screen_layer(&self.model, view, screen)]
         } else {
@@ -172,6 +175,7 @@ impl Editor {
         }
         if let Some(state) = &mut self.play {
             if let Some(data) = state.sim.canvas() {
+                state.canvas.assets = self.session.assets;
                 state.canvas.paint(&base, view, &state.root, &data);
                 for msg in state.canvas.warnings.drain(..) {
                     self.panes.push("Canvas2D", 2, msg);

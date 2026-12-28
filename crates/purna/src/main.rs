@@ -488,19 +488,21 @@ impl Client for Game {
         self.camera.follow(&self.model);
         self.audio.set_listener(self.camera.eye.to_array());
         self.audio.sync(&self.model);
-        let size = g.window.inner_size();
-        self.scene.resize(&g.device, [size.width, size.height]);
-        self.scene.sprites = purna_hud::particle_sprites(
-            &self.model,
-            &purna_hud::EffectSource::Play(&self.play),
-            self.camera,
-        );
-        self.scene
-            .draw(&g.device, &g.queue, &self.model, self.camera, false, false)?;
-        let mut enc = g.device.create_command_encoder(&Default::default());
-        self.blit
-            .copy(&g.device, &mut enc, self.scene.view(), target);
-        g.queue.submit([enc.finish()]);
+        if self.play.canvas().is_none() {
+            let size = g.window.inner_size();
+            self.scene.resize(&g.device, [size.width, size.height]);
+            self.scene.sprites = purna_hud::particle_sprites(
+                &self.model,
+                &purna_hud::EffectSource::Play(&self.play),
+                self.camera,
+            );
+            self.scene
+                .draw(&g.device, &g.queue, &self.model, self.camera, false, false)?;
+            let mut enc = g.device.create_command_encoder(&Default::default());
+            self.blit
+                .copy(&g.device, &mut enc, self.scene.view(), target);
+            g.queue.submit([enc.finish()]);
+        }
         self.hud.frame(
             g,
             target,

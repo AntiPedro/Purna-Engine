@@ -9,6 +9,7 @@ mod font;
 
 #[derive(Default)]
 pub struct Canvas {
+    pub assets: &'static [(&'static str, &'static [u8])],
     textures: HashMap<String, Option<egui::TextureHandle>>,
     maps: HashMap<String, Option<Vec<Vec<u32>>>>,
     font: Option<egui::TextureHandle>,
@@ -122,6 +123,12 @@ impl Canvas {
         eprintln!("{msg}");
         self.warnings.push(msg);
     }
+    fn bytes(&self, root: &Path, name: &str, ext: &str, limit: u64) -> Option<Vec<u8>> {
+        if let Some((_, data)) = self.assets.iter().find(|(path, _)| *path == name) {
+            return Some(data.to_vec());
+        }
+        load(root, name, ext, limit)
+    }
     fn texture(
         &mut self,
         ctx: &egui::Context,
@@ -132,14 +139,14 @@ impl Canvas {
             if self.textures.len() >= 128 {
                 return None;
             }
-            let tex = load(root, name, "png", 32 << 20).and_then(|bytes| {
+            let tex = self.bytes(root, name, "png", 32 << 20).and_then(|bytes| {
                 let mut reader = image::ImageReader::with_format(
                     std::io::Cursor::new(bytes),
                     image::ImageFormat::Png,
                 );
                 let mut limits = image::Limits::default();
-                limits.max_image_width = 4096;
-                limits.max_image_height = 4096;
+                limits.max_image_width = Some(4096);
+                limits.max_image_height = Some(4096);
                 limits.max_alloc = Some(96 << 20);
                 reader.limits(limits);
                 let im = reader.decode().ok()?.into_rgba8();
@@ -201,13 +208,12 @@ impl Canvas {
         frame.flush();
     }
     fn command(&mut self, f: &mut Frame, root: &Path, line: &str) -> Option<()> {
-        let ctx = f.painter.ctx().clone();
         if let Some(s) = line.strip_prefix('R') {
             let ([x, y, w, h, c], _) = fields(s)?;
             f.quad([x, y, w, h].map(|v| v as f32), None, rgb(c));
         } else if let Some(s) = line.strip_prefix('S') {
             let ([x, y, w, h, u, v, sw, sh], name) = fields(s)?;
-            let (id, size) = self.texture(&ctx, root, name)?;
+            let (id, size) = self.texture(f.painter.ctx(), root, name)?;
             let a = if sw == 0 { size.x } else { sw as f32 };
             let b = if sh == 0 { size.y } else { sh as f32 };
             if u < 0
@@ -226,7 +232,9 @@ impl Canvas {
             );
         } else if let Some(s) = line.strip_prefix('T') {
             let ([x, y, k, c], text) = fields(s)?;
-            let font = self.font.get_or_insert_with(|| font::atlas(&ctx));
+            let font = self
+                .font
+                .get_or_insert_with(|| font::atlas(f.painter.ctx()));
             let k = k.clamp(1, 64) as f32;
             for (i, ch) in text.chars().enumerate() {
                 let x = x as f32 + i as f32 * 6. * k;
@@ -243,7 +251,7 @@ impl Canvas {
         } else if let Some(s) = line.strip_prefix('M') {
             let ([x, y, t], names) = fields(s)?;
             let (csv_name, png) = names.split_once('\t')?;
-            let (id, size) = self.texture(&ctx, root, png)?;
+            let (id, size) = self.texture(f.painter.ctx(), root, png)?;
             if t <= 0 || t as f32 > size.x.min(size.y) {
                 return None;
             }
@@ -251,7 +259,9 @@ impl Canvas {
                 if self.maps.len() >= 32 {
                     return None;
                 }
-                let rows = load(root, csv_name, "csv", 4 << 20).and_then(|b| csv(&b));
+                let rows = self
+                    .bytes(root, csv_name, "csv", 4 << 20)
+                    .and_then(|b| csv(&b));
                 if rows.is_none() {
                     self.warn(csv_name);
                 }
@@ -308,4 +318,27 @@ fn csv_and_batch_preserve_order_and_clip_offscreen() {
     assert!(out.shapes.iter().any(
         |s| matches!(&s.shape,egui::Shape::Mesh(m) if m.vertices.len()==8 && m.indices.len()==12)
     ));
+}
+
+#[test]
+fn starter_decodes_sheet_map_and_text_in_one_canvas() {
+    let starter = purna_core::templates::starter(5).unwrap();
+    let mut canvas = Canvas {
+        assets: starter.files,
+        ..Default::default()
+    };
+    let ctx = egui::Context::default();
+    let out=ctx.run(Default::default(),|ctx|{
+        canvas.paint(&ctx.layer_painter(egui::LayerId::background()),Rect::from_min_size(Pos2::ZERO,vec2(640.,360.)),Path::new("."),
+            "B320 180 0 \nM0 0 8 orchard.csv\torchard.png\nS10 10 16 16 32 0 8 8 orchard.png\nT1 1 1 16777215 Çığ\n");
+    });
+    assert!(canvas.warnings.is_empty());
+    assert!(out
+        .shapes
+        .iter()
+        .any(|s| matches!(&s.shape,egui::Shape::Mesh(m) if m.vertices.len()>400)));
+    assert!(out
+        .shapes
+        .iter()
+        .any(|s| matches!(&s.shape,egui::Shape::Mesh(m) if m.vertices.len()==12)));
 }
