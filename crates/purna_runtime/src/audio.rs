@@ -105,7 +105,16 @@ fn open(
     let data = if let Some((_, bytes)) = assets.iter().find(|(name, _)| *name == path) {
         bytes.to_vec()
     } else {
-        let file = File::open(root.join(file)).map_err(|e| e.to_string())?;
+        let root = if root.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            root
+        };
+        let resolved = root.join(file).canonicalize().map_err(|e| e.to_string())?;
+        if !resolved.starts_with(root.canonicalize().map_err(|e| e.to_string())?) {
+            return Err("SoundId leaves the project directory".into());
+        }
+        let file = File::open(resolved).map_err(|e| e.to_string())?;
         use std::io::Read;
         let mut data = Vec::new();
         file.take(MAX_FILE + 1)
@@ -195,24 +204,26 @@ impl Audio {
                     if path.is_empty() {
                         continue;
                     }
-                    let Some((_, handle)) = self.output.get_or_init(|| {
-                        OutputStream::try_default()
-                            .map_err(|e| eprintln!("No audio output: {e}"))
-                            .ok()
-                    }) else {
-                        return;
-                    };
                     let controls = effects::Controls::default();
                     controls.sync(m, id);
-                    let sink = open(handle, path, looped, root, assets, controls.clone())
-                        .map_err(|e| {
-                            let message = format!("Sound '{path}': {e}");
-                            eprintln!("{message}");
-                            if self.warnings.len() < 128 {
-                                self.warnings.push(message);
-                            }
-                        })
-                        .ok();
+                    let embedded = assets.iter().any(|(name, _)| *name == path);
+                    let sink = if !embedded && !root.join(path).is_file() {
+                        Err("file not found in the project folder".to_string())
+                    } else if let Some((_, handle)) =
+                        self.output.get_or_init(|| OutputStream::try_default().ok())
+                    {
+                        open(handle, path, looped, root, assets, controls.clone())
+                    } else {
+                        Err("no audio output device".to_string())
+                    }
+                    .map_err(|e| {
+                        let message = format!("Sound '{path}': {e}");
+                        eprintln!("{message}");
+                        if self.warnings.len() < 128 {
+                            self.warnings.push(message);
+                        }
+                    })
+                    .ok();
                     self.voices.insert(
                         id,
                         Voice {
@@ -288,4 +299,20 @@ fn distance_gain_is_local_to_attached_sounds() {
     }
     m.reparent(sound, m.service(C::SoundService)).unwrap();
     assert_eq!(distance_gain(&m, sound, Some([100.; 3])), 1.);
+}
+
+#[test]
+fn missing_audio_warns_once_without_opening_device() {
+    let mut m = DataModel::new();
+    let sound = m.create(C::Sound, m.service(C::Workspace)).unwrap();
+    m.set_property(sound, "SoundId", Value::Text("absent-42.ogg".into()))
+        .unwrap();
+    m.set_property(sound, "Playing", Value::Bool(true)).unwrap();
+    let mut audio = Audio::default();
+    audio.sync(&m);
+    audio.sync(&m);
+    let warnings = audio.take_warnings();
+    assert_eq!(warnings.len(), 1);
+    assert!(warnings[0].contains("absent-42.ogg"));
+    assert!(audio.output.get().is_none());
 }

@@ -75,6 +75,7 @@ struct Frame {
     scale: f32,
     size: Vec2,
     left: usize,
+    tile_budget: usize,
 }
 impl Frame {
     fn flush(&mut self) {
@@ -198,6 +199,7 @@ impl Canvas {
             scale,
             size,
             left: 65536,
+            tile_budget: 262144,
         };
         for line in lines {
             if frame.left == 0 {
@@ -272,6 +274,9 @@ impl Canvas {
             let cols = size.x as u32 / t as u32;
             let count = cols * (size.y as u32 / t as u32);
             let start = |n: i32| (-(n as f32) / side).floor() as usize;
+            if start(x) >= rows.first()?.len() {
+                return None;
+            }
             for (j, row) in rows.iter().enumerate().skip(start(y)) {
                 let py = y as f32 + j as f32 * side;
                 if py >= f.size.y || f.left == 0 {
@@ -282,6 +287,10 @@ impl Canvas {
                     if px >= f.size.x || f.left == 0 {
                         break;
                     }
+                    if f.tile_budget == 0 {
+                        return None;
+                    }
+                    f.tile_budget -= 1;
                     if tile == 0 || tile > count {
                         continue;
                     }

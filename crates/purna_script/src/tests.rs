@@ -1690,3 +1690,15 @@ fn canvas_and_key_edges_work_from_cpp() {
     vm.input(&["E"], [0.; 2]).unwrap();
     assert!(vm.api.lock().unwrap().pressed.contains("E"));
 }
+
+#[test]
+fn press_between_ticks_lasts_for_one_update() {
+    let vm = Runtime::new().unwrap();
+    vm.sample_keys(&["E"]);
+    vm.sample_keys(&[]);
+    vm.input(&[], [0.; 2]).unwrap();
+    assert!(vm.api.lock().unwrap().pressed.contains("E"));
+    assert!(vm.api.lock().unwrap().keys.is_empty());
+    vm.input(&[], [0.; 2]).unwrap();
+    assert!(vm.api.lock().unwrap().pressed.is_empty());
+}

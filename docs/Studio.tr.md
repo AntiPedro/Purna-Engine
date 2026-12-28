@@ -195,3 +195,5 @@ Part üzerine bir görsel ata. Görünüm → Doku karo boyutu değerini 4 yapar
 ## 2D ve 3D görünümü
 
 Üst çubukta **2D** ile ekran arayüzünü tek başına düzenleyebilirsin. UI sekmesinden ScreenGui ve içine Frame ekle. Tuvalde seçip sürükle, boyutlandır ve cihaz önizlemesinde kontrol et. **3D** aynı sahneyi önceki kamera konumunda açar. Play her iki görünümde de dünyayı ve arayüzü birlikte çalıştırır. Görünüm seçimi proje verisini değiştirmez.
+
+[Pixel Orchard ve C++ Canvas2D rehberi](2D.tr.md)

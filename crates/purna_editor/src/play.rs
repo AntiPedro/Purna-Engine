@@ -22,6 +22,11 @@ pub(super) struct Running {
     pub(super) editing: Option<InstanceId>,
 }
 impl Editor {
+    pub(super) fn save_and_replay(&mut self) -> Result<()> {
+        self.control("Stop")?;
+        self.save()?;
+        self.control("Play")
+    }
     pub(super) fn control(&mut self, label: &str) -> Result<()> {
         match label {
             "Stop" => {
@@ -219,6 +224,28 @@ impl Editor {
                     (ArrowRight, "Right"),
                     (Space, "Space"),
                     (E, "E"),
+                    (B, "B"),
+                    (C, "C"),
+                    (G, "G"),
+                    (H, "H"),
+                    (I, "I"),
+                    (J, "J"),
+                    (K, "K"),
+                    (L, "L"),
+                    (M, "M"),
+                    (N, "N"),
+                    (O, "O"),
+                    (P, "P"),
+                    (Q, "Q"),
+                    (T, "T"),
+                    (U, "U"),
+                    (V, "V"),
+                    (X, "X"),
+                    (Y, "Y"),
+                    (Z, "Z"),
+                    (Num0, "0"),
+                    (Enter, "Enter"),
+                    (Tab, "Tab"),
                     (F, "F"),
                     (R, "R"),
                     (Num1, "1"),
@@ -385,5 +412,47 @@ fn stop_exits_fullscreen_even_during_startup() -> Result<()> {
     };
     editor.control("Stop")?;
     assert!(!editor.full_play);
+    Ok(())
+}
+
+#[test]
+fn replay_persists_only_author_edits() -> Result<()> {
+    if purna_script::find_wasi_sdk().is_none() {
+        return Ok(());
+    }
+    let mut e = Editor::default();
+    let dir = tempfile::tempdir()?;
+    let file = dir.path().join("play.purna");
+    e.session.file = file.to_string_lossy().into_owned();
+    e.bar.mode = "Run";
+    e.add_cpp_script(e.model.service(C::ServerScriptService))?;
+    let id = e.selection.unwrap();
+    e.control("Play")?;
+    while e.compiling.is_some() {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        e.poll_compile()?;
+    }
+    let ws = e.model.service(C::Workspace);
+    let temp = e.model.create(C::Part, ws)?;
+    e.model.set_name(temp, "Transient")?;
+    let source = "#include <Purna.hpp>\nvoid Start(){purna::Print(\"saved-again\");}";
+    e.play.as_mut().unwrap().edits.insert(id, source.into());
+    e.save_and_replay()?;
+    while e.compiling.is_some() {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        e.poll_compile()?;
+    }
+    assert!(e
+        .play
+        .as_ref()
+        .unwrap()
+        .sim
+        .output
+        .iter()
+        .any(|(_, line)| matches!(line,Message::Print(s) if s=="saved-again")));
+    e.control("Stop")?;
+    let restored = DataModel::from_purna(&std::fs::read_to_string(file)?)?;
+    assert!(restored.child(ws, "Transient").is_none());
+    assert!(restored.to_purna()?.contains("saved-again"));
     Ok(())
 }

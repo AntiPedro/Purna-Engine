@@ -85,7 +85,8 @@ fn copy_assets(from: &std::path::Path, out: &std::path::Path, scene: &str) -> Re
         _ => std::path::Path::new("."),
     };
     for entry in fs::read_dir(from)? {
-        let path = entry?.path();
+        let entry = entry?;
+        let path = entry.path();
         let asset = path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
             matches!(
                 e.to_ascii_lowercase().as_str(),
@@ -445,6 +446,28 @@ impl Client for Game {
                 (ShiftLeft, "LeftShift"),
                 (ControlLeft, "LeftControl"),
                 (KeyE, "E"),
+                (KeyB, "B"),
+                (KeyC, "C"),
+                (KeyG, "G"),
+                (KeyH, "H"),
+                (KeyI, "I"),
+                (KeyJ, "J"),
+                (KeyK, "K"),
+                (KeyL, "L"),
+                (KeyM, "M"),
+                (KeyN, "N"),
+                (KeyO, "O"),
+                (KeyP, "P"),
+                (KeyQ, "Q"),
+                (KeyT, "T"),
+                (KeyU, "U"),
+                (KeyV, "V"),
+                (KeyX, "X"),
+                (KeyY, "Y"),
+                (KeyZ, "Z"),
+                (Digit0, "0"),
+                (Enter, "Enter"),
+                (Tab, "Tab"),
                 (KeyF, "F"),
                 (KeyR, "R"),
                 (Digit1, "1"),

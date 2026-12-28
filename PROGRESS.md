@@ -766,3 +766,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Canvas2D C++ frame batches, nearest PNG regions, CSV maps, camera and original pixel glyphs shared by Studio and player. WasKeyPressed, loop/fade helpers, sound warnings and Ctrl+S restart in Play script view. Project media beside .purna. GitHub-only build/test. Verify export and native audio on Windows.
 
 - Fixed PNG reader Option limits found by GitHub. New Pixel Orchard 2D starter has a bundled sprite sheet, CSV and sound, plus Play and rendering tests. Skip the scene pass for opaque canvases. Check A/D and E in Play, Save As and export.
+
+- Fixed DirEntry handling during packaging. Added a GitHub Windows example package, short-tap latching, sound warnings without an audio device, configurable saved starter media, and save/replay test. See docs/2D.tr.md. No local compilation.

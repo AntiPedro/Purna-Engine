@@ -77,6 +77,7 @@ struct Api {
     context: &'static str,
     keys: HashSet<String>,
     pressed: HashSet<String>,
+    pending_presses: HashSet<String>,
     canvas: Option<Arc<str>>,
     delta: [f32; 2],
     time: f64,
@@ -388,10 +389,24 @@ impl Runtime {
         logs.extend(errors);
         logs
     }
+    /// Preserve press edges sampled between two fixed simulation ticks.
+    pub fn sample_keys(&self, keys: &[&str]) {
+        let mut a = self.api.lock().unwrap();
+        let next: HashSet<String> = keys.iter().map(|s| s.to_string()).collect();
+        let Api {
+            pending_presses,
+            keys,
+            ..
+        } = &mut *a;
+        pending_presses.extend(next.difference(keys).cloned());
+        *keys = next;
+    }
     pub fn input(&self, keys: &[&str], delta: [f32; 2]) -> ApiResult<()> {
         let mut a = self.api.lock().unwrap();
         let next: HashSet<String> = keys.iter().map(|s| s.to_string()).collect();
-        a.pressed = next.difference(&a.keys).cloned().collect();
+        let mut edges = std::mem::take(&mut a.pending_presses);
+        edges.extend(next.difference(&a.keys).cloned());
+        a.pressed = edges;
         a.keys = next;
         a.delta = delta;
         Ok(())

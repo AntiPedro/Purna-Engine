@@ -181,6 +181,13 @@ impl Play {
         for (a, b) in self.mouse.iter_mut().zip(input.mouse) {
             *a += b;
         }
+        if self.acc < DT {
+            self.client.sample_keys(&input.keys);
+            if !self.networked {
+                self.server.sample_keys(&input.keys);
+            }
+            return;
+        }
         let frame_start = std::time::Instant::now();
         while self.acc >= DT {
             self.acc -= DT;

@@ -169,7 +169,8 @@ fn copy_assets(scene: &str, from: &Path, to: &Path) -> Result<()> {
     }
     let mut missing = vec![];
     for entry in fs::read_dir(&from)? {
-        let path = entry?.path();
+        let entry = entry?;
+        let path = entry.path();
         let media = path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
             ["png", "jpg", "jpeg", "wav", "ogg", "csv"]
                 .iter()
@@ -463,6 +464,16 @@ impl Editor {
         }
         publish_textures(&self.model, dir)?;
         atomic(path, data.as_bytes())?;
+        // Once a canvas starter is saved, its files belong to the project.
+        // Subsequent edits to the map or sheet must win over the template.
+        if self
+            .session
+            .assets
+            .iter()
+            .any(|(name, _)| name.ends_with(".csv"))
+        {
+            self.session.assets = &[];
+        }
         self.clear_backup();
         self.mark_saved();
         self.session.dirty = false;

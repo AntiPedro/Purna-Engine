@@ -141,6 +141,16 @@ fn suggestions(src: &str, index: usize, force: bool) -> (usize, Vec<&'static str
             "IsA",
             "SetParent",
             "OnInvoke",
+            "drawSprite",
+            "drawRect",
+            "drawTilemap",
+            "drawText",
+            "camera",
+            "follow",
+            "shake",
+            "present",
+            "begin",
+            "hide",
         ]
     } else if context.ends_with("Instance::") {
         &["New"]
@@ -151,6 +161,11 @@ fn suggestions(src: &str, index: usize, force: bool) -> (usize, Vec<&'static str
     } else if force || word.len() >= 2 {
         &[
             "purna",
+            "Canvas2D",
+            "WasKeyPressed",
+            "IsKeyDown",
+            "PlayMusic",
+            "FadeVolume",
             "game",
             "workspace",
             "script",
@@ -778,10 +793,7 @@ pub fn editor(ui: &mut Ui, e: &mut Editor, id: InstanceId) {
             });
         });
     if reload {
-        let result = e
-            .control("Stop")
-            .and_then(|_| e.save())
-            .and_then(|_| e.control("Play"));
+        let result = e.save_and_replay();
         e.result(result);
     }
 }

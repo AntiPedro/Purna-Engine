@@ -47,6 +47,20 @@ jobs:
           $env:PURNA_WASM_CACHE = "$PWD/dist/PurnaEngine/spawn-cache"
           ./target/release/purna_editor.exe --prepare-spawn
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify and package Pixel Orchard with project media
+        shell: pwsh
+        run: |
+          $env:PURNA_WASM_CACHE = "$PWD/dist/PurnaEngine/spawn-cache"
+          $out = "dist/PurnaEngine/PixelOrchard"
+          New-Item -ItemType Directory -Force $out | Out-Null
+          ./target/release/purna.exe --check examples/pixel_orchard
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./target/release/purna.exe build examples/pixel_orchard "$out/PixelOrchard.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item examples/coin_run/coin.wav $out
+          foreach ($file in "orchard.csv", "orchard.png", "coin.wav") {
+            if (!(Test-Path "$out/$file")) { throw "Missing game asset $file" }
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: PurnaEngine-windows
