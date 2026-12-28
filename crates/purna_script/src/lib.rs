@@ -488,6 +488,14 @@ impl Runtime {
         }
         logs
     }
+    pub fn listens_for_contacts(&self) -> bool {
+        self.api
+            .lock()
+            .unwrap()
+            .listeners
+            .values()
+            .any(|l| matches!(l.event.as_str(), "Touched" | "TouchEnded"))
+    }
     pub fn contacts(&mut self, d: &mut DataModel, events: &[purna_physics::Touch]) -> Vec<Message> {
         use purna_physics::Touch;
 

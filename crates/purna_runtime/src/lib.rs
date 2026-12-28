@@ -223,6 +223,9 @@ impl Play {
             self.physics.crouch = flag("Crouching");
             let jump = flag("Jump");
             let start = std::time::Instant::now();
+            self.physics.report_contacts(
+                self.server.listens_for_contacts() || self.client.listens_for_contacts(),
+            );
             self.physics.advance(d, root, DT as f32, dir, jump);
             for (sum, t) in self.phase_ms.iter_mut().zip(self.physics.phase_ms) {
                 *sum += t;

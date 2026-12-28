@@ -1438,3 +1438,47 @@ fn dense_motion_stays_aligned_after_removal_and_reactivation() {
         assert!(vector(&d, id, "AssemblyLinearVelocity")[1] < 0.);
     }
 }
+
+#[test]
+fn enabling_contacts_does_not_replay_existing_overlaps() {
+    let mut d = DataModel::new();
+    let mut w = World::default();
+    let a = block(&mut d, [12., 5., 0.]);
+    let b = block(&mut d, [12., 5., 0.]);
+    d.set_property(a, "Anchored", Value::Bool(true)).unwrap();
+    d.set_property(a, "CanCollide", Value::Bool(false)).unwrap();
+    w.report_contacts(false);
+    run(&mut w, &mut d, 1);
+    assert!(w.events().is_empty());
+    w.report_contacts(true);
+    run(&mut w, &mut d, 1);
+    assert!(w.events().is_empty());
+    d.destroy(b).unwrap();
+    run(&mut w, &mut d, 1);
+    assert_eq!(w.events(), [Touch::TouchEnded((a, b))]);
+}
+
+#[test]
+fn fracture_without_touch_subscribers() {
+    let mut d = DataModel::new();
+    clear_workspace(&mut d);
+    let floor = block(&mut d, [0., -1., 0.]);
+    d.set_property(floor, "Anchored", Value::Bool(true))
+        .unwrap();
+    d.set_property(floor, "Size", Value::Vector3([60., 2., 60.]))
+        .unwrap();
+    let id = block(&mut d, [0., 8., 0.]);
+    d.set_property(id, "BreakImpulse", Value::Number(1.))
+        .unwrap();
+    let mut world = World::default();
+    world.report_contacts(false);
+    run(&mut world, &mut d, 150);
+    let parts: Vec<_> = d
+        .children(d.service(C::Workspace))
+        .iter()
+        .copied()
+        .filter(|&i| d.class(i) == Some(C::Part) && i != floor)
+        .collect();
+    assert_eq!(parts.len(), 8);
+    assert!(world.events().is_empty());
+}

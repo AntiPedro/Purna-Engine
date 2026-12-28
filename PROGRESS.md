@@ -772,3 +772,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Spawn benchmark accepts PURNA_SPAWN_PARTS=4000 with the same C++ script, fixed cadence and GPU wait. Default remains 1560.
 
 - Purna Script 0.1 opt-in Turkish syntax via Script ribbon. Translated to C++20 in the common Play/export path. See docs/PurnaScript.tr.md. Runtime, source roundtrip and editor tests added.
+
+- Extracted physics contact reporting. Skip unobserved touch lists while preserving fracture and collision solving. Reuse interpolated instance storage. Compare 4000-part Windows runs against 783008b.

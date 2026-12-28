@@ -13,6 +13,12 @@ pub(super) struct Contact {
 pub(super) struct Colliders(Vec<Option<(u32, Contact)>>);
 
 impl Colliders {
+    pub fn has_breakable(&self) -> bool {
+        self.0
+            .iter()
+            .flatten()
+            .any(|(_, row)| row.break_impulse > 0.)
+    }
     pub fn set(&mut self, h: ColliderHandle, value: Contact) {
         let (i, generation) = h.into_raw_parts();
         let i = i as usize;

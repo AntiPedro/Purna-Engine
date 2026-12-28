@@ -482,6 +482,8 @@ pub struct Renderer {
     packed: std::collections::HashMap<PackedKey, PackedEntry>,
     textures: textures::Textures,
     prepared: Option<Prepared>,
+    // Retain capacity across interpolated frames, including all four cascades.
+    instance_scratch: Vec<Instance>,
     sea: Option<crate::ocean::Sea>,
     // Offline draws require the final image immediately. Interactive clients may preview.
     interactive: Option<bool>,
@@ -784,6 +786,7 @@ impl Renderer {
             preview_offset: 0,
             samples: if x4 { 4 } else { 1 },
             prepared: None,
+            instance_scratch: Vec::new(),
         };
         if x4 {
             renderer.multisample(d);
@@ -1308,12 +1311,14 @@ impl Renderer {
                     (x, y) => x.cmp(&y),
                 }
             });
-            let mut instances = vec![Instance {
+            let mut instances = std::mem::take(&mut self.instance_scratch);
+            instances.clear();
+            instances.push(Instance {
                 model: Mat4::IDENTITY.to_cols_array(),
                 normal: Mat4::IDENTITY.to_cols_array(),
                 color: [-1.; 4],
                 material: [0.; 4],
-            }];
+            });
             let mut batches = vec![(0..3u32, 0..1u32)];
             let mut transparent = None;
             let mut indices = vec![0u32, 1, 2];
@@ -1738,7 +1743,12 @@ impl Renderer {
                 indices: index_buffer,
                 index_data: indices,
                 object_groups,
-                bytes: inst.to_vec(),
+                // presentation() invalidates the cache before the next interpolated frame.
+                bytes: if self.display.is_empty() {
+                    inst.to_vec()
+                } else {
+                    Vec::new()
+                },
                 shadow_ranges,
                 scene_end,
                 shadows_dirty,
@@ -1746,6 +1756,7 @@ impl Renderer {
                 batches,
                 transparent,
             });
+            self.instance_scratch = instances;
         }
         // After `world.sync`, so the sun matches this frame's ClockTime.
         let sun = glam::Vec4::from(self.world.light).truncate().normalize();

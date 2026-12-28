@@ -190,15 +190,9 @@ struct Link {
     key: ShapeKey,
     last: Option<State>,
 }
-/// Linear difference of two sorted, unique contact lists.
-fn new_pairs<'a>(current: &'a [Pair], mut previous: &'a [Pair]) -> impl Iterator<Item = Pair> + 'a {
-    current.iter().copied().filter(move |pair| {
-        while previous.first().is_some_and(|p| p < pair) {
-            previous = &previous[1..];
-        }
-        previous.first() != Some(pair)
-    })
-}
+mod contacts;
+#[cfg(test)]
+use contacts::new_pairs;
 mod bindings;
 mod npc;
 pub struct World {
@@ -214,6 +208,7 @@ pub struct World {
     sim: PhysicsWorld,
     links: BTreeMap<InstanceId, Link>,
     ids: colliders::Colliders,
+    report_contacts: bool,
     contacts: Vec<Pair>,
     contact_scratch: Vec<Pair>,
     events: Vec<Touch>,
@@ -265,6 +260,7 @@ impl Default for World {
             bindings: Default::default(),
             links: BTreeMap::new(),
             ids: Default::default(),
+            report_contacts: true,
             contacts: Vec::new(),
             contact_scratch: Vec::new(),
             events: vec![],
@@ -960,45 +956,6 @@ impl World {
             );
             car.update_vehicle(fixed_dt, query);
         }
-    }
-    fn collect(&mut self, fractures: &mut BTreeSet<InstanceId>) {
-        let current = &mut self.contact_scratch;
-        current.clear();
-        let mut record = |x, y| {
-            let left = self.ids.contact(x)?;
-            let right = self.ids.contact(y)?;
-            let (a, b) = (left.id, right.id);
-            if left.touch && right.touch {
-                current.push((a.min(b), a.max(b)));
-            }
-            Some([(a, left.break_impulse), (b, right.break_impulse)])
-        };
-        for pair in self
-            .sim
-            .contact_pairs()
-            .filter(|p| p.has_any_active_contact())
-        {
-            let Some(pair_data) = record(pair.collider1, pair.collider2) else {
-                continue;
-            };
-            for (id, threshold) in pair_data {
-                if threshold > 0. && pair.total_impulse_magnitude() >= threshold {
-                    fractures.insert(id);
-                }
-            }
-        }
-        for (a, _, b, _, hit) in self.sim.intersection_pairs() {
-            if hit {
-                let _ = record(a, b);
-            }
-        }
-        current.sort_unstable();
-        current.dedup();
-        self.events
-            .extend(new_pairs(current, &self.contacts).map(Touch::Touched));
-        self.events
-            .extend(new_pairs(&self.contacts, current).map(Touch::TouchEnded));
-        std::mem::swap(&mut self.contacts, current);
     }
     fn posture(&mut self, d: &mut DataModel, id: InstanceId) {
         if self.crouch == self.standing.is_some() {
