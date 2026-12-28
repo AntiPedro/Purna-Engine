@@ -175,9 +175,23 @@ impl Editor {
     }
     /// Inserts a Script whose Source is the C++ starter template.
     pub(super) fn add_cpp_script(&mut self, parent: InstanceId) -> Result<()> {
+        self.add_source(parent, "CppScript", purna_script::CPP_TEMPLATE)
+    }
+    pub(super) fn add_purna_script(&mut self) -> Result<()> {
+        self.add_source(
+            self.model.service(C::ServerScriptService),
+            "PurnaScript",
+            purna_script::language::TEMPLATE,
+        )?;
+        if let Some(id) = self.selection {
+            self.panes.script(id);
+        }
+        Ok(())
+    }
+    fn add_source(&mut self, parent: InstanceId, base: &str, source: &str) -> Result<()> {
         self.add(parent, C::Script)?;
         let id = self.selection.ok_or("Script missing")?;
-        let mut name = "CppScript".to_owned();
+        let mut name = base.to_owned();
         let mut n = 2;
         while self
             .model
@@ -185,12 +199,12 @@ impl Editor {
             .iter()
             .any(|&c| c != id && self.model.name(c) == Some(&name))
         {
-            name = format!("CppScript{n}");
+            name = format!("{base}{n}");
             n += 1;
         }
         self.model.set_name(id, &name)?;
         self.model
-            .set_property(id, "Source", Value::Text(purna_script::CPP_TEMPLATE.into()))?;
+            .set_property(id, "Source", Value::Text(source.into()))?;
         Ok(())
     }
     pub(super) fn insert_at(&mut self, parent: InstanceId, pos: egui::Pos2) {

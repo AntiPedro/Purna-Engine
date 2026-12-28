@@ -431,6 +431,10 @@ impl Editor {
                 self.result(r)
             }
         }
+        if tab == "Script" && self.play.is_none() && ribbon_button(ui, "Purna Script", false) {
+            let result = self.add_purna_script();
+            self.result(result);
+        }
         if tab == "Script" && ribbon_button(ui, "C++ Script", false) {
             let parent = self.model.service(C::ServerScriptService);
             let r = self.add_cpp_script(parent);

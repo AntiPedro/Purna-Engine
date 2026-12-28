@@ -1702,3 +1702,35 @@ fn press_between_ticks_lasts_for_one_update() {
     vm.input(&[], [0.; 2]).unwrap();
     assert!(vm.api.lock().unwrap().pressed.is_empty());
 }
+
+#[test]
+fn purna_source_round_trips_and_uses_the_cpp_runtime() {
+    let mut d =
+        purna_core::games::from_cpp_sources(&[("Move.server.cpp", crate::language::TEMPLATE)])
+            .unwrap();
+    d = DataModel::from_purna(&d.to_purna().unwrap()).unwrap();
+    assert!(crate::cpp_sources(&d)
+        .unwrap()
+        .iter()
+        .any(|(name, src)| name == "Move" && src.contains("void Update(")));
+    let mut vm = Runtime::new().unwrap();
+    let logs = vm.start(&mut d);
+    assert!(logs.is_empty(), "{logs:?}");
+    let part = d.child(d.service(C::Workspace), "kutu").unwrap();
+    assert_eq!(d.property(part, "Anchored"), Some(&Value::Bool(true)));
+    vm.input(&["D"], [0.; 2]).unwrap();
+    assert!(vm.tick(&mut d, 0.5).is_empty());
+    assert_eq!(
+        d.property(part, "Position"),
+        Some(&Value::Vector3([11., 4., 0.]))
+    );
+    vm.input(&["E"], [0.; 2]).unwrap();
+    assert_eq!(
+        vm.tick(&mut d, 0.01),
+        vec![Message::Print("Kutu başlangıca döndü".into())]
+    );
+    assert_eq!(
+        d.property(part, "Position"),
+        Some(&Value::Vector3([8., 4., 0.]))
+    );
+}

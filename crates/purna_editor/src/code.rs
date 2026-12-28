@@ -40,7 +40,8 @@ fn highlight(ui: &Ui, buf: &str, _: f32) -> std::sync::Arc<egui::Galley> {
                 | "switch" | "case" | "default" | "try" | "catch" | "throw" | "nullptr"
                 | "true" | "false" | "return" | "if" | "else" | "for" | "while" | "do"
                 | "break" | "continue" | "std" | "string" | "vector" | "map" | "cout" | "endl"
-                | "co_await" | "co_return" => {
+                | "co_await" | "co_return" | "başla" | "güncelle" | "son" | "basınca"
+                | "basılı" | "evet" | "hayır" => {
                     if light {
                         Color32::from_rgb(120, 50, 180)
                     } else {
@@ -48,7 +49,8 @@ fn highlight(ui: &Ui, buf: &str, _: f32) -> std::sync::Arc<egui::Galley> {
                     }
                 }
                 "game" | "script" | "workspace" | "Vector3" | "Color3" | "Print" | "Warn"
-                | "purna" | "CFrame" | "task" | "Task" | "TweenInfo" | "Instance" => {
+                | "purna" | "CFrame" | "task" | "Task" | "TweenInfo" | "Instance" | "parça"
+                | "konum" | "boyut" | "hız" | "renk" | "sabitle" | "yaz" => {
                     if light {
                         Color32::DARK_BLUE
                     } else {
@@ -79,11 +81,32 @@ fn suggestions(src: &str, index: usize, force: bool) -> (usize, Vec<&'static str
     let end = byte(src, index);
     let before = &src[..end];
     let word = before
-        .rsplit(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+        .rsplit(|c: char| !c.is_alphanumeric() && c != '_')
         .next()
         .unwrap_or_default();
     let context = &before[..end - word.len()];
-    let options: &[&str] = if context.ends_with(r#"game().GetService(""#) {
+    let options: &[&str] = if purna_script::language::recognizes(src) {
+        if force || !word.is_empty() {
+            &[
+                "başla",
+                "güncelle",
+                "son",
+                "parça",
+                "konum",
+                "boyut",
+                "hız",
+                "renk",
+                "sabitle",
+                "basılı",
+                "basınca",
+                "evet",
+                "hayır",
+                "yaz",
+            ]
+        } else {
+            &[]
+        }
+    } else if context.ends_with(r#"game().GetService(""#) {
         &[
             "Players",
             "RunService",
@@ -359,7 +382,13 @@ pub fn editor(ui: &mut Ui, e: &mut Editor, id: InstanceId) {
             std::thread::spawn(move || {
                 let error = match expanded {
                     Ok(source) => purna_script::syntax_error(&name, &source),
-                    Err(e) => Some((1, e)),
+                    Err(e) => {
+                        let line = e
+                            .split_once(':')
+                            .and_then(|(n, _)| n.parse::<usize>().ok())
+                            .unwrap_or(1);
+                        Some((line, e))
+                    }
                 };
                 let _ = result.set(error);
                 ctx.request_repaint();
@@ -817,4 +846,20 @@ fn completion_follows_native_properties_and_classes() {
             .1
             .contains(&expected));
     }
+}
+
+#[test]
+fn purna_script_toolbar_and_completion() -> crate::Result<()> {
+    let mut e = Editor::default();
+    e.add_purna_script()?;
+    let id = e.selection.ok_or("Script missing")?;
+    assert_eq!(
+        e.model.property(id, "Source"),
+        Some(&Value::Text(purna_script::language::TEMPLATE.into()))
+    );
+    let text = "#!purna\ngün";
+    assert!(suggestions(text, text.chars().count(), false)
+        .1
+        .contains(&"güncelle"));
+    Ok(())
 }

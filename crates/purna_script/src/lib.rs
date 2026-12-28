@@ -4,6 +4,7 @@ mod api;
 mod cpp;
 mod error_text;
 mod gameplay;
+pub mod language;
 pub mod number_format;
 mod player;
 mod query;

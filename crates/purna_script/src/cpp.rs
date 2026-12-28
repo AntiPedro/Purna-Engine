@@ -154,6 +154,9 @@ pub fn is_ready(source: &str) -> bool {
 /// A ModuleScript is an editable, once-included C++ header. Resolve only
 /// project paths so packaged and live builds use exactly the same source.
 pub fn expand(d: &DataModel, source: &str) -> Result<String, String> {
+    if crate::language::recognizes(source) {
+        return crate::language::translate(source);
+    }
     fn visit(
         d: &DataModel,
         s: &str,
