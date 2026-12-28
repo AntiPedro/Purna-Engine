@@ -9,40 +9,40 @@ fmt exit=0
     Checking purna_script v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_script)
     Checking purna_runtime v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_runtime)
     Checking purna_hud v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_hud)
-error[E0308]: mismatched types
-   --> crates/purna_hud/src/canvas.rs:141:42
-    |
-141 |                 limits.max_image_width = 4096;
-    |                 ----------------------   ^^^^ expected `Option<u32>`, found integer
-    |                 |
-    |                 expected due to the type of this binding
-    |
-    = note: expected enum `std::option::Option<u32>`
-               found type `{integer}`
-help: try wrapping the expression in `Some`
-    |
-141 |                 limits.max_image_width = Some(4096);
-    |                                          +++++    +
+    Checking purna v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna)
+    Checking purna_editor v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_editor)
+error[E0599]: no method named `file_type` found for enum `std::result::Result<T, E>` in the current scope
+  --> crates/purna/src/main.rs:98:19
+   |
+98 |         if !entry.file_type()?.is_file() {
+   |                   ^^^^^^^^^ method not found in `std::result::Result<std::fs::DirEntry, std::io::Error>`
+   |
+note: the method `file_type` exists on the type `std::fs::DirEntry`
+  --> /rustc/4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25/library/std/src/fs.rs:2929:4
+help: use the `?` operator to extract the `std::fs::DirEntry` value, propagating a `Result::Err` value to the caller
+   |
+98 |         if !entry?.file_type()?.is_file() {
+   |                  +
 
-error[E0308]: mismatched types
-   --> crates/purna_hud/src/canvas.rs:142:43
-    |
-142 |                 limits.max_image_height = 4096;
-    |                 -----------------------   ^^^^ expected `Option<u32>`, found integer
-    |                 |
-    |                 expected due to the type of this binding
-    |
-    = note: expected enum `std::option::Option<u32>`
-               found type `{integer}`
-help: try wrapping the expression in `Some`
-    |
-142 |                 limits.max_image_height = Some(4096);
-    |                                           +++++    +
-
-For more information about this error, try `rustc --explain E0308`.
-error: could not compile `purna_hud` (lib) due to 2 previous errors
+For more information about this error, try `rustc --explain E0599`.
+error: could not compile `purna` (bin "purna" test) due to 1 previous error
 warning: build failed, waiting for other jobs to finish...
-error: could not compile `purna_hud` (lib test) due to 2 previous errors
+error: could not compile `purna` (bin "purna") due to 1 previous error
+error[E0599]: no method named `file_type` found for enum `std::result::Result<T, E>` in the current scope
+   --> crates/purna_editor/src/session.rs:183:23
+    |
+183 |             || !entry.file_type()?.is_file()
+    |                       ^^^^^^^^^ method not found in `std::result::Result<std::fs::DirEntry, std::io::Error>`
+    |
+note: the method `file_type` exists on the type `std::fs::DirEntry`
+   --> /rustc/4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25/library/std/src/fs.rs:2929:4
+help: use the `?` operator to extract the `std::fs::DirEntry` value, propagating a `Result::Err` value to the caller
+    |
+183 |             || !entry?.file_type()?.is_file()
+    |                      +
+
+error: could not compile `purna_editor` (bin "purna_editor") due to 1 previous error
+error: could not compile `purna_editor` (bin "purna_editor" test) due to 1 previous error
 clippy exit=101
    Compiling purna_core v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_core)
    Compiling purna_gfx v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_gfx)
@@ -53,37 +53,21 @@ clippy exit=101
    Compiling purna_renderer v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_renderer)
    Compiling purna_runtime v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_runtime)
    Compiling purna_hud v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna_hud)
-error[E0308]: mismatched types
-   --> crates/purna_hud/src/canvas.rs:141:42
-    |
-141 |                 limits.max_image_width = 4096;
-    |                 ----------------------   ^^^^ expected `Option<u32>`, found integer
-    |                 |
-    |                 expected due to the type of this binding
-    |
-    = note: expected enum `Option<u32>`
-               found type `{integer}`
-help: try wrapping the expression in `Some`
-    |
-141 |                 limits.max_image_width = Some(4096);
-    |                                          +++++    +
+   Compiling purna v0.1.0 (/home/runner/work/Purna-Engine/Purna-Engine/crates/purna)
+error[E0599]: no method named `file_type` found for enum `std::result::Result<T, E>` in the current scope
+  --> crates/purna/src/main.rs:98:19
+   |
+98 |         if !entry.file_type()?.is_file() {
+   |                   ^^^^^^^^^ method not found in `std::result::Result<DirEntry, std::io::Error>`
+   |
+note: the method `file_type` exists on the type `DirEntry`
+  --> /rustc/4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25/library/std/src/fs.rs:2929:4
+help: use the `?` operator to extract the `DirEntry` value, propagating a `Result::Err` value to the caller
+   |
+98 |         if !entry?.file_type()?.is_file() {
+   |                  +
 
-error[E0308]: mismatched types
-   --> crates/purna_hud/src/canvas.rs:142:43
-    |
-142 |                 limits.max_image_height = 4096;
-    |                 -----------------------   ^^^^ expected `Option<u32>`, found integer
-    |                 |
-    |                 expected due to the type of this binding
-    |
-    = note: expected enum `Option<u32>`
-               found type `{integer}`
-help: try wrapping the expression in `Some`
-    |
-142 |                 limits.max_image_height = Some(4096);
-    |                                           +++++    +
-
-For more information about this error, try `rustc --explain E0308`.
-error: could not compile `purna_hud` (lib) due to 2 previous errors
+For more information about this error, try `rustc --explain E0599`.
+error: could not compile `purna` (bin "purna") due to 1 previous error
 warning: build failed, waiting for other jobs to finish...
 test exit=101
