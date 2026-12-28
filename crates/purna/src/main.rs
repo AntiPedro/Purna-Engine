@@ -79,20 +79,34 @@ fn load(path: &std::path::Path) -> Result<String> {
     }
 }
 /// Copy the images and sounds of a game folder next to its package, never overwriting.
-fn copy_assets(from: &std::path::Path, out: &std::path::Path) -> Result<()> {
+fn copy_assets(from: &std::path::Path, out: &std::path::Path, scene: &str) -> Result<()> {
     let to = match out.parent() {
         Some(parent) if !parent.as_os_str().is_empty() => parent,
         _ => std::path::Path::new("."),
     };
     for entry in fs::read_dir(from)? {
         let path = entry?.path();
-        let asset = path
-            .extension()
-            .and_then(|e| e.to_str())
-            .is_some_and(|e| matches!(e, "png" | "jpg" | "jpeg" | "wav" | "ogg"));
+        let asset = path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+            matches!(
+                e.to_ascii_lowercase().as_str(),
+                "png" | "jpg" | "jpeg" | "wav" | "ogg" | "csv"
+            )
+        });
         let Some(name) = path.file_name().filter(|_| asset) else {
             continue;
         };
+        if !entry.file_type()?.is_file() {
+            continue;
+        }
+        if path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("csv"))
+        {
+            let Some(n) = name.to_str() else { continue };
+            if !scene.contains(&format!(r#"\"{n}\""#)) && !scene.contains(&format!("\"{n}\"")) {
+                continue;
+            }
+        }
         if !to.join(name).exists() {
             fs::copy(&path, to.join(name))?;
         }
@@ -240,7 +254,7 @@ fn main() -> Result<()> {
             fs::set_permissions(&out, fs::metadata(exe)?.permissions())?;
         }
         if source.is_dir() {
-            copy_assets(&source, out.as_ref())?;
+            copy_assets(&source, out.as_ref(), &text)?;
         }
         return Ok(());
     } else if args.first().is_some_and(|a| a == "example") {

@@ -1653,3 +1653,40 @@ fn transforms_round_trip() {
         vec![]
     );
 }
+
+#[test]
+fn canvas_and_key_edges_work_from_cpp() {
+    let mut vm = Runtime::new().unwrap();
+    let mut d = DataModel::new();
+    vm.input(&["E"], [0.; 2]).unwrap();
+    let logs = vm.run(
+        &mut d,
+        None,
+        cpp!(
+            r#"
+    check(purna::WasKeyPressed("E") && purna::IsKeyDown("E"));
+    purna::Canvas2D canvas(160,90);
+    canvas.follow(90,50);
+    canvas.begin(0,0);
+    canvas.drawRect(10,5,8,8,0xff);
+    canvas.drawSprite("hero.png",10,5,8,8,8,0,8,8);
+    canvas.drawTilemap("level.csv","tiles.png",8);
+    canvas.drawText("Çığ",1,2);
+    canvas.present();
+    auto music=purna::PlayMusic("loop.ogg",0.25f);
+    check(music.Get<bool>("Looped"));
+    purna::FadeVolume(music,0.5f,1);
+"#
+        ),
+    );
+    assert!(logs.is_empty(), "{logs:?}");
+    let frame = vm.canvas().unwrap();
+    assert!(frame.starts_with("B160 90 0 \nR0 0 8 8 255 \nS0 0 8 8 8 0 8 8 hero.png\n"));
+    assert!(frame.contains("level.csv\ttiles.png"));
+    assert!(frame.contains("Çığ"));
+    vm.input(&["E"], [0.; 2]).unwrap();
+    assert!(vm.api.lock().unwrap().pressed.is_empty());
+    vm.input(&[], [0.; 2]).unwrap();
+    vm.input(&["E"], [0.; 2]).unwrap();
+    assert!(vm.api.lock().unwrap().pressed.contains("E"));
+}

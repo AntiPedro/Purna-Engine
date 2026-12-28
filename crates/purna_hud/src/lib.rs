@@ -1,7 +1,9 @@
 //! Draws StarterGui, BillboardGui and SurfaceGui over a 3D view and feeds Play input to them.
 //!
 //! Shared by the Studio viewport and the exported player, so both show and click the same GUI.
+mod canvas;
 mod effects;
+pub use canvas::Canvas;
 mod markers;
 pub use effects::{paint_world, particle_sprites, EffectSource};
 pub use egui;

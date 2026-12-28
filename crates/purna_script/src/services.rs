@@ -339,6 +339,17 @@ impl Api {
             ("PathfindingService", "FindPath" | "CanSee" | "MakeNoise" | "Hear") => {
                 return self.navigation(k, a)
             }
+            ("RunService", "Present2D") => {
+                let data = x.text()?;
+                if data.len() > 1_048_576 {
+                    return Err("Canvas2D exceeds 1 MiB".into());
+                }
+                self.canvas = (!data.is_empty()).then(|| data.into());
+                return Ok(ScriptValue::Nil);
+            }
+            ("UserInputService", "WasKeyPressed") => {
+                return Ok(ScriptValue::Boolean(self.pressed.contains(x.text()?)))
+            }
             ("UserInputService", "IsKeyDown") => {
                 return Ok(ScriptValue::Boolean(self.keys.contains(x.text()?)))
             }

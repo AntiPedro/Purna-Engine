@@ -170,6 +170,14 @@ impl Editor {
                 &mut self.viewport.images,
             );
         }
+        if let Some(state) = &mut self.play {
+            if let Some(data) = state.sim.canvas() {
+                state.canvas.paint(&base, view, &state.root, &data);
+                for msg in state.canvas.warnings.drain(..) {
+                    self.panes.push("Canvas2D", 2, msg);
+                }
+            }
+        }
         purna_hud::paint(
             &self.model,
             &base,

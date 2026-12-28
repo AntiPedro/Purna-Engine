@@ -42,6 +42,7 @@ pub struct Audio {
     output: std::cell::OnceCell<Option<(OutputStream, OutputStreamHandle)>>,
     voices: HashMap<InstanceId, Voice>,
     emitters: Emitters,
+    warnings: Vec<String>,
     listener: Option<[f32; 3]>,
 }
 
@@ -161,6 +162,9 @@ fn distance_gain(m: &DataModel, id: InstanceId, listener: Option<[f32; 3]>) -> f
     }
 }
 impl Audio {
+    pub fn take_warnings(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.warnings)
+    }
     pub fn set_listener(&mut self, eye: [f32; 3]) {
         self.listener = Some(eye);
     }
@@ -201,7 +205,13 @@ impl Audio {
                     let controls = effects::Controls::default();
                     controls.sync(m, id);
                     let sink = open(handle, path, looped, root, assets, controls.clone())
-                        .map_err(|e| eprintln!("Sound '{path}': {e}"))
+                        .map_err(|e| {
+                            let message = format!("Sound '{path}': {e}");
+                            eprintln!("{message}");
+                            if self.warnings.len() < 128 {
+                                self.warnings.push(message);
+                            }
+                        })
                         .ok();
                     self.voices.insert(
                         id,

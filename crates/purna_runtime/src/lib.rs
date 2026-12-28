@@ -59,6 +59,13 @@ fn has_detectors(d: &DataModel) -> bool {
     false
 }
 impl Play {
+    pub fn editable_script(&self, id: InstanceId) -> bool {
+        matches!(self.snapshot.property(id, "Source"), Some(Value::Text(_)))
+            && !self.snapshot.locked(id)
+    }
+    pub fn canvas(&self) -> Option<std::sync::Arc<str>> {
+        self.client.canvas().or_else(|| self.server.canvas())
+    }
     pub fn particle_batches(&self, d: &DataModel) -> Vec<ParticleBatch> {
         let mut out = vec![];
         self.client.particle_batches(d, false, &mut out);
@@ -189,6 +196,11 @@ impl Play {
             self.log("Client", logs);
             self.phase_ms[5] += before.elapsed().as_secs_f64() * 1000.;
             let before = std::time::Instant::now();
+            if !self.networked {
+                if let Err(e) = self.server.input(&input.keys, [0.; 2]) {
+                    self.output.push(("Server", Message::Error(e.to_string())));
+                }
+            }
             let logs = self.server.pre_simulation(d, DT as f32);
             self.log("Server", logs);
             self.phase_ms[6] += before.elapsed().as_secs_f64() * 1000.;

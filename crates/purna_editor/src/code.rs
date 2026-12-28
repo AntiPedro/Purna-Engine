@@ -274,6 +274,8 @@ fn fold_end(lines: &[&str], start: usize) -> Option<usize> {
     None
 }
 pub fn editor(ui: &mut Ui, e: &mut Editor, id: InstanceId) {
+    let reload =
+        e.play.is_some() && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::S));
     let d = &mut e.model;
     let Some(Value::Text(mut src)) = d.property(id, "Source").cloned() else {
         return;
@@ -366,7 +368,11 @@ pub fn editor(ui: &mut Ui, e: &mut Editor, id: InstanceId) {
             if ui
                 .selectable_label(
                     false,
-                    RichText::new(format!("Problems  •  {msg}")).color(crate::theme::pal().red),
+                    RichText::new(format!(
+                        "{}:{line}  •  {msg}",
+                        d.name(id).unwrap_or("Script")
+                    ))
+                    .color(crate::theme::pal().red),
                 )
                 .clicked()
             {
@@ -513,7 +519,8 @@ pub fn editor(ui: &mut Ui, e: &mut Editor, id: InstanceId) {
                     .desired_width(ui.available_width().max(400.))
                     .id(edit_id)
                     .layouter(&mut layout);
-                let editable = !d.locked(id);
+                let editable =
+                    !d.locked(id) && e.play.as_ref().is_none_or(|s| s.sim.editable_script(id));
                 let mut output = ui.add_enabled_ui(editable, |ui| edit.show(ui)).inner;
                 if output.response.has_focus() {
                     if let Some((left, right)) = output
@@ -760,6 +767,9 @@ pub fn editor(ui: &mut Ui, e: &mut Editor, id: InstanceId) {
                     }
                 }
                 if changed {
+                    if let Some(state) = &mut e.play {
+                        state.edits.insert(id, src.clone());
+                    }
                     match d.set_property(id, "Source", Value::Text(src)) {
                         Ok(()) => e.session.dirty = true,
                         Err(err) => e.panes.error(err.to_string()),
@@ -767,6 +777,13 @@ pub fn editor(ui: &mut Ui, e: &mut Editor, id: InstanceId) {
                 }
             });
         });
+    if reload {
+        let result = e
+            .control("Stop")
+            .and_then(|_| e.save())
+            .and_then(|_| e.control("Play"));
+        e.result(result);
+    }
 }
 #[test]
 fn nested_brackets_and_folding() {

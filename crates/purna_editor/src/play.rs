@@ -5,7 +5,9 @@ use purna_script::Message;
 pub(super) struct Running {
     pub(super) sim: Play,
     audio: purna_runtime::audio::Audio,
-    root: std::path::PathBuf,
+    pub(super) root: std::path::PathBuf,
+    pub(super) canvas: purna_hud::Canvas,
+    pub(super) edits: std::collections::BTreeMap<InstanceId, String>,
     camera: Camera,
     dirty: bool,
     selection: Option<InstanceId>,
@@ -31,6 +33,19 @@ impl Editor {
                     self.viewport.camera = state.camera;
                     self.selection = state.selection;
                     self.history.extra = state.extra;
+                    if !state.edits.is_empty() {
+                        self.model.begin_edit();
+                        for (id, source) in state.edits {
+                            if let Err(err) =
+                                self.model.set_property(id, "Source", Value::Text(source))
+                            {
+                                self.panes.error(err.to_string());
+                            } else {
+                                self.session.dirty = true;
+                            }
+                        }
+                        self.checkpoint();
+                    }
                     self.panes.info("Play stopped");
                 }
             }
@@ -71,6 +86,8 @@ impl Editor {
                 self.play = Some(Running {
                     sim,
                     audio: Default::default(),
+                    canvas: Default::default(),
+                    edits: Default::default(),
                     root: std::path::Path::new(self.filename())
                         .parent()
                         .unwrap_or(std::path::Path::new("."))
@@ -250,6 +267,9 @@ impl Editor {
             self.session.assets,
             state.sim.paused(),
         );
+        for msg in state.audio.take_warnings() {
+            self.panes.push("Audio", 2, msg);
+        }
         for (context, msg) in state.sim.output.drain(..) {
             let (level, text) = match msg {
                 Message::Print(t) => (1, t),

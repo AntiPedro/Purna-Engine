@@ -171,14 +171,22 @@ fn copy_assets(scene: &str, from: &Path, to: &Path) -> Result<()> {
     for entry in fs::read_dir(&from)? {
         let path = entry?.path();
         let media = path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
-            ["png", "jpg", "jpeg", "wav", "ogg"]
+            ["png", "jpg", "jpeg", "wav", "ogg", "csv"]
                 .iter()
                 .any(|k| e.eq_ignore_ascii_case(k))
         });
         let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
             continue;
         };
-        if !media || !scene.contains(name) {
+        if !media
+            || !scene.contains(name)
+            || !entry.file_type()?.is_file()
+            || (path
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("csv"))
+                && !scene.contains(&format!(r#"\"{name}\""#))
+                && !scene.contains(&format!("\"{name}\"")))
+        {
             continue;
         }
         let out = to.join(name);
@@ -635,7 +643,7 @@ fn stage_media(source: &Path, out: &Path) -> Result<()> {
         let media = path.extension().and_then(|s| s.to_str()).is_some_and(|e| {
             matches!(
                 e.to_ascii_lowercase().as_str(),
-                "png" | "jpg" | "jpeg" | "wav" | "ogg"
+                "png" | "jpg" | "jpeg" | "wav" | "ogg" | "csv"
             )
         });
         let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
@@ -945,5 +953,21 @@ fn texture_folder_preserves_conflicting_files_and_reuses_identical_images() -> R
     assert_eq!(fs::read(folder.join("tile.png"))?, [4]);
     assert_eq!(fs::read(folder.join("tile-1.png"))?, [1, 2, 3]);
     assert_eq!(fs::read_dir(folder)?.count(), 2);
+    Ok(())
+}
+
+#[test]
+fn canvas_bundle_copies_only_named_maps() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let source = dir.path().join("Game.purna");
+    fs::write(&source, r#"drawTilemap(\"level.csv\",\"sheet.png\",8)"#)?;
+    for file in ["level.csv", "sheet.png", "private.csv"] {
+        fs::write(dir.path().join(file), b"1,0")?;
+    }
+    let out = tempfile::tempdir()?;
+    stage_media(&source, &out.path().join("Game.exe"))?;
+    assert!(out.path().join("level.csv").exists());
+    assert!(out.path().join("sheet.png").exists());
+    assert!(!out.path().join("private.csv").exists());
     Ok(())
 }

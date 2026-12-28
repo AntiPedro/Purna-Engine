@@ -76,6 +76,8 @@ struct Api {
     character: Option<Id>,
     context: &'static str,
     keys: HashSet<String>,
+    pressed: HashSet<String>,
+    canvas: Option<Arc<str>>,
     delta: [f32; 2],
     time: f64,
     player: Option<player::Controller>,
@@ -337,6 +339,9 @@ impl Runtime {
         self.api.lock().unwrap().move_focus(next, enter);
         self.finish(d)
     }
+    pub fn canvas(&self) -> Option<Arc<str>> {
+        self.api.lock().unwrap().canvas.clone()
+    }
     pub fn set_screen(&mut self, size: [f32; 2]) {
         self.api.lock().unwrap().screen = size;
     }
@@ -385,7 +390,9 @@ impl Runtime {
     }
     pub fn input(&self, keys: &[&str], delta: [f32; 2]) -> ApiResult<()> {
         let mut a = self.api.lock().unwrap();
-        a.keys = keys.iter().map(|s| s.to_string()).collect();
+        let next: HashSet<String> = keys.iter().map(|s| s.to_string()).collect();
+        a.pressed = next.difference(&a.keys).cloned().collect();
+        a.keys = next;
         a.delta = delta;
         Ok(())
     }

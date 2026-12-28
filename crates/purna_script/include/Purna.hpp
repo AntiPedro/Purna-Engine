@@ -712,6 +712,75 @@ inline bool MoveAlong(Instance part, std::vector<Vector3>& path, float speed, fl
 }
 }  // namespace purna
 
+namespace purna {
+inline bool WasKeyPressed(const std::string& key) {
+    return game().GetService("UserInputService").Call("WasKeyPressed",{key}).b;
+}
+inline bool IsKeyDown(const std::string& key) {
+    return game().GetService("UserInputService").Call("IsKeyDown",{key}).b;
+}
+
+// Virtual pixels, opaque 0xRRGGBB colors. Present once after recording the frame.
+class Canvas2D {
+    std::string commands;
+    int width, height;
+    float cx=0, cy=0, remaining=0, amplitude=0, phase=0;
+    int dx=0, dy=0;
+    void number(int v) {
+        char buf[16]; auto end=buf+sizeof(buf), p=end;
+        unsigned n=v<0 ? 0u-static_cast<unsigned>(v) : static_cast<unsigned>(v);
+        do { *--p=static_cast<char>('0'+n%10); n/=10; } while(n);
+        if(v<0)*--p='-';
+        commands.append(p,end);
+        commands+=' ';
+    }
+    void line(char op, std::initializer_list<int> args, const std::string& text={}) {
+        if(text.find_first_of("\r\n")!=std::string::npos) return;
+        commands+=op;
+        for(int i:args) number(i);
+        commands+=text;
+        commands+='\n';
+    }
+public:
+    explicit Canvas2D(int w=320,int h=180):width(w),height(h){}
+    void follow(float x,float y){cx=x-width*.5f;cy=y-height*.5f;}
+    void camera(float x,float y){cx=x;cy=y;}
+    void shake(float pixels,float seconds){amplitude=pixels;remaining=seconds;}
+    void begin(float dt=0,int background=0x101522){
+        commands.clear();
+        phase+=dt;
+        dx=std::lround(-cx+(remaining>0?amplitude*std::sin(phase*131):0));
+        dy=std::lround(-cy+(remaining>0?amplitude*std::cos(phase*107):0));
+        remaining-=dt;
+        line('B',{width,height,background});
+    }
+    void drawRect(int x,int y,int w,int h,int rgb){line('R',{x+dx,y+dy,w,h,rgb});}
+    void drawSprite(const std::string& png,int x,int y,int w,int h,
+                    int sx=0,int sy=0,int sw=0,int sh=0){
+        line('S',{x+dx,y+dy,w,h,sx,sy,sw,sh},png);
+    }
+    void drawTilemap(const std::string& csv,const std::string& png,int tile,int x=0,int y=0){
+        if(csv.find('\t')==std::string::npos) line('M',{x+dx,y+dy,tile},csv+"\t"+png);
+    }
+    // Text is in screen space so the HUD stays fixed during camera movement.
+    void drawText(const std::string& text,int x,int y,int rgb=0xffffff,int scale=1){
+        line('T',{x,y,scale,rgb},text);
+    }
+    void present()const {game().GetService("RunService").Call("Present2D",{commands});}
+    void hide(){commands.clear();present();}
+};
+inline Instance PlayMusic(const std::string& file,float volume=1){
+    auto sound=Instance::New("Sound",workspace());
+    sound.Set("SoundId",file); sound.Set("Looped",true);
+    sound.Set("Volume",volume); sound.Call("Play"); return sound;
+}
+inline void FadeVolume(Instance sound,float volume,float seconds){
+    if(seconds<=0){sound.Set("Volume",volume);return;}
+    game().GetService("TweenService").Call("Create",
+        {sound,TweenInfo{seconds},Value::Dictionary({{"Volume",volume}})}).As<Instance>().Call("Play");
+}
+} // namespace purna
+
 void Start() __attribute__((weak));
 void Update(float) __attribute__((weak));
 

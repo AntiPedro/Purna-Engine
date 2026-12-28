@@ -55,8 +55,11 @@ fn supported(class: &str, name: &str) -> bool {
             name,
             "GetTags" | "GetTagged" | "HasTag" | "AddTag" | "RemoveTag"
         ),
-        "RunService" => matches!(name, "IsServer" | "IsClient" | "IsEdit" | "IsRunning"),
-        "UserInputService" => matches!(name, "IsKeyDown" | "GetMouseDelta"),
+        "RunService" => matches!(
+            name,
+            "IsServer" | "IsClient" | "IsEdit" | "IsRunning" | "Present2D"
+        ),
+        "UserInputService" => matches!(name, "IsKeyDown" | "WasKeyPressed" | "GetMouseDelta"),
         "TweenService" => name == "Create",
         "TweenBase" => matches!(name, "Play" | "Pause" | "Cancel"),
         "Debris" => name == "AddItem",

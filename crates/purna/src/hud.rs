@@ -9,6 +9,7 @@ pub struct Hud {
     ctx: egui::Context,
     painter: egui_wgpu::Renderer,
     images: Images,
+    canvas: purna_hud::Canvas,
     pointer: Pointer,
 }
 
@@ -58,6 +59,7 @@ impl Hud {
             ctx: Default::default(),
             painter: egui_wgpu::Renderer::new(&g.device, g.format(), None, 1, false),
             images: Default::default(),
+            canvas: Default::default(),
             pointer: Default::default(),
         }
     }
@@ -137,6 +139,11 @@ impl Hud {
                 &painter,
                 images,
             );
+            if let Some(data) = play.canvas() {
+                self.canvas
+                    .paint(&painter, view, std::path::Path::new("."), &data);
+                self.canvas.warnings.clear();
+            }
             purna_hud::paint(m, &painter, view, &layers, images, hovered, None, None);
         });
         let screen = egui_wgpu::ScreenDescriptor {
