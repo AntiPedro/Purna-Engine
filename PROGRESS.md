@@ -768,3 +768,5 @@ GUI değişikliği varsa burada **yok**; o kopyayı silmeden önce bu dalla kar�
 - Fixed PNG reader Option limits found by GitHub. New Pixel Orchard 2D starter has a bundled sprite sheet, CSV and sound, plus Play and rendering tests. Skip the scene pass for opaque canvases. Check A/D and E in Play, Save As and export.
 
 - Fixed DirEntry handling during packaging. Added a GitHub Windows example package, short-tap latching, sound warnings without an audio device, configurable saved starter media, and save/replay test. See docs/2D.tr.md. No local compilation.
+
+- Spawn benchmark accepts PURNA_SPAWN_PARTS=4000 with the same C++ script, fixed cadence and GPU wait. Default remains 1560.

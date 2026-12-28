@@ -231,8 +231,19 @@ fn render(
         size_in_pixels: [W, H],
         pixels_per_point: 1.,
     };
+    let spawn_target = if spawn {
+        let n = std::env::var("PURNA_SPAWN_PARTS")
+            .unwrap_or_else(|_| "1560".into())
+            .parse::<usize>()?;
+        if !(1560..=5800).contains(&n) || !n.is_multiple_of(2) {
+            return Err("PURNA_SPAWN_PARTS must be even, 1560..5800".into());
+        }
+        n
+    } else {
+        0
+    };
     for frame in 0..if spawn {
-        780
+        spawn_target / 2
     } else if probe {
         35
     } else if path.is_empty() {
@@ -372,7 +383,7 @@ fn render(
                 )
                 .into());
             }
-            if sim.has_errors() || spawned < 1500 {
+            if sim.has_errors() || spawned < 1500 || spawned != spawn_target {
                 return Err(format!("Spawn failed: {spawned}, {:?}", sim.output).into());
             }
             std::fs::write(
